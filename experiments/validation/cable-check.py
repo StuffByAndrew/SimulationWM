@@ -254,11 +254,12 @@ for name, spec_ in gen.LEVELS.items():
         report["hidden_loop"] = {"fixed_visible_fraction": float(np.isin(seen, loop_geoms).sum() / max(1, np.isin(alone, loop_geoms).sum())),
                                  "views": len(views), "max_visible_fraction": max(v["visible_fraction"] for v in views),
                                  "mean_visible_fraction": float(np.mean([v["visible_fraction"] for v in views])),
-                                 "max_longest_visible_run": max(v["longest_visible_run"] for v in views), "loop_segments": len(loop_ids)}
+                                 "max_longest_visible_run": max(v["longest_visible_run"] for v in views), "loop_segments": len(loop_ids),
+                                 "whole_path_views": sum(v["visible_segments"] == len(loop_ids) for v in views)}
         (OUT / f"{name}-views.json").write_text(json.dumps(views, indent=1))
         hidden = report["hidden_loop"]
         assert hidden["views"] >= VIEWS // 2 and max(hidden["max_visible_fraction"], hidden["fixed_visible_fraction"]) <= VISIBLE_LIMIT \
-            and hidden["max_longest_visible_run"] <= RING_LIMIT * len(loop_ids), hidden
+            and hidden["max_longest_visible_run"] <= RING_LIMIT * len(loop_ids) and hidden["whole_path_views"] == 0, hidden
         # The loop comes off: lift it by its topmost segment, then drag the cable away by one free end (else the other).
         report["separation"] = []
         for end in (open_ids[0], open_ids[-1]):

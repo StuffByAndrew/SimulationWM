@@ -707,16 +707,16 @@ CABLE = {**NEON, "wall": 14400, "hold": 129600, "audit": 17179869184, "depth": T
          "constraints": CABLE_CONSTRAINTS}
 CABLE_LEVELS = (("knot", "cable_knot_single", "C1 one knotted cable"), ("pair", "cable_tangle_pair", "C2 knotted cable + hidden closed loop"))
 ENVS["cable_knot_single"] = ENVS["cable_tangle_pair"] = (["cable"], "")
-RUNS30 = {f"w30-cable-{short}-{condition}": (level, f"{label}; {text}", {**CABLE, **o})
+RUNS_W30 = {f"w30-cable-{short}-{condition}": (level, f"{label}; {text}", {**CABLE, **o})
           for short, level, label in CABLE_LEVELS for condition, text, o in (
               ("base", "one point grasp, parameters.json", {}),
               ("two", "two point grasps, parameters.json (vs base)", {"grasps": 2}),
               ("mjcf", "one point grasp, scene.xml + parameters.json (vs base)",
                {"task": TASK_CABLE + CABLE_MJCF, "metrics": ["cable", "chamfer", "dynamics"], "extra": RECON, "entrypoint": "scene.xml",
                 "candidate_changes": True, "eval_timeout": 600, "constraints": CONSTRAINTS[:1] + [CONSTRAINTS[1] + " Put parameters.json beside it."]}))}
-WAVES["wave30-20261124"] = ("Wave 30", "gemini-20261124-cable", 1e6, RUNS30)
+WAVES["wave30-20261124"] = ("Wave 30", "gemini-20261124-cable", 1e6, RUNS_W30)
 _out = Path(__file__).parent / "wave30-20261124"
 _out.mkdir(exist_ok=True)
-for _run, (_env, _factor, _o) in RUNS30.items():
+for _run, (_env, _factor, _o) in RUNS_W30.items():
     (_out / f"{_run}.toml").write_text(config("Wave 30", "gemini-20261124-cable", 1e6, _env, _factor, _o))
 print(_out.name, sorted(p.name for p in _out.glob("*.toml")))

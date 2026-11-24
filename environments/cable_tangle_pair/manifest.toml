@@ -1,0 +1,24 @@
+name = "cable_tangle_pair"
+scene = "scene.xml"
+camera = "fixed"
+# graspable_bodies: automatic, every cable segment
+
+# Private cable answer metric (src/sim2sim/cable.py): pieces by segment body-name prefix; truth comes from the scene.
+[cable]
+pieces = ["cable", "loop"]
+
+# dynamics probes (scene submissions): lift each free end of the knotted cable by 0.2 m.
+
+[[probes]]
+name = "lift_end_a"
+body = "cable_s0"
+local_point = [0.008333333, 0, 0]
+displacement = [0, 0, 0.2]
+ticks = 400
+
+[[probes]]
+name = "lift_end_b"
+body = "cable_s59"
+local_point = [0.008333333, 0, 0]
+displacement = [0, 0, 0.2]
+ticks = 400

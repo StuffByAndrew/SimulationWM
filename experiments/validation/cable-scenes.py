@@ -28,14 +28,16 @@ import numpy as np
 SEG = 1 / 60                # m segment length (joint spacing): 96 / 60 / 36 segments for 1.6 / 1.0 / 0.6 m
 RADIUS = .004               # m capsule radius: Ø 8 mm, graspable from a close movable-camera view
 LINEAR_DENSITY = .06        # kg/m, a Ø 8 mm rubber-sheathed cable: 1.6 m weighs 96 g
-EI = 1e-4                   # N m² bending stiffness: bending length (EI / (λ g))^(1/3) = 5.5 cm
-C = 5e-6                    # N m² s bending damping (Kelvin-Voigt time C / EI = 0.05 s)
-MU, TABLE_MU = 1., .4       # sliding friction: the table's is lower, so the cable's governs cable-table and cable-cable contacts
+EI = 1e-5                   # N m² bending stiffness: bending length (EI / (λ g))^(1/3) = 2.6 cm, a soft rope-like cable that stays heaped
+C = 5e-7                    # N m² s bending damping (Kelvin-Voigt time C / EI = 0.05 s)
+MU, TABLE_MU = 1.2, .4      # sliding friction (soft rubber): the table's is lower, so the cable's governs every contact
 SOLREF = ".004 1"           # stiff rubber contact (time constant 2 timesteps): strands pressed together sink < 1 mm, not ~4 mm
+CONE, IMPRATIO, NOSLIP = "elliptic", 10, 0  # elliptic cone, high frictional impedance ratio: far less creep than pyramidal
 RGBA = ".42 .45 .50 1"      # one matte blue-grey for every piece
 TOP = .40                   # table top z (as the cloth levels)
-BALL, LOOP_BALL = .035, .025 # m radii of the private spheres confining the tangle and, first, the loop (gravity off)
+BALL, LOOP_BALL = .035, .025 # m radii of the private spheres confining the tangle and, first, the loop
 CENTER = np.array([0., 0., TOP + BALL])  # their centre: the tangle forms resting on the table
+FORM_GRAVITY = 0            # 1: gravity acts while the tangle forms (the cable is pressed onto the loop from above)
 KNOT_LENGTH = .40           # m of cable in the loose initial overhand knot (opened trefoil)
 KNOT_GAP = .3               # trefoil parameter removed at the cut, so the two cut ends are clear of each other
 KNOT_LIFT = .25             # m the initial knot sits above CENTER (its tails' spheres clear the loop)
@@ -156,7 +158,7 @@ def scene(name, pieces):
              + f"; {total:.2f} m in all. Segment {SEG:.6f} m, diameter {2 * RADIUS} m, {LINEAR_DENSITY} kg/m, bending stiffness EI {EI} N m^2, "
              f"bending damping {C} N m^2 s, friction {MU} (table {TABLE_MU}). -->",
              '  <compiler angle="radian" autolimits="true"/>',
-             '  <option timestep="0.002"/>',
+             f'  <option timestep="0.002" cone="{CONE}" impratio="{IMPRATIO}" noslip_iterations="{NOSLIP}"/>',
              '  <visual><map znear="0.01" zfar="12"/></visual>',
              f'  <asset><material name="cable" rgba="{RGBA}" specular="0" shininess="0" reflectance="0"/></asset>',
              '  <default>',
@@ -242,7 +244,7 @@ def settle(name, pieces, log, require_rest=True):
         if stage == "loop" and not loop.any():
             continue
         steps = round(seconds / dt)
-        model.opt.gravity[:] = gravity if stage in ("release", "settle") else 0
+        model.opt.gravity[:] = gravity if stage in ("release", "settle") or FORM_GRAVITY else 0
         for step in range(steps):
             com = data.xipos[everything]
             velocity = (com - previous) / dt
@@ -258,10 +260,13 @@ def settle(name, pieces, log, require_rest=True):
                 confine = -PULL * offset / distance * (distance > (LOOP_BALL if stage == "loop" else BALL))
                 core = -PULL * offset / np.maximum(distance, CORE) * (loop[:, None] & (stage == "all"))  # the loop stays in the core
                 fade = 1 - step / steps if stage == "release" else 1
-                force = fade * (active[:, None] * (confine + core + stir) - drag * velocity)
+                still = (loop & (stage == "all"))[:, None]  # the tangled loop holds still in the core while the cable is stirred around it
+                hold = -model.body_mass[everything][:, None] * model.opt.gravity * (~loop[:, None] & (stage == "loop"))  # cable waits
+                force = fade * (active[:, None] * (confine + core + stir * ~still) - drag * velocity) + hold
             data.xfrc_applied[everything, :3] = force
             mujoco.mj_step(model, data)
-            strands = np.flatnonzero(model.geom_bodyid[data.contact.geom[:data.ncon]].all(1))  # cable-cable contacts
+            pairs = data.contact.geom[:data.ncon]  # cable-cable contacts between segments not next-but-one along a chain
+            strands = np.flatnonzero(model.geom_bodyid[pairs].all(1) & (np.abs(pairs[:, 0] - pairs[:, 1]) > 2))
             if len(strands) and data.contact.dist[strands].min() < deepest:
                 worst = strands[int(np.argmin(data.contact.dist[strands]))]
                 deepest = float(data.contact.dist[worst])
@@ -279,8 +284,9 @@ def settle(name, pieces, log, require_rest=True):
     return state(model, data, pieces), report
 
 
-def rebuild(name, pieces, log):
-    """Rebuild the scene at the given poses until it stays at rest by itself (DRIFT over REBUILD_SECONDS)."""
+def rebuild(name, pieces, log, draft=False):
+    """Rebuild the scene at the given poses until it stays at rest by itself (DRIFT over REBUILD_SECONDS); a draft takes the
+    first rebuild as it is."""
     for attempt in range(REBUILDS):
         text = scene(name, pieces)
         model = mujoco.MjModel.from_xml_string(text)
@@ -292,7 +298,7 @@ def rebuild(name, pieces, log):
             mujoco.mj_step(model, data)
         drift = float(np.linalg.norm(data.xpos[everything] - start, axis=1).max())
         log(f"{name}: rebuild {attempt} drift {drift * 1000:.3f} mm")
-        if drift < DRIFT:
+        if drift < DRIFT or draft:
             return text, {"rebuilds": attempt + 1, "drift_m": drift}
         pieces = state(model, data, pieces)
     raise AssertionError(f"{name}: the rebuilt scene keeps moving ({drift:.4f} m)")
@@ -310,13 +316,13 @@ def manifest(name, pieces):
             "# dynamics probes (scene submissions): lift each free end of the knotted cable by 0.2 m.\n" + probes)
 
 
-def outputs(log=lambda text: None):
-    """{path: text} of every level's scene.xml and manifest.toml (runs the settling physics)."""
+def outputs(log=lambda text: None, levels=LEVELS, draft=False):
+    """{path: text} of the levels' scene.xml and manifest.toml (runs the settling physics). A draft skips the rest checks."""
     result = {}
-    for name, spec in LEVELS.items():
-        pieces = [(prefix, closed, initial_loop(length) if closed else initial(length)) for prefix, length, closed in spec]
-        settled, report = settle(name, pieces, log)
-        text, rest = rebuild(name, settled, log)
+    for name in levels:
+        pieces = [(prefix, closed, initial_loop(length) if closed else initial(length)) for prefix, length, closed in LEVELS[name]]
+        settled, report = settle(name, pieces, log, require_rest=not draft)
+        text, rest = rebuild(name, settled, log, draft)
         log(f"{name}: {report} {rest}")
         result[ROOT / name / "scene.xml"] = text
         result[ROOT / name / "manifest.toml"] = manifest(name, pieces)
@@ -324,7 +330,8 @@ def outputs(log=lambda text: None):
 
 
 if __name__ == "__main__":
-    for path, text in outputs(lambda text: print(text, flush=True)).items():
+    names = [a for a in sys.argv[1:] if not a.startswith("--")] or list(LEVELS)
+    for path, text in outputs(lambda text: print(text, flush=True), names, "--draft" in sys.argv).items():
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text)
         print("wrote", path, flush=True)
