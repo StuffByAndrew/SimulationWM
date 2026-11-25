@@ -4,7 +4,8 @@ Premises (docs/level-designs/cable-tangle-20261124.md): the files equal a fresh 
 deterministic); both scenes compile, rest and show exactly two free ends (both visible to the fixed camera); every piece has
 the same material, colour and diameter; the knot is an overhand knot (knot determinant 3 of the cable closed far above its
 ends) and C2's loop is an unknot not linked with it (linking number 0) that physically comes off when lifted while the cable
-is dragged away by an end; C2's loop stays mostly hidden from sampled movable-camera poses and never shows as a closed ring;
+is dragged away by an end; C2's loop is untraceable from the fixed camera and sampled movable-camera poses (longest contiguous visible run <= half
+the loop in every view, mean visible fraction <= 0.6, no view showing the whole closed path);
 two pixel grasps grip the cable at once; the end-lift probes grasp their own end segment, deterministically; and the cable
 metric gives zero error for the truth, the expected errors for the typical-cable prior and a one-cable answer, a gap for a
 malformed answer, and zero Chamfer/probe error with the right scene piece count for the source scene submitted as MJCF.
@@ -32,7 +33,7 @@ OUT.mkdir(parents=True, exist_ok=True)
 spec = importlib.util.spec_from_file_location("cable_scenes", "experiments/validation/cable-scenes.py")
 gen = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(gen)
-VIEWS, VISIBLE_LIMIT, RING_LIMIT = 96, .30, .5   # sampled camera poses; max visible loop fraction; max visible run of loop segments
+VIEWS, MEAN_LIMIT, RUN_LIMIT = 96, .6, .5  # sampled camera poses; mean visible loop fraction; longest contiguous visible loop run
 CONFIG = {"width": 320, "height": 240, "depth": True, "camera": "fixed", "wrench": True, "movable_camera": True}
 summary = {}
 
@@ -154,7 +155,7 @@ for name, spec_ in gen.LEVELS.items():
                                                    for a in [model.jnt_qposadr[j]]]] == 0), "hinges start at zero, no keyframe"
     truth = cable.truth(model, TABLE)
     report["truth"] = truth
-    assert [(t["closed_loop"], round(t["length_m"], 6)) for t in truth] == [(closed, length) for _, length, closed in spec_]
+    assert [(t["closed_loop"], round(t["length_m"], 6)) for t in truth] == [(closed, round(length, 6)) for _, length, closed in spec_]
     for key in ("diameter_m", "bending_stiffness_n_m2", "friction", "damping_n_m2_s"):
         assert np.allclose([t[key] for t in truth], truth[0][key]), key
     assert np.allclose([t["mass_kg"] / t["length_m"] for t in truth], gen.LINEAR_DENSITY)
@@ -230,9 +231,18 @@ for name, spec_ in gen.LEVELS.items():
         loop_ids = segments(model, loop_prefix)
         loop_geoms = [int(model.body_geomadr[b]) for b in loop_ids]
         other = [g for g in piece_geoms if g not in loop_geoms]
-        # Hidden loop: visible fraction of its projected area from sampled movable-camera poses (and the fixed one).
+        # Traceability (designer, 2026-11-25): in every view the longest run of visible loop segments contiguous along the
+        # closed loop (wrapping around) is at most RUN_LIMIT of the loop, the mean visible fraction of its projected area is at
+        # most MEAN_LIMIT, and no view shows the whole closed path. Views: the fixed camera and sampled movable-camera poses.
         sim.action({"op": "reset"}, render=False)
-        views, poses = [], rng.uniform(size=(VIEWS, 3))
+
+        def view(label):
+            seen, alone = segmentation(sim), segmentation(sim, other)
+            shown = np.array([(seen == g).sum() >= 3 for g in loop_geoms])
+            run = max(len(s) for s in "".join("1" if x else "0" for x in np.concatenate([shown, shown])).split("0"))
+            return {"view": label, "visible_fraction": float(np.isin(seen, loop_geoms).sum() / max(1, np.isin(alone, loop_geoms).sum())),
+                    "visible_segments": int(shown.sum()), "longest_visible_run": min(run, len(loop_ids))}
+        views, poses = [view("fixed")], rng.uniform(size=(VIEWS, 3))
         fixed_pose = (model.cam_pos[sim._camera_id].copy(), model.cam_quat[sim._camera_id].copy())
         for k, (radius, elevation, azimuth) in enumerate(zip(.2 + .5 * poses[:, 0], np.deg2rad(5 + 80 * poses[:, 1]), 2 * np.pi * poses[:, 2])):
             pos = centre + radius * np.array([np.cos(elevation) * np.cos(azimuth), np.cos(elevation) * np.sin(azimuth), np.sin(elevation)])
@@ -240,26 +250,21 @@ for name, spec_ in gen.LEVELS.items():
                 sim.action({"op": "camera", "pos": pos.tolist(), "lookat": centre.tolist()}, render=False)
             except ValueError:
                 continue
-            seen, alone = segmentation(sim), segmentation(sim, other)
-            visible = np.isin(seen, loop_geoms).sum() / max(1, np.isin(alone, loop_geoms).sum())
-            shown = np.array([(seen == g).sum() >= 3 for g in loop_geoms])
-            run = max((len(s) for s in "".join("1" if x else "0" for x in np.concatenate([shown, shown])).split("0")), default=0)
-            views.append({"pos": pos.round(3).tolist(), "visible_fraction": float(visible), "visible_segments": int(shown.sum()),
-                          "longest_visible_run": min(run, len(loop_ids))})
+            views.append(view(pos.round(3).tolist()))
             if k < 8:
                 save_png(sim.observe(full=True), f"{name}-view{k}.png")
         model.cam_pos[sim._camera_id], model.cam_quat[sim._camera_id] = fixed_pose
         mujoco.mj_forward(model, data)
-        seen, alone = segmentation(sim), segmentation(sim, other)
-        report["hidden_loop"] = {"fixed_visible_fraction": float(np.isin(seen, loop_geoms).sum() / max(1, np.isin(alone, loop_geoms).sum())),
-                                 "views": len(views), "max_visible_fraction": max(v["visible_fraction"] for v in views),
-                                 "mean_visible_fraction": float(np.mean([v["visible_fraction"] for v in views])),
-                                 "max_longest_visible_run": max(v["longest_visible_run"] for v in views), "loop_segments": len(loop_ids),
-                                 "whole_path_views": sum(v["visible_segments"] == len(loop_ids) for v in views)}
-        (OUT / f"{name}-views.json").write_text(json.dumps(views, indent=1))
-        hidden = report["hidden_loop"]
-        assert hidden["views"] >= VIEWS // 2 and max(hidden["max_visible_fraction"], hidden["fixed_visible_fraction"]) <= VISIBLE_LIMIT \
-            and hidden["max_longest_visible_run"] <= RING_LIMIT * len(loop_ids) and hidden["whole_path_views"] == 0, hidden
+        report["hidden_loop"] = hidden = {
+            "views": len(views), "loop_segments": len(loop_ids), "fixed": views[0],
+            "mean_visible_fraction": float(np.mean([v["visible_fraction"] for v in views])),
+            "max_visible_fraction": max(v["visible_fraction"] for v in views),
+            "max_longest_visible_run": max(v["longest_visible_run"] for v in views),
+            "longest_run_fraction_max": max(v["longest_visible_run"] for v in views) / len(loop_ids),
+            "whole_path_views": sum(v["visible_segments"] == len(loop_ids) for v in views)}
+        (OUT / f"{name}-views.json").write_text(json.dumps(views, indent=1))  # per-view runs and fractions
+        assert hidden["views"] > VIEWS // 2 and hidden["mean_visible_fraction"] <= MEAN_LIMIT and hidden["whole_path_views"] == 0 \
+            and hidden["longest_run_fraction_max"] <= RUN_LIMIT, hidden
         # The loop comes off: lift it by its topmost segment, then drag the cable away by one free end (else the other).
         report["separation"] = []
         for end in (open_ids[0], open_ids[-1]):

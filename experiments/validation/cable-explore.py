@@ -15,6 +15,17 @@ g = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(g)
 
 
+def longest_run(shown):
+    """Longest run of consecutive visible segments along a closed loop (wrapping around); the loop length if all are visible."""
+    if all(shown):
+        return len(shown)
+    doubled, best, run = list(shown) * 2, 0, 0
+    for visible in doubled:
+        run = run + 1 if visible else 0
+        best = max(best, run)
+    return best
+
+
 def views(model, data, loop, other):
     """(visible fraction, visible segment count, all segments visible) of the loop from the fixed camera and 24 orbit views,
     by ray casting a 160 x 120 pixel grid (no OpenGL, so it runs anywhere): the first geom each pixel's ray hits, with and
@@ -48,7 +59,7 @@ def views(model, data, loop, other):
         model.geom_group[:] = groups
         seen = seg(eye, axes, None)
         shown = [(seen == geom).sum() >= 2 for geom in loop]
-        result.append((float(np.isin(seen, loop).sum() / max(1, np.isin(alone, loop).sum())), int(sum(shown)), all(shown)))
+        result.append((float(np.isin(seen, loop).sum() / max(1, np.isin(alone, loop).sum())), int(sum(shown)), all(shown), longest_run(shown)))
     return result
 
 
@@ -73,7 +84,9 @@ def measure(name, text):
     if loop:
         seen = views(model, data, loop, other)
         out.update(loop_fixed=round(seen[0][0], 3), loop_max=round(max(v[0] for v in seen), 3), loop_mean=round(float(np.mean([v[0] for v in seen])), 3),
-                   loop_max_segments=max(v[1] for v in seen), loop_segments=len(loop), whole_loop_views=sum(v[2] for v in seen))
+                   loop_max_segments=max(v[1] for v in seen), loop_segments=len(loop), whole_loop_views=sum(v[2] for v in seen),
+                   loop_max_run=max(v[3] for v in seen),
+                   traceability_pass=bool(max(v[3] for v in seen) <= len(loop) / 2 and np.mean([v[0] for v in seen]) <= .6 and not any(v[2] for v in seen)))
     return out
 
 
@@ -87,7 +100,8 @@ for key, value in overrides.items():
     setattr(g, key, value if key == "CONE" else float(value) if "." in value or "e" in value else int(value))
 if "EI" in overrides and "C" not in overrides:
     g.C = .05 * g.EI
-g.CENTER = g.LOOP_CENTRE = np.array([0., 0., g.TOP + g.BALL])  # derived constants follow an overridden BALL
+g.CENTER = g.LOOP_CENTRE = np.array([0., 0., g.TOP + g.BALL])  # derived constants follow overridden BALL and LOOP_LENGTH
+g.LEVELS["cable_tangle_pair"] = (("cable", 1.6 - g.LOOP_LENGTH, False), ("loop", g.LOOP_LENGTH, True))
 for name, levels in g.LEVELS.items():
     pieces = [(p, c, g.initial_loop(l) if c else g.initial(l)) for p, l, c in levels]
     settled, report = g.settle(name, pieces, lambda text: None, require_rest=False)

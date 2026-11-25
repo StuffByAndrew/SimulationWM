@@ -55,7 +55,8 @@ REST_SPEED = 2e-4           # m/s: settled when no segment moves faster (2e-3 st
 DRIFT = 1e-3                # m: a rebuilt scene is at rest when no segment moves more than this in REBUILD_SECONDS
 REBUILD_SECONDS, REBUILDS = 1., 6
 EYE, TARGET, FOVY = np.array([0., -.42, .78]), np.array([0., 0., TOP + .02]), 50
-LEVELS = {"cable_knot_single": (("cable", 1.6, False),), "cable_tangle_pair": (("cable", 1.0, False), ("loop", .6, True))}
+LOOP_LENGTH = .6            # m C2's closed loop; its open cable is the rest of C1's 1.6 m
+LEVELS = {"cable_knot_single": (("cable", 1.6, False),), "cable_tangle_pair": (("cable", 1.6 - LOOP_LENGTH, False), ("loop", LOOP_LENGTH, True))}
 ROOT = Path(__file__).resolve().parents[2] / "environments"
 
 
