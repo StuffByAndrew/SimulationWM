@@ -4,7 +4,8 @@ The agent states in parameters.json how many separate pieces of cable lie on the
 closed loop and its length, diameter, mass, bending stiffness, surface friction and damping. Truth comes from the fresh
 source scene: each piece named in the private manifest [cable] table is a chain of `<prefix>_s<i>` capsule bodies (hinge
 triplets carry its bending stiffness k = EI / l and damping d = c / l per joint of segment length l), closed when a connect
-equality joins its last segment to its first. Pieces are matched by open/closed, then length; each matched property scores
+equality joins its last segment to its first. The hinge triplets are isotropic, so the twist stiffness GJ (N m², torque per
+twist rate) is k·l as well. Pieces are matched by open/closed, then length; each matched property scores
 |ln(answer / truth)|. A missing or malformed answer is a gap (status unavailable), never a zero. The same scoring applies to
 PRIOR, a typical-cable answer (a generic USB cable) that every result carries as its baseline. For a scene submission,
 `scene_pieces` counts the candidate's separate pieces (movable bodies joined by kinematic trees or equalities).
@@ -15,10 +16,10 @@ import json
 import math
 
 ANSWER = "parameters.json"
-PROPERTIES = {"length_m": "m", "diameter_m": "m", "mass_kg": "kg", "bending_stiffness_n_m2": "N m^2", "friction": "",
-              "damping_n_m2_s": "N m^2 s"}
+PROPERTIES = {"length_m": "m", "diameter_m": "m", "mass_kg": "kg", "bending_stiffness_n_m2": "N m^2", "twist_stiffness_n_m2": "N m^2",
+              "friction": "", "damping_n_m2_s": "N m^2 s"}
 PRIOR = {"pieces": [{"closed_loop": False, "length_m": 1.0, "diameter_m": .004, "mass_kg": .025, "bending_stiffness_n_m2": 2e-4,
-                     "friction": .5, "damping_n_m2_s": 1e-5}]}  # one generic USB cable: 1 m, 4 mm, 25 g
+                     "twist_stiffness_n_m2": 1.5e-4, "friction": .5, "damping_n_m2_s": 1e-5}]}  # one generic USB cable: 1 m, 4 mm, 25 g
 CLOSED_MISMATCH = 100.  # matching cost of pairing a loop with an open piece: only when no same-kind piece is left
 
 
@@ -59,7 +60,8 @@ def truth(model, table):
                   and {model.site_bodyid[model.eq_obj1id[e]], model.site_bodyid[model.eq_obj2id[e]]} == {bodies[0], bodies[-1]}]
         pieces.append({"name": prefix, "closed_loop": bool(closed), "length_m": segment * len(bodies),
                        "diameter_m": float(2 * model.geom_size[geoms[0], 0]), "mass_kg": float(model.body_mass[bodies].sum()),
-                       "bending_stiffness_n_m2": float(stiffness[0] * segment), "friction": float(model.geom_friction[geoms[0], 0]),
+                       "bending_stiffness_n_m2": float(stiffness[0] * segment),
+                       "twist_stiffness_n_m2": float(stiffness[0] * segment), "friction": float(model.geom_friction[geoms[0], 0]),
                        "damping_n_m2_s": float(damping[0] * segment)})
     return pieces
 

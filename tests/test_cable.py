@@ -33,7 +33,7 @@ def test_truth_scores_gaps_and_prior(tmp_path):
     truth = cable.truth(model, TABLE)
     assert [(t["name"], t["closed_loop"], round(t["length_m"], 9), round(t["mass_kg"], 9)) for t in truth] == [
         ("cable", False, .1, .01), ("loop", True, .08, .008)]
-    assert abs(truth[0]["bending_stiffness_n_m2"] - .05 * SEG) < 1e-12 and abs(truth[0]["damping_n_m2_s"] - .001 * SEG) < 1e-12
+    assert abs(truth[0]["bending_stiffness_n_m2"] - .05 * SEG) < 1e-12 and truth[0]["twist_stiffness_n_m2"] == truth[0]["bending_stiffness_n_m2"] and abs(truth[0]["damping_n_m2_s"] - .001 * SEG) < 1e-12
     assert truth[0]["diameter_m"] == .006 and abs(truth[0]["friction"] - .7) < 1e-12
     answer = tmp_path / "parameters.json"
     exact = {"pieces": [{k: t[k] for k in ("closed_loop", *cable.PROPERTIES)} for t in reversed(truth)]}

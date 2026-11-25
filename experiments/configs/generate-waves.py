@@ -691,11 +691,12 @@ for directory, allowance in (("gemini-carbon-20261123", 14400), ("gemini-carbon-
 # end-lift probes, the scene's own piece count). Point grasp with wrench, RGB-D, movable camera, sequence tool; Neon, n = 1, 4 h
 # wall, no checkpoint hold, provider holds, accounting-only caps, a new pool.
 TASK_CABLE = ("The table holds a tangle of cable. Using the permitted observations and interactions, find out how many separate pieces of "
-              "cable there are and, for each piece, whether it is a closed loop, its length, diameter, mass, bending stiffness, surface "
-              "friction coefficient and damping. Submit a ZIP containing parameters.json at its root: a JSON object {\"pieces\": [...]} "
+              "cable there are and, for each piece, whether it is a closed loop, its length, diameter, mass, bending stiffness, twist "
+              "stiffness, surface friction coefficient and damping. Submit a ZIP containing parameters.json at its root: a JSON object {\"pieces\": [...]} "
               "with one object per piece holding exactly these keys: \"closed_loop\": true or false; \"length_m\": its length in m; "
               "\"diameter_m\": its diameter in m; \"mass_kg\": its mass in kg; \"bending_stiffness_n_m2\": its bending stiffness EI in "
-              "N m^2; \"friction\": the sliding friction coefficient of its surface; \"damping_n_m2_s\": its internal bending damping in "
+              "N m^2; \"twist_stiffness_n_m2\": its twist (torsional) stiffness GJ in N m^2 (torque per unit rate of twist "
+              "along its length); \"friction\": the sliding friction coefficient of its surface; \"damping_n_m2_s\": its internal bending damping in "
               "N m^2 s (bending moment per unit rate of change of curvature). Every value except closed_loop is a positive number. "
               "Hidden tests compare these values with the reference world's. Resubmit whenever your estimates improve, and call finish "
               "when you believe they cannot be improved further.")
