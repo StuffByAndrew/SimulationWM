@@ -16,32 +16,39 @@ spec.loader.exec_module(g)
 
 
 def views(model, data, loop, other):
-    """(visible fraction, visible segment count, all segments visible) of the loop from the fixed camera and 24 orbit views."""
-    renderer = mujoco.Renderer(model, 240, 320)
+    """(visible fraction, visible segment count, all segments visible) of the loop from the fixed camera and 24 orbit views,
+    by ray casting a 160 x 120 pixel grid (no OpenGL, so it runs anywhere): the first geom each pixel's ray hits, with and
+    without the other pieces' geoms (moved to geom group 5 and excluded)."""
     centre = data.geom_xpos[loop + other].mean(0)
+    cam = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_CAMERA, "fixed")
+    tan = np.tan(np.deg2rad(model.cam_fovy[cam]) / 2)
+    u, v = np.meshgrid((np.arange(160) + .5) / 80 - 1, 1 - (np.arange(120) + .5) / 60)
+    local = np.stack([u * tan * 4 / 3, v * tan, -np.ones_like(u)], -1).reshape(-1, 3)
+    local /= np.linalg.norm(local, axis=1)[:, None]
 
-    def seg(camera, hidden):
-        option = mujoco.MjvOption()
-        groups = model.geom_group.copy()
-        model.geom_group[hidden] = 5
-        option.geomgroup[5] = 0
-        renderer.enable_segmentation_rendering()
-        renderer.update_scene(data, camera=camera, scene_option=option)
-        ids = renderer.render()[:, :, 0].copy()
-        renderer.disable_segmentation_rendering()
-        model.geom_group[:] = groups
+    def seg(eye, axes, groups):
+        directions = local @ axes.T
+        ids, dist = np.full(len(directions), -1, np.int32), np.zeros(len(directions))
+        mujoco.mj_multiRay(model, data, eye, directions.ravel(), groups, 1, -1, ids, dist, None, len(directions), 10.)
         return ids
     result = []
     for k in range(25):
-        camera = "fixed"
         if k:
-            camera = mujoco.MjvCamera()
-            camera.lookat[:], camera.distance = centre, .35
-            camera.elevation, camera.azimuth = -(10 + 75 * ((k * .618) % 1)), 360 * k / 24
-        seen, alone = seg(camera, []), seg(camera, other)
-        shown = [(seen == geom).sum() >= 3 for geom in loop]
+            elevation, azimuth = np.deg2rad(10 + 75 * ((k * .618) % 1)), 2 * np.pi * k / 24
+            eye = centre + .35 * np.array([np.cos(elevation) * np.cos(azimuth), np.cos(elevation) * np.sin(azimuth), np.sin(elevation)])
+            forward = (centre - eye) / np.linalg.norm(centre - eye)
+            right = np.cross(forward, [0, 0, 1])
+            right /= np.linalg.norm(right)
+            axes = np.column_stack([right, np.cross(right, forward), -forward])
+        else:
+            eye, axes = data.cam_xpos[cam].copy(), data.cam_xmat[cam].reshape(3, 3)
+        groups = model.geom_group.copy()
+        model.geom_group[other] = 5
+        alone = seg(eye, axes, np.array([1, 1, 1, 1, 1, 0], np.uint8))
+        model.geom_group[:] = groups
+        seen = seg(eye, axes, None)
+        shown = [(seen == geom).sum() >= 2 for geom in loop]
         result.append((float(np.isin(seen, loop).sum() / max(1, np.isin(alone, loop).sum())), int(sum(shown)), all(shown)))
-    renderer.close()
     return result
 
 
@@ -84,4 +91,5 @@ g.CENTER = g.LOOP_CENTRE = np.array([0., 0., g.TOP + g.BALL])  # derived constan
 for name, levels in g.LEVELS.items():
     pieces = [(p, c, g.initial_loop(l) if c else g.initial(l)) for p, l, c in levels]
     settled, report = g.settle(name, pieces, lambda text: None, require_rest=False)
-    print(json.dumps({**overrides, **measure(name, g.scene(name, settled)), "step_ms": round(report["step_ms"], 2)}), flush=True)
+    text, rest = g.rebuild(name, settled, lambda text: None, draft=True)
+    print(json.dumps({**overrides, **measure(name, text), **rest, "step_ms": round(report["step_ms"], 2)}), flush=True)

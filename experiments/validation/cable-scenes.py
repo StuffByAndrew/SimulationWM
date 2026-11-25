@@ -32,7 +32,7 @@ EI = 1e-5                   # N m² bending stiffness: bending length (EI / (λ 
 C = 5e-7                    # N m² s bending damping (Kelvin-Voigt time C / EI = 0.05 s)
 MU, TABLE_MU = 1.2, .4      # sliding friction (soft rubber): the table's is lower, so the cable's governs every contact
 SOLREF = ".004 1"           # stiff rubber contact (time constant 2 timesteps): strands pressed together sink < 1 mm, not ~4 mm
-CONE, IMPRATIO, NOSLIP = "elliptic", 10, 0  # elliptic cone, high frictional impedance ratio: far less creep than pyramidal
+CONE, IMPRATIO, NOSLIP = "elliptic", 100, 0 # elliptic cone, high frictional impedance ratio: far less creep than pyramidal
 RGBA = ".42 .45 .50 1"      # one matte blue-grey for every piece
 TOP = .40                   # table top z (as the cloth levels)
 BALL, LOOP_BALL = .035, .025 # m radii of the private spheres confining the tangle and, first, the loop
@@ -46,11 +46,12 @@ SPIRAL_PITCH = .03          # m between turns of a tail's spiral
 END_FREE = .10              # m at each free end never confined or stirred, so both ends stick out of the tangle
 LOOP_CENTRE = CENTER        # the initial flat loop, tangled first in the core, below the knot's tails (not threaded)
 PULL, CORE = .1, .03        # N confining force per segment outside its sphere; the loop's pull to the core is linear inside CORE m
+LOOP_CORE = 1               # the loop's pull to the core while everything is stirred, as a multiple of PULL (keeps it inside the heap)
 STIR, STIR_PERIOD = .5, .2  # seeded random force per segment (fraction of PULL), redrawn every STIR_PERIOD s: strands interweave
 DRAG_SPEED = .3             # m/s terminal speed of a pulled segment (drag PULL / DRAG_SPEED), slow enough never to tunnel
 SEED = 20261124
 PHASES = (("loop", 2.0), ("all", 8.0), ("release", 1.0), ("settle", 15.0))  # (stage, seconds); C1 skips the loop stage
-REST_SPEED = 2e-3           # m/s: settled when no segment moves faster
+REST_SPEED = 2e-4           # m/s: settled when no segment moves faster (2e-3 stopped while the heap still sagged ~1 mm/s)
 DRIFT = 1e-3                # m: a rebuilt scene is at rest when no segment moves more than this in REBUILD_SECONDS
 REBUILD_SECONDS, REBUILDS = 1., 6
 EYE, TARGET, FOVY = np.array([0., -.42, .78]), np.array([0., 0., TOP + .02]), 50
@@ -258,11 +259,10 @@ def settle(name, pieces, log, require_rest=True):
                 offset = com - CENTER
                 distance = np.linalg.norm(offset, axis=1)[:, None]
                 confine = -PULL * offset / distance * (distance > (LOOP_BALL if stage == "loop" else BALL))
-                core = -PULL * offset / np.maximum(distance, CORE) * (loop[:, None] & (stage == "all"))  # the loop stays in the core
+                core = -LOOP_CORE * PULL * offset / np.maximum(distance, CORE) * (loop[:, None] & (stage == "all"))  # loop biased to the core
                 fade = 1 - step / steps if stage == "release" else 1
-                still = (loop & (stage == "all"))[:, None]  # the tangled loop holds still in the core while the cable is stirred around it
                 hold = -model.body_mass[everything][:, None] * model.opt.gravity * (~loop[:, None] & (stage == "loop"))  # cable waits
-                force = fade * (active[:, None] * (confine + core + stir * ~still) - drag * velocity) + hold
+                force = fade * (active[:, None] * (confine + core + stir) - drag * velocity) + hold
             data.xfrc_applied[everything, :3] = force
             mujoco.mj_step(model, data)
             pairs = data.contact.geom[:data.ncon]  # cable-cable contacts between segments not next-but-one along a chain
@@ -286,7 +286,7 @@ def settle(name, pieces, log, require_rest=True):
 
 def rebuild(name, pieces, log, draft=False):
     """Rebuild the scene at the given poses until it stays at rest by itself (DRIFT over REBUILD_SECONDS); a draft takes the
-    first rebuild as it is."""
+    last rebuild as it is."""
     for attempt in range(REBUILDS):
         text = scene(name, pieces)
         model = mujoco.MjModel.from_xml_string(text)
@@ -298,10 +298,11 @@ def rebuild(name, pieces, log, draft=False):
             mujoco.mj_step(model, data)
         drift = float(np.linalg.norm(data.xpos[everything] - start, axis=1).max())
         log(f"{name}: rebuild {attempt} drift {drift * 1000:.3f} mm")
-        if drift < DRIFT or draft:
+        if drift < DRIFT:
             return text, {"rebuilds": attempt + 1, "drift_m": drift}
         pieces = state(model, data, pieces)
-    raise AssertionError(f"{name}: the rebuilt scene keeps moving ({drift:.4f} m)")
+    assert draft, f"{name}: the rebuilt scene keeps moving ({drift:.4f} m)"
+    return text, {"rebuilds": REBUILDS, "drift_m": drift}
 
 
 def manifest(name, pieces):
