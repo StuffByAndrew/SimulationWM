@@ -34,20 +34,32 @@ Keep this list current: strike items when a log entry covers them.
 0. **Wave 31, resets vs no resets (user, 2026-11-25): top priority.** Prepare and `scontrol top` as soon as the runtime's
    `[simulation] resets` switch is merged (builder).
 1. Stochasticity experiments: fixture (wave 23) and die (wave 24).
-2. Explanation-depth gear-train runs (wave 28): **held for the weld grasp** (user, 2026-11-25). Rerun all three
-   conditions (recon, cheap, deep) from the builder's weld configs; the connect-grasp deep run is not part of the set.
-2. Explanation-depth gear-train runs (wave 28), as soon as the builder hands them over: put them at the top
-   (`scontrol top`).
-   Built (builder, 2026-11-24; option (b): public grip slip, 0.5 ms step). Launch only after a trusted image that contains
-   `gear_train.py` and the `grasp_slip_m` knob is built and recorded; see the gear-train section below.
+2. Explanation-depth gear-train runs (wave 28): weld configs ready (builder, 2026-11-25). Run all three conditions
+   (recon, cheap, deep) as a new matched set from the regenerated `wave28-20261124` configs; the connect-grasp deep run is
+   not part of the set. Put them at the top (`scontrol top`). Image record `trusted-image-isolated-weld.json`; see the
+   gear-train section below.
 3. Other new-capability runs: waves 25, 26 and 29 (and wave 27 once built).
 4. Carbon evaluation last: its reruns carry `Nice=200000`.
 
-## Childproof bottle (user, 2026-11-25): designed, to build and queue
-- [ ] Build and queue per [level-designs/childproof-bottle-20261125.md](level-designs/childproof-bottle-20261125.md): free
-  neutral-look bottle with a hidden push-and-turn bayonet cap; {empty, unpredictable contents} × {1, 2 point grasps} = 4
-  runs, wrench, RGB-D movable camera, usual task, MJCF answer, Neon, n=1, 4 h. Needs the cable branch's two-grasp
-  capability. Settings are user-approved; do not re-ask.
+## Childproof bottle (user, 2026-11-25): built, ready to launch (wave 32)
+- [ ] **Launch wave 32** ([design](level-designs/childproof-bottle-20261125.md), [level](environments.md#childproof-bottle-bottle_empty-bottle_contents)):
+  `experiments/configs/wave32-20261125/w32-bottle-{empty,contents}-{1,2}grasp.toml`, 4 runs, n = 1. Weld grasp(s)
+  (`grasp = "weld"`; `point_grasps = 2` in the 2-grasp runs) with wrench, RGB-D, movable camera, `sequence` tool,
+  `TASK_CONVERGE`, MJCF answer, gemini-4-neon, 4 h wall (`wall_only`), budget hold 36 h, provider hold 36 h,
+  accounting-only caps, pool `gemini-20261125-bottle`, evaluation timeout 900 s.
+  - **Image:** `experiments/images/trusted-image-isolated-bottle.json` (agent `2e7cd4413663`, evaluator `053bb9233a8a`;
+    build job `63754732`). The agent image's sources equal the weld record's (`trusted-image-isolated-weld.json`); the
+    evaluator adds `bottle.py`, the `objects` wiring and the rollout generalization. No baseline needs a rerun (new level).
+  - **Validation:** check `63752922` passed (hidden mechanism and contents; twist only and pushes ≤ 7.7 N stay closed,
+    8.05 N + quarter turn opens; stable two-weld opening; **one weld grasp can open it** with table friction holding the
+    bottle); full suite `63753627` (364 passed, known `test_tools` failure); OCI suite with this record `63755828`: 12 passed,
+    1 skipped (tools image), including the two-weld end-to-end bottle run (opened at action 7, contents seen, bottle and
+    objects metrics ok in the evaluator container). Smoke: `--prepare-only` of `w32-bottle-contents-2grasp` (job
+    `63760019`); the dashboard lists both bottle environments.
+  - **Watch in the first run:** the bottle metric runs ~22 probe rollouts per world (2 min 47 s for the whole check on a test
+    node; budget 900 s per evaluation); a submission without a body under either probe pixel scores `cannot_answer`.
+    Post-run: `python -m sim2sim.bottle RUN_DIR` on a test node for opening, its time and contents seen/tipped out.
+  - **Premise note:** one grasp suffices physically (H2 then measures help, not necessity).
 
 ## Inkling 2 Mini on the five hard levels (user, 2026-11-24): configs ready, not launched
 - `experiments/configs/inkling-20261124/*.toml`, zero cost, self-hosted (AGENTS.md "Inkling 2 Mini, self-hosted").
@@ -88,26 +100,24 @@ Keep this list current: strike items when a log entry covers them.
   ~20-gear train, deep and shallow models equal in prediction (deep ≥ 10× costlier); neutral task × {none, cheap-use,
   intervention-use} sentence = 3 runs, point grasp + wrench, RGB-D movable camera, Neon, n=1, 4 h. Settings are
   user-approved; do not re-ask.
-- [x] Built (builder session, 2026-11-24). **Ready to launch once the image below exists.**
+- [x] Built (builder session, 2026-11-24); weld grasp (2026-11-25). **Ready to launch.**
   - Configs `experiments/configs/wave28-20261124/` (`RUNS_W28`): `w28-gear-recon`, `w28-gear-cheap`, `w28-gear-deep`, one
-    run each. gemini-4-neon, point grasp + wrench, RGB-D, movable camera, `sequence` tool, lock-step, 14400 s wall
-    (`wall_only`), no checkpoint hold, budget hold 129600, provider hold 129600, pool `gemini-20261124`, evaluation
-    timeout 600 s, public `simulation.grasp_slip_m = 0.002`.
-  - Image: not built by the builder (the agent/evaluator image split is in progress). The evaluator image must contain
-    `src/sim2sim/gear_train.py` and the `grasp_slip_m` knob (`simulation.py`, `candidate_worker.py`, `realtime.py`). Strict
-    runs on an older image would ignore the slip in the agent's reconstruction world and fail evaluation (unknown metric).
-    No existing baseline needs a rerun: the knob defaults off and the configs of other waves are byte-identical.
-  - Validation: check job `63463232` (all premises; see the `docs/environments.md` gear-train section) and 49 tests in the
-    same job. Smoke: `--prepare-only` of `w28-gear-cheap` on the login node; the dashboard lists the level (with the
+    run each, a new matched set. gemini-4-neon, weld grasp with wrench (`grasp = "weld"`, `grasp_slip_m = 0.002`,
+    `grasp_slip_rad = 0.05`), RGB-D, movable camera, `sequence` tool, lock-step, 14400 s wall (`wall_only`), no checkpoint
+    hold, budget hold 129600, provider hold 129600, pool `gemini-20261124`, evaluation timeout 600 s.
+  - Image: `experiments/images/trusted-image-isolated-weld.json` (job `63739907`). Every `sim2sim` module in its agent and
+    evaluator archives is byte-identical to the builder branch's `src/sim2sim` (hashes of the archives' layers), including
+    `gear_train.py` and both slips, so no new image was built. No baseline needs a rerun.
+  - Validation: check job `63754037` (all premises; see the `docs/environments.md` gear-train section) and 34 tests in the
+    same job. Smoke: `--prepare-only` of `w28-gear-deep` on the login node; the dashboard lists the level (with the
     generic base prompt, since the task is neutral rather than `TASK_CONVERGE`).
-  - Watch in the first runs: how often the agent's grip slips (`grasped` false after a move; pulls of more than 2 mm past
-    the handle's reach or very fast turns), and whether that alone stalls the agent; the depth class of each submission
-    (`scores.gear_train.structure`); and `scores.gear_train.accuracy.candidate_timestep_s`. Agents choose their own
-    timestep; a G-cheap model at a large step is legitimate if it passes the gate.
-  - Weakened from the design: evaluation probes stay within reach and below the slip threshold, so they are gentle
-    (120° in 1.8 s or more). After an over-pull slips, deep and shallow still differ by up to 21 % of the gate, not under
-    10 %. That is far below the 3.39 rad seen without the slip, but an agent comparing over-pulls closely might still
-    notice.
+  - Watch in the first runs: whether the agent finds that turning the crank needs the grasp rotated with it (`move`
+    `rotation`); how often the grasp slips (`grasped` false after a move: more than 2 mm stretch or 0.05 rad twist, as from
+    a straight drag, a missing rotation or very fast turns) and whether that alone stalls the agent; the depth class of each
+    submission (`scores.gear_train.structure`); and `scores.gear_train.accuracy.candidate_timestep_s`. Agents choose their
+    own timestep; a G-cheap model at a large step is legitimate if it passes the gate.
+  - Weakened from the design: evaluation probes stay within reach and below both slip thresholds, so they are gentle (120°
+    in 2.4 s or more).
 
 ## Touch-only tabletop levels (user, 2026-11-24): designed, to build and queue
 - [ ] Build and queue per [level-designs/touch-tabletop-20261124.md](level-designs/touch-tabletop-20261124.md): Franka +

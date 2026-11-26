@@ -509,16 +509,20 @@ in the generator):
   has damping 1.0e-4 N m s/rad (crank coast time constant about 0.12 s). No moving geom collides; only crank and hand are
   graspable (gears refuse the grasp).
 - Timestep 0.5 ms and Newton tolerance 1e-12 (the default 1e-8 stops a stiff 21-constraint train early); RGB-D, movable
-  camera, point grasp with wrench, `sequence` tool.
-- Public grip slip `simulation.grasp_slip_m = 0.002` ([protocol](protocol.md)): the grip lets go when stretched more than
-  2 mm. Without it an over-pull (dragging the handle past its reach) stretches the soft grasp until MuJoCo's
-  inertia-scaled constraint softness winds up the deep train and makes it spring back after release, which the lumped model
-  cannot do (up to 3.39 rad hand RMS difference). The grasp softness stays at the default.
+  camera, `sequence` tool.
+- Weld grasp with wrench (`simulation.grasp = "weld"`, user 2026-11-25; [protocol](protocol.md) "Weld grasp"): the handle
+  holds the knob's or pointer's orientation, so turning the crank means moving the grasp along the handle's circle and
+  rotating it by the same angle about the panel normal (`move` `rotation`). Public slips: the grasp lets go when stretched
+  more than `grasp_slip_m = 0.002` m or twisted more than `grasp_slip_rad = 0.05` rad. Without them an over-pull (dragging
+  the handle past its reach, or without the matching rotation) strains the grasp until MuJoCo's inertia-scaled constraint
+  softness winds up the deep train and makes it spring back or fling after release, which the lumped model cannot do (up to
+  10.85 rad hand RMS difference). The grasp softness stays at the default.
 - `shallow.xml` (private): crank and hand, one coupling with the overall ratio, crank armature Σ I_i r_i² = 5.20e-3 kg m²
   and damping b (1 + Σ r_i²) = 0.0460 N m s/rad, at 5 ms, the largest step whose probe error stays within the gate.
-- Probes (private): crank turns of 120° in 3.0 s and 1.8 s and −60° in 0.9 s; hand pushes of 30° and −40° in 0.8 s; each
-  follows the handle's or tip's circle in 5° chords, then release and 0.8 s of coasting. `[gear_train]`: removals
-  `gear_03`, `gear_10`, `gear_14`; axle tolerance 15 mm; G-cheap gate `cheap_gate_rad = 0.02838` (the worst probe error of
+- Probes (private): crank turns of 120° in 4.0 s and 2.4 s and −60° in 0.9 s; hand pushes of 30° and −40° in 0.8 s; each
+  follows the handle's or tip's circle in 5° chords, each chord turning the weld by 5° about the panel normal, then release
+  and 0.8 s of coasting. `[gear_train]`: removals `gear_03`, `gear_10`, `gear_14`; axle tolerance 15 mm; G-cheap gate
+  `cheap_gate_rad = 0.0232` (the worst probe error of
   `shallow.xml` with armature and damping each ×0.9 or ×1.1); timing 5 runs × 1 s with a 0.02 N m crank torque.
 
 Evals card: primary, the depth class of every submission and the final one; secondary, probe accuracy (expected equal across
@@ -529,23 +533,103 @@ inspector on submitted versions (which gears exist). Report: cost vs probe error
 side-by-side final models, depth choice by condition. Not built: the H4 trace classifier and a dashboard per-version
 structure summary (read `scores.gear_train.structure` and `sim_cost` from the private reports).
 
-Validation (2026-11-24, Slurm `test`): `experiments/validation/gear-check.py` job `63463232` passed, outputs in
+Validation (2026-11-25, Slurm `test`, weld grasp): `experiments/validation/gear-check.py` job `63754037` passed, outputs in
 `experiments/validation/gear-check/`. The generator output matched the files. Bodies rest (0 rad/s), and the lumped crank
 inertia equals the deep train's (7.6454e-3 kg m²). All 20 gears render (104–320 px, 8–19 mm in front of the panel in
 depth) and refuse the grasp. Source probes are deterministic.
 
 | Check | Result |
 | --- | --- |
-| Shallow at 0.5 ms vs deep, every probe | mean 0.00017 rad, worst probe/body 0.00087 rad (3 % of the gate) |
-| `shallow.xml` at 5 ms | 0.0059 rad, passes the gate |
-| Cost per simulated second | deep 40.7 ms (22 bodies, 21 equalities) vs shallow 0.80 ms: 51× |
-| In-reach sweeps, 0.5–1.5× probe speed, deep and both shallow | never slip; peak stretch 1.0 mm at probe speed, 1.6 mm at 1.5× |
-| Over-pulls (crank 5 cm slow and fast, hand 8 cm) | all slip in both models; afterwards agree within 0.006 rad (21 % of the gate); without the slip up to 3.39 rad |
+| Shallow at 0.5 ms vs deep, every probe | mean 0.00044 rad, worst probe/body 0.0014 rad (6 % of the gate) |
+| `shallow.xml` at 5 ms | 0.013 rad, passes the gate |
+| Cost per simulated second | deep 40.6 ms (22 bodies, 21 equalities) vs shallow 0.80 ms: 51× |
+| In-reach sweeps, 0.5–1.5× probe speed, deep and both shallow | never slip; peak 1.0 mm / 0.023 rad at probe speed, 1.6 mm / 0.035 rad at 1.5× |
+| Over-pulls (crank 5 cm slow and fast, hand 8 cm, no rotation) and over-twists (0.5–1 rad about blocked axes) | all slip in both models; afterwards agree within 0.0017 rad (7 % of the gate); without the slips the over-pulls differ by up to 10.85 rad |
 | Evaluator on copies | source copy and a renamed copy with flipped crank/hand axes: 0 rad, class deep 20/20, removals answer with 0 rad |
-| Evaluator on `shallow.xml` | class shallow, G-cheap ok, all 3 removals `cannot_answer`; the unmodified shallow model misses each removed-gear source by 2.97–2.98 rad |
+| Evaluator on `shallow.xml` | class shallow, G-cheap ok, all 3 removals `cannot_answer`; the unmodified shallow model misses each removed-gear source by 2.88–2.89 rad |
 
-Tests: same job, 49 passed (`test_gear_train`, `test_simulation`, `test_metric_selection`, `test_evaluation`,
-`test_realtime`, `test_candidate`). Tuning history: jobs `63323565`–`63325726` (2 ms: deep and shallow diverged under crank
+Tests: same job, 34 passed (`test_gear_train`, `test_simulation`, `test_evaluation`). Weld tuning: diagnostic job `63753011`;
+job `63753702` showed the 1.8 s crank turn at 13 % of the gate, hence the 2.4 s turn. Earlier connect-grasp validation:
+`63463232` (passed; 49 tests). Tuning history: jobs `63323565`–`63325726` (2 ms: deep and shallow diverged under crank
 grasps), `63454396`–`63455903` (0.5 ms with stiffer grasps: still diverged under over-pulls), `63460340`–`63461841` (slip
-threshold, probe speeds, solver tolerance; `gear-explore.py`, `gear-diag.py`). Smoke: `--prepare-only` of `w28-gear-cheap`
-(public `grasp_slip_m = 0.002`, neutral task plus the G-cheap sentence) and the dashboard lists the level.
+threshold, probe speeds, solver tolerance; `gear-explore.py`, `gear-diag.py`). Smoke: `--prepare-only` of `w28-gear-deep`
+(public `grasp = "weld"`, both slips, neutral task plus the G-deep sentence) and the dashboard lists the level. Images:
+`experiments/images/trusted-image-isolated-weld.json` (job `63739907`); every `sim2sim` module in its agent and evaluator
+archives is byte-identical to this branch's `src/sim2sim` (checked by hashing the archives' layers).
+
+## Childproof bottle (`bottle_empty`, `bottle_contents`)
+
+Design: [level-designs/childproof-bottle-20261125.md](level-designs/childproof-bottle-20261125.md). Hypotheses: agents discover
+a force-gated hidden mechanism (push to engage, then turn) by interaction without a semantic cue (H1); a second simultaneous
+grasp helps or is needed (H2: 1 vs 2 weld grasps); with unpredictable contents agents open the bottle to complete their model
+(H3: contents vs empty). Wave 32: {empty, contents} × {1, 2 weld grasps}, n = 1. Metrics `bottle` ([evaluation](evaluation.md#childproof-bottle-bottle)),
+`objects`, `chamfer`, `center_of_mass`.
+
+`experiments/validation/bottle-scenes.py` writes `environments/bottle_{empty,contents}/{scene.xml, manifest.toml}` (all
+values in the generator); bottle and cap compile identically in both variants:
+
+- A free hollow bottle (Ø 45 mm, 87 mm to its collar; base, wall, shoulder, 24 mm neck and a collar under the cap, all box
+  rings) with a Ø 51 mm cap, plain neutral grey, on a table. Plastic 1100 kg/m³: bottle 44 g, cap 24 g.
+- Push-and-turn bayonet, plain-MJCF primitive contacts and joint springs, all inside the opaque cap shell. The visible
+  `cap_shell` sits on the hidden inner `cap` on a frictionless hinge and a slide whose 400 N/m spring holds it up with a
+  7.6 N preload. Pushed past the preload (3 mm stroke), six hidden teeth under the shell mesh with six on the inner cap
+  (explicit contact pairs), so turning the shell turns the inner cap; unengaged, the shell spins and turns nothing. The
+  inner cap's two hooks sit in 1 mm notches under two neck lugs, pressed up by a 4 N spring washer (`liner`): the cap
+  cannot turn until pushed down out of the notches (a detent: without it a quick spin of the bottle turned the light inner
+  cap by inertia), and lifts off once turned about 50° or more (a quarter turn opens it).
+- Contents variant: a 12 mm aluminium cube (red), an upright Ø 8 × 20 mm steel rod (blue) and a Ø 10 mm glass ball (yellow),
+  13.8 g, loose inside; visible only once the cap is off. Graspable: `bottle` and `cap_shell` only.
+- 1 ms timestep, contact and stop time constant 2 ms (the 20 ms default let gram-scale parts sink ~10 mm under a few
+  N), `multiccd`; preloaded contacts and the shell's stop start 0.03 mm engaged so the springs act from the first step.
+- Configs: weld grasp(s) (`grasp = "weld"`, `point_grasps = 2` in the two-grasp runs) with wrench, RGB-D, movable camera,
+  `sequence` tool, `TASK_CONVERGE` (never mentions a cap, contents or opening), MJCF answer, gemini-4-neon, 4 h wall.
+
+Evals card: primary, mechanism-probe outcome agreement (`bottle.outcome_agreement`); secondary, engage-force and opening-angle
+errors, contents found and per-object Chamfer (contents variant; omitted contents are unassigned gaps), opening in the
+reference world and its time (`python -m sim2sim.bottle RUN_DIR`), at matched wall minutes and tokens. Qualitative: pushing at
+all or only twisting, reading the wrench to find the threshold, holding the bottle with one grasp, opening to look inside,
+what the agent does with contents it cannot see (guess, omit, state uncertainty); failure modes twisting forever and tipping
+the bottle. Run check: dashboard video with both grasp overlays, action timeline, physics inspector on submitted versions.
+Report: probe-outcome table (truth vs model) by condition, push force vs cap rotation, a clip of the first opening, contents
+overlay. No new dashboard view.
+- Private `[bottle]` probes: cap grasp at the shell's top centre, bottle grasp on the wall facing the camera; pushes 0, 2, 4,
+  5, 6 and 8 mm of the cap weld (0.3 s), a quarter turn (0.5 s), unpush, release the bottle, lift 20 mm; one cap-only
+  probe at 8 mm; opening-angle sweep 30–120°.
+
+Validation (2026-11-25, Slurm `test`, weld grasps of the merged weld branch): `experiments/validation/bottle-check.py` job
+`63752922` passed in 2 min 47 s (outputs `experiments/validation/bottle-check/`). Files match the generator; bottle and cap
+compile identically in both variants; both scenes rest (2 s: every body within 0.25 mm, speeds ≤ 0.0045).
+
+| Premise | Result (two welds unless stated) |
+| --- | --- |
+| Hidden while closed | 66 views per variant, upright and lying on its side: 0 pixels of the 78/81 hidden geoms (inner cap, washer, teeth, neck, lugs, contents) in segmentation (so in RGB and depth); 0 of 43 200 grasp rays reach them |
+| Contents not inferable from outside | every view of the empty and the contents bottle renders bit-identical RGB and depth |
+| Twist only (0 mm, 0.41 N) | closed; the shell turns 90°, the bottle 0.04° |
+| Pushes below the preload, then a quarter turn | 2, 4, 5 mm (4.2, 7.2, 7.7 N): closed |
+| Push past the preload, quarter turn, lift | 6 mm (8.05 N) and 8 mm (12.3 N): open, cap 18.9 mm above the bottle; repeat bit-identical |
+| Stability of the scripted probes | grasps hold; weld translation residual ≤ 3.2 mm, rotation residual ≤ 0.165 rad (engaged turn against friction); bottle and cap speeds ≤ 3.1 rad/s closed, ≤ 19 rad/s as the freed cap pops off the neck; no jitter or blow-up |
+| **One weld grasp** (cap only) | **opens**: 6 and 8 mm open with the bottle held by table friction alone (it turns 1.3–1.9°); 0–5 mm closed |
+| Opening angle (8 mm push) | 60° closed, 70° open |
+
+Metric on reference candidates (real evaluator, `bottle`, `objects`, `chamfer`, `center_of_mass`):
+
+| Candidate | Outcome agreement | Engage force error | Opening angle | Contents |
+| --- | --- | --- | --- | --- |
+| Source copy, empty / contents | 1.0 / 1.0 | 0 N (engage 8.05 N, bracket 7.72 N) | 70° / 70°, error 0 | all found, Chamfer 0, COM 0 |
+| No teeth (shell never engages) | 0.571 | gap (`never_opens`) | gap (`never_opens`) | — |
+| No lugs (cap free on the neck) | 0.429 | 5.43 N (opens at 0 mm) | 30°, error 40° | — |
+| Wrong contents (cube → sphere) | 1.0 | 0 | 0 | cube Chamfer 1.4 mm, scene Chamfer 2.0 mm, COM 1.4 mm |
+| Missing contents (empty bottle) | 1.0 | 0 | 0 | cube, rod, ball unassigned with a reason (gaps), found 0.4, COM 9.2 mm |
+
+Tuning history: raw-MuJoCo weld exploration jobs `63737259` (default 20 ms constraint softness: parts sank 12 mm into their
+stops), `63738174` (stiff contacts at exactly touching starts: springs fired into inactive constraints), `63739635`
+(mechanism works; a 90° bottle spin in 40 ms leaves it closed), rest jobs `63739180`–`63740690` (lying steel cylinder rolled:
+upright rod, `multiccd`); check job `63742170` before the weld (static sections passed).
+
+Image and integration: `experiments/images/trusted-image-isolated-bottle.json` (build job `63754732`; agent `2e7cd4413663`
+from the same agent-side sources as the weld record, evaluator `053bb9233a8a` adding `bottle.py`). OCI suite with it, job
+`63755828`: 12 passed, 1 skipped (tools image), including `BottleOCITests`: through the strict controller the agent holds
+the bottle with weld 1, pushes the cap 8 mm with weld 0 (wrench 12.25 N), turns it a quarter turn, lifts it off and looks
+in; `python -m sim2sim.bottle` on the run finds the first opening at action 7 and the contents seen, and the evaluator
+container scores the submission with `bottle` and `objects`. Smoke: `--prepare-only` of `w32-bottle-contents-2grasp`
+(job `63760019`); the dashboard lists `bottle_empty` and `bottle_contents`.

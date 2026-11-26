@@ -46,6 +46,183 @@ used" = native wall time ÷ wall limit. How to run experiments: [experiments.md]
   `63480090`).
 - The maintenance move to lab (job `63470430`) is running; netscratch was writable again at 19:59 UTC.
 
+## 2026-11-26 08:50 UTC — Gemini Neon 503 outage, held by provider holds
+- Since about 06:15 UTC Neon has returned HTTP 503 "high demand". The provider holds keep it off the run clocks:
+  gear-recon `-002` shows 16 consecutive held failures and has not advanced since about 26 run-minutes. All Neon runs
+  show the same.
+- Risk: the three wave 27 pairs on test (12 h job limit, 4 h wall) have used about 5 h real for about 2.5 h of run
+  clock. A further outage of more than about 5 h would truncate them at the job limit. kempner_cpu (3 days) and sapphire
+  (14 h) jobs have more slack.
+
+## 2026-11-26 06:50 UTC — Marble no-reset completed; gear weld set running
+- `w31-marble-heavy-hint-noreset-20261125-003` **completed**: the agent called finish at 267 run-minutes, 3 submissions.
+  Wave 31 now has 5 of 6 levels finished; cloth-holes `-003` is running (about 3 h of job time).
+- Gear recon and cheap `-20261126-002` are running (weld grasp, fixed wrench). The recon agent turns the crank with the
+  weld (it measured a 10° turn and the hand's direction) and is counting teeth. There is no stall and its notes report
+  no force anomalies.
+- Three wave 27 pairs run on test (110 CPUs); kempner_cpu is full; 13 sapphire jobs are still pending.
+
+## 2026-11-26 05:50 UTC — Latch-out no-reset completed; status
+- `w31-latch-out-noreset-20261125-003` **completed**: the agent called finish at 264 run-minutes, 5 submissions.
+- Wave 31 complete so far: tetra-spring-k (141 min, 3 submissions), hand (354, 2), latch-out (264, 5), and
+  cube-spring-block-mjcf (stopped at its 4 h checkpoint, 4). Running: marble `-003` (254 min, 3) and cloth-holes `-003`
+  (106 min, 1).
+- Gear recon `-20261126-002` (weld, fixed wrench) started. Fixture-rigid and the three wave 27 pairs on test are running
+  normally; all calls so far succeeded.
+
+## 2026-11-26 05:00 UTC — Wrench fix merged; gear (fresh matched set) and bottle relaunched
+- Merged builder 870431b (f550e3a): the least-magnitude wrench fix (4e6aa03) and record
+  `trusted-image-isolated-wrench.json` (agent `cb9630a42084`, evaluator `2f4d35428188`; a superset of the bottle and weld
+  records).
+  - OCI `63779900`: 12 passed, with every pause and thaw succeeding on holy8a24402 under the freezer fix.
+  - Bottle check `63773220` passed with the same thresholds; the gear premise is unaffected (no wrench in its metric).
+- **Gear-train:** fresh matched set `w28-gear-{recon,cheap,deep}-20261126-002` (netscratch, sources identical to the
+  `-001` preparations), kempner_cpu `63783543`, `63783544`, `63783566`, at the top.
+- **Bottle:** the 4 prepared `-20261126-001` runs re-submitted on the wrench record: `63783568`, `63783569`, `63783571`,
+  `63783574`.
+- Discard: the gear `-20261126-001` runs. Recon was cancelled after its agent saw the bug; cheap and deep never started.
+- Parallelism, 04:50 UTC: wave 27 objects-stated pair moved to test (`63791638`, 30 CPUs, 12 h) next to the two test
+  pairs already running. kempner_cpu is full (4); Inkling's dependency is met and its runs queue after fixture/die.
+
+## 2026-11-26 04:20 UTC — Wrench-bug scan of past runs; hand no-reset completed
+- `w31-hand-smooth-mesh-noreset-20261125-002` **completed**: the agent called finish at 354 run-minutes, 2 submissions.
+  All six wave-31 `-002` runs are now compacted (the watcher ended cleanly).
+- **Wrench scan** (results explorer, job `63779902`, `experiments/validation/wrench-scan-20261126/wrench-scan.jsonl`;
+  140 of 141 runs). The figures count distinct reference-world readings above 1e3 N.
+  - **Clearly affected**, from the first grasp:
+    - lever (w1, w2, w8 interactive): 12 of 12 runs, 79% of readings, max 2.5e5 N;
+    - spring lever (w1, w3, w6): 7 of 7 runs, 90%, max 7.1e4 N;
+    - gear (both w28 runs): 98%, max 1.6e16 N;
+    - msd (all 9 w20 runs): 24%, max 9.5e3 N.
+    - Agents' own jointed reconstructions showed the same garbage. Lever-base agents still converged exactly on mass,
+      inertia, damping and friction.
+  - **Tunnels: genuine jam forces, not the bug** (builder repro `63781112`). The ideal grasp acts as a stiff spring of
+    about 76 kN/m, and the grip force tracks the contact reaction when the grip is driven past a stop or into the wall:
+    2 cm past gives about 1.1 kN; 14 cm gives about 7.3 kN. tunnel_curved binds mid-travel at about 0.5 kN.
+    - The w16/w17/w20 readings of 2–8 kN mean the agent drove the grip several cm past a stop.
+    - The two outliers are confirmed in their audits as agent over-drive (results explorer, job `63781415`):
+      - w16-nonlinear-grasp-20261109-001 (4.49e5 N, minute 133.2): a move of [4, -3, 8], about 9.4 m in 2 ticks, likely
+        cm meant as m;
+      - w17-curved-grasp-seq-hint-20261110-001 (6.5e4 N, minute 128.1): a move of 0.33 m or more into the curve.
+    - Reporting note: in tunnels the force magnitude signals a stop, not the stick's spring or latch force.
+      force_profile is unaffected.
+  - **Clean:** cloth (max 6.4 N). The no-interaction variants never grasp the lever.
+  - Whether to flag affected results in reports is the user's call.
+
+## 2026-11-26 04:10 UTC — Killed runs that were rerun are discarded (user decision, via maintenance)
+- User (2026-11-25): incomplete runs that were killed or cancelled and then rerun are discarded, not kept or compacted.
+- The maintenance session deleted the 4 runs compaction had refused, all killed or cancelled and all rerun
+  (log `~/sim2sim-maintenance/discard-killed-runs-20261125.log`): `w23-fixture-bimodal-neon-20261123-003`,
+  `w3-panda-lever-hard-20261104-001`, `w1-assembly-depth-20261102-002` and `w1-blocks-base-20261102-001`. Earlier
+  entries that mention them now refer to discarded runs.
+
+## 2026-11-26 04:00 UTC — Wrench bug on jointed bodies; gear relaunch pending; more parallelism
+- **Wrench bug (builder; repro jobs `63771115`, `63771547`):** with a point grasp on a JOINTED body (hinge or slide), the
+  public wrench reported the grip's constraint rows along directions the joint blocks.
+  - These rows have near-zero effective inverse mass, so any sub-mm misalignment gave about 1e11 N.
+  - It is not weld-specific (connect shows the same) and long predates the weld grasp.
+  - Free bodies are correct.
+  - Affected levels with `wrench = true`: damped_lever (12 configs), spring (8), msd_* (8), gear_train (3) and bottle (4).
+- **Runner decision:** the fix is approved. The public wrench becomes the least-magnitude grasp-point wrench that applies
+  the grip's own generalized force: identical for free bodies, blocked components dropped for jointed ones, nothing new
+  disclosed. Merge and image are pending.
+  - Gear-recon `-20261126-001` (`63755324`, about 60 run-minutes; its agent saw about 1e11 N) and gear cheap/deep were
+    cancelled. A fresh matched set runs after the fix.
+  - The 4 bottle runs are held.
+- **Earlier runs on the affected levels** may have shown agents garbage forces. The results explorer was asked to scan
+  the recorded wrench magnitudes; whether to flag them in reports is the user's call.
+- **Parallelism (user: max out parallel jobs):**
+  - kempner_cpu is at its 4-run QoS.
+  - Wave 27 shapes and objects-unstated pairs moved to **test** (12 h limit; 4 h wall runs), on separate nodes:
+    `63779546` (running on holy8a24502) and `63779635`.
+  - The 11 sapphire experiment jobs were re-submitted with **14 h** limits instead of 3 days, so backfill can place them:
+    `63779600`–`63779693`.
+
+## 2026-11-26 03:30 UTC — Inkling 2 Mini launched on the hard five; user decisions on freeze/thaw and the bottle
+- **User decisions:**
+  - Keep freeze/thaw time counting toward the hard wall (no change).
+  - Keep the bottle as built (one grasp can open it).
+  - Run Inkling 2 with its service on kempner_gpu_priority.
+- **Service:** healthy at 03:03 UTC on holygpu8a19504 (A100-SXM4-40GB ×2, llama.cpp b12706, 5 slots, 262144 context). `scripts/inkling-service.slurm`, job `63770834` (kempner_gpu_priority, QoS kempner_qianqian_priority,
+  2× A100-40GB, 3-day limit; log `experiments/validation/inkling-service-63770834.log`; record
+  `INKLING_ROOT/service/service.json`).
+- **Runs** `w{22-cloth-holes,11-tetra-spring-k,21-hand-smooth-mesh,19-marble-heavy-hint,20-latch-out}-inkling-20261126-001`
+  (netscratch; sources identical to their Carbon twins):
+  - kempner_cpu jobs `63770847`, `63770851`, `63770853`, `63770856`, `63770858`;
+  - `--dependency=after:63770834+20`, so they start 20 min after the service, once the weights are loaded;
+  - image `trusted-image-isolated-bottle.json` (same agent sources as the isolated records).
+- **kempner_cpu order:** gear (cheap, deep), the cloth-holes no-reset rerun, fixture rigid and rubber, die ×4, Inkling ×5,
+  then wave 27 and the bottle.
+- **Analysis notes:** report Inkling at matched tokens as well as matched minutes (about 14 tokens/s per run with 5 runs);
+  1800 s call timeout; reasoningTokens null; BF16 GGUF numerics (see the 2026-11-25 05:40 entry).
+
+## 2026-11-26 03:00 UTC — Bulk audit compaction finished (maintenance)
+- 310 of 318 runs compacted: 27.7M files removed; 158 GB of blobs became 61 GB of packs.
+- Quotas at 21:00 ET: lab 7.13M/10M files (2.87M free); netscratch 74.5M/100M (25.5M free).
+- Not compacted:
+  - the live wave 31 runs, which the compact-when-done watcher covers;
+  - 4 killed or cancelled runs whose audit index is one event ahead of the manifest, left loose with nothing removed:
+    `w1-assembly-depth-20261102-002`, `w23-fixture-bimodal-neon-20261123-003`, `w3-panda-lever-hard-20261104-001` and
+    `w1-blocks-base-20261102-001`. Expected for a run killed between the index write and the manifest update.
+
+## 2026-11-26 02:50 UTC — Wave 32 childproof bottle queued (4 runs); pause-timer change merged
+- **Merged the bottle level** (50a3b46, builder 5066d05).
+  - Record `trusted-image-isolated-bottle.json`: agent `2e7cd4413663`, evaluator `053bb9233a8a`. OCI `63755828`, 12
+    passed, including a two-weld opening end to end.
+  - Premise check `63752922`: twisting alone, and pushes up to 7.7 N, keep it closed; it opens from 8.05 N plus a quarter
+    turn. The mechanism is hidden; empty and contents render identically.
+  - **Finding:** a single weld grasp can also open it (table friction holds the bottle). So 1 vs 2 grasps measures whether
+    a second grasp helps, not whether it is needed. The builder told the user; nothing is changed unless asked.
+- Runs `w32-bottle-{empty,contents}-{1,2}grasp-20261126-001` (netscratch) on kempner_cpu: `63762032`, `63762036`,
+  `63762040`, `63762043`.
+  - After each run, run `python -m sim2sim.bottle RUN_DIR` on a test node to get the first opening and whether the
+    contents were seen.
+- **Pause timer** (37532f8, builder cd407c8): freeze/thaw RPC time is now paused time for the *active* budget only.
+  wall_only runs still count evaluation, including freeze/thaw, toward the hard wall. That keeps runs comparable across
+  waves; changing it is the user's policy call.
+
+## 2026-11-26 01:40 UTC — Hold review: cube-spring-block no-reset stopped at 4 h
+- `w31-cube-spring-block-mjcf-noreset-20261125-002` reached its 4 h checkpoint with 3 submissions. The agent was fitting
+  lighting and table-edge appearance (sun direction, fill light, surface colours), not physics or the mechanism, so per
+  the hold rule it was **stopped** at 4 h.
+
+## 2026-11-26 02:30 UTC — Freezer failures: root cause found and fixed
+- Builder probes (`63754726`, `63755982`, test partition) found the cause.
+  - The `scancel --signal=STOP/CONT` RPCs take 6–76 s under slurmctld load; the freeze itself follows within ms.
+  - `_set_paused` killed each scancel after 30 s and resent within 180 s, so slow RPCs never completed. That blocked
+    `63706221` (latch-out) and `63706223` (cloth-holes), and an OCI case on holy8a24402.
+  - The step cgroups are root-owned, so a direct `cgroup.freeze` write is impossible; scancel stays the only mechanism.
+- **Fix merged** (builder e45481a; tests `63756870`): each scancel runs to completion, requests never overlap, a resend
+  happens only after a completed request left the freezer short, and there is one 900 s deadline, failing loudly with
+  diagnostics. Applies to jobs launched after the merge.
+- Requested next: count freeze/thaw RPC time as paused time, so the agent isn't charged.
+
+## 2026-11-26 01:40 UTC — Wave 28 gear-train on the weld grasp queued at the top (matched set of 3)
+- Merged builder commit 56d2403 (b566379): the wave 28 configs now have `grasp = "weld"`, `grasp_slip_m = 0.002` and
+  `grasp_slip_rad = 0.05`.
+  - Premise check `63754037`: deep vs shallow 6% of the gate; cost 51× per simulated second; slips only on over-pull or
+    over-twist.
+  - The fastest evaluation probe is now 120° in 2.4 s.
+  - Image record `trusted-image-isolated-weld.json`.
+- Runs `w28-gear-{recon,cheap,deep}-20261126-001` (netscratch; sources identical across conditions; grasp weld); jobs
+  `63755324`, `63755329`, `63755333` at the top of kempner_cpu.
+- The connect-grasp `w28-gear-deep-20261125-001` stays out of the comparison.
+- Watch: with a weld the agent must rotate the grasp together with the crank (`move.rotation`). A plain drag slips the
+  grip; check whether agents stall on it.
+
+## 2026-11-26 01:10 UTC — Second freezer failure (cloth-holes no-reset); tetra no-reset completed; weld grasp merged
+- `w31-tetra-spring-k-noreset-20261125-002` **completed**: the agent called finish at 141 run-minutes, 3 submissions.
+- `w31-cloth-holes-noreset-20261125-002` (kempner_cpu `63706223`, holygpu8a11202) failed at its 4th evaluation, at 221
+  run-minutes with 3 submissions: "step freezer did not reach frozen=1". This is the second production occurrence, on a
+  different node from the first. The builder also saw it in OCI on holy8a24402, so it is not specific to kempner_cpu.
+  - The run predates the diagnostics merge, so it has no details.
+  - Rerun as `-003` (`63753049`, moved to the top of kempner_cpu).
+- Latch-out `-003` and marble `-003` are running. Hand (1 submission) and cube-spring-block-mjcf (2) are near 4 h.
+- **Weld grasp merged** (b172d76, builder d5d9a15): `grasp = "weld"`, move `rotation`, weld wrench torque,
+  `grasp_slip_rad`, `point_grasps`. Defaults are unchanged and configs regenerate byte-identically.
+  - Record `trusted-image-isolated-weld.json` (agent `1f002e6d2cc9`, evaluator `b00bf0195b72`).
+  - Gear-train waits for the builder's weld configs.
+
 ## 2026-11-25 23:30 UTC — Gear-train held for the weld grasp (user decision)
 - User (2026-11-25, AGENTS.md 1820e44 "Weld grasp"): new point-grasp levels, gear-train included, use a weld grasp.
 - `w28-gear-cheap`/`-recon-20261125-002` (kempner_cpu `63730955`, `63730958`) were cancelled before starting. They will
