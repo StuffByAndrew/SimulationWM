@@ -15,9 +15,9 @@ the loop below it and tangles it first, then tangles everything inside a private
 stays at rest. Deterministic; needs MuJoCo physics, so run it on a Slurm test node:
 PYTHONPATH=src python experiments/validation/cable-scenes.py
 
-STATUS 2026-11-24: does not yet produce the levels. Every tried setting (EI 1e-4 to 1e-3 N m², mu 0.6 to 1.0, stiff contacts,
-radial, horizontal and confined crumpling) settles into a flat sprawl about 2 cm high and 17-30 cm wide that still creeps
-(about 6 mm/s after 15 s), and C2's loop is then about 95 % visible (cable-explore.py, Slurm job 63328679)."""
+Chosen (2026-11-26): EI 1e-5 N m² (= GJ), friction 2.0 on a 0.4 table, elliptic cones (impratio 100), stirring seed 1 of the
+seed sweep (Slurm 63753133): C1 14.5 x 13.9 x 4.4 cm, C2 8.5 x 9.1 x 5.8 cm, both creep < 1 mm in 1 s; C2's loop passes the
+traceability criterion (mean visible 0.42, longest contiguous visible run 11 of 36 segments, no whole-path view)."""
 from pathlib import Path
 import sys
 import time
@@ -30,7 +30,7 @@ RADIUS = .004               # m capsule radius: Ø 8 mm, graspable from a close 
 LINEAR_DENSITY = .06        # kg/m, a Ø 8 mm rubber-sheathed cable: 1.6 m weighs 96 g
 EI = 1e-5                   # N m² bending stiffness: bending length (EI / (λ g))^(1/3) = 2.6 cm, a soft rope-like cable that stays heaped
 C = 5e-7                    # N m² s bending damping (Kelvin-Voigt time C / EI = 0.05 s)
-MU, TABLE_MU = 1.2, .4      # sliding friction (soft rubber): the table's is lower, so the cable's governs every contact
+MU, TABLE_MU = 2., .4       # sliding friction (soft silicone rubber): the table's is lower, so the cable's governs every contact
 SOLREF = ".004 1"           # stiff rubber contact (time constant 2 timesteps): strands pressed together sink < 1 mm, not ~4 mm
 CONE, IMPRATIO, NOSLIP = "elliptic", 100, 0 # elliptic cone, high frictional impedance ratio: far less creep than pyramidal
 RGBA = ".42 .45 .50 1"      # one matte blue-grey for every piece
@@ -49,7 +49,7 @@ PULL, CORE = .1, .03        # N confining force per segment outside its sphere; 
 LOOP_CORE = 1               # the loop's pull to the core while everything is stirred, as a multiple of PULL (keeps it inside the heap)
 STIR, STIR_PERIOD = .5, .2  # seeded random force per segment (fraction of PULL), redrawn every STIR_PERIOD s: strands interweave
 DRAG_SPEED = .3             # m/s terminal speed of a pulled segment (drag PULL / DRAG_SPEED), slow enough never to tunnel
-SEED = 20261124
+SEED = 1                    # stirring seed: the best traceability margin and rest of the 2026-11-25 seed sweep (Slurm 63753133)
 PHASES = (("loop", 2.0), ("all", 8.0), ("release", 1.0), ("settle", 15.0))  # (stage, seconds); C1 skips the loop stage
 REST_SPEED = 2e-4           # m/s: settled when no segment moves faster (2e-3 stopped while the heap still sagged ~1 mm/s)
 DRIFT = 1e-3                # m: a rebuilt scene is at rest when no segment moves more than this in REBUILD_SECONDS
@@ -218,7 +218,7 @@ def state(model, data, pieces):
             for (prefix, closed, _), ids in zip(pieces, bodies(model, pieces))]
 
 
-def settle(name, pieces, log, require_rest=True):
+def settle(name, pieces, log):
     """Crumple, drop and settle the pieces; returns their settled state and diagnostics."""
     from scipy.spatial import cKDTree
     samples = np.concatenate([start + SEG * np.cumsum(np.vstack([np.zeros(3), r[:-1, :, 0]]), axis=0)[:, None] + np.linspace(0, SEG, 5)[:, None] * r[:, None, :, 0]
@@ -279,7 +279,6 @@ def settle(name, pieces, log, require_rest=True):
         report[stage] = {"seconds": round((step + 1) * dt, 3), "max_speed_m_s": float(np.linalg.norm(velocity, axis=1).max()),
                          "ball_extent_m": (core.max(0) - core.min(0) + 2 * RADIUS).round(4).tolist()}
         log(f"{name}: {stage} {report[stage]} contacts {data.ncon} wall {time.time() - started:.1f} s")
-    assert report["settle"]["max_speed_m_s"] < REST_SPEED or not require_rest, f"{name}: did not settle"
     data.xfrc_applied[:] = 0
     report.update(deepest_contact_m=deepest, step_ms=1000 * (time.time() - started) / max(1, data.time / dt))
     return state(model, data, pieces), report
@@ -323,7 +322,7 @@ def outputs(log=lambda text: None, levels=LEVELS, draft=False):
     result = {}
     for name in levels:
         pieces = [(prefix, closed, initial_loop(length) if closed else initial(length)) for prefix, length, closed in LEVELS[name]]
-        settled, report = settle(name, pieces, log, require_rest=not draft)
+        settled, report = settle(name, pieces, log)  # rest is asserted on the rebuilt scene (DRIFT)
         text, rest = rebuild(name, settled, log, draft)
         log(f"{name}: {report} {rest}")
         result[ROOT / name / "scene.xml"] = text

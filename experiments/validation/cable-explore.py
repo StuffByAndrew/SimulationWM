@@ -104,6 +104,6 @@ g.CENTER = g.LOOP_CENTRE = np.array([0., 0., g.TOP + g.BALL])  # derived constan
 g.LEVELS["cable_tangle_pair"] = (("cable", 1.6 - g.LOOP_LENGTH, False), ("loop", g.LOOP_LENGTH, True))
 for name, levels in g.LEVELS.items():
     pieces = [(p, c, g.initial_loop(l) if c else g.initial(l)) for p, l, c in levels]
-    settled, report = g.settle(name, pieces, lambda text: None, require_rest=False)
+    settled, report = g.settle(name, pieces, lambda text: None)
     text, rest = g.rebuild(name, settled, lambda text: None, draft=True)
     print(json.dumps({**overrides, **measure(name, text), **rest, "step_ms": round(report["step_ms"], 2)}), flush=True)
