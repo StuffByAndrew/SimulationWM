@@ -2,7 +2,7 @@
 evaluate_candidate_changes = false
 record_video = false
 plot_checkpoints = false
-task = "The table holds a tangle of cable. Using the permitted observations and interactions, find out how many separate pieces of cable there are and, for each piece, whether it is a closed loop, its length, diameter, mass, bending stiffness, twist stiffness, surface friction coefficient and damping. Submit a ZIP containing parameters.json at its root: a JSON object {\"pieces\": [...]} with one object per piece holding exactly these keys: \"closed_loop\": true or false; \"length_m\": its length in m; \"diameter_m\": its diameter in m; \"mass_kg\": its mass in kg; \"bending_stiffness_n_m2\": its bending stiffness EI in N m^2; \"twist_stiffness_n_m2\": its twist (torsional) stiffness GJ in N m^2 (torque per unit rate of twist along its length); \"friction\": the sliding friction coefficient of its surface; \"damping_n_m2_s\": its internal bending damping in N m^2 s (bending moment per unit rate of change of curvature). Every value except closed_loop is a positive number. Hidden tests compare these values with the reference world's. Resubmit whenever your estimates improve, and call finish when you believe they cannot be improved further."
+task = "The table holds a tangle of cable. Using the permitted observations and interactions, find out how many separate pieces of cable there are and, for each piece, whether it is a closed loop, its length, diameter, mass, bending stiffness, twist stiffness, surface friction coefficient and damping. Submit a ZIP containing parameters.json at its root: a JSON object {\"pieces\": [...]} with one object per piece holding exactly these keys: \"closed_loop\": true or false; \"length_m\": its length in m; \"diameter_m\": its diameter in m; \"mass_kg\": its mass in kg; \"bending_stiffness_n_m2\": its bending stiffness EI in N m^2; \"twist_stiffness_n_m2\": its twist (torsional) stiffness GJ in N m^2 (torque per unit rate of twist along its length); \"friction\": the sliding friction coefficient of its surface; \"damping_n_m2_s\": its internal bending damping in N m^2 s (bending moment per unit rate of change of curvature). Every value except closed_loop is a positive number. Your grasp holds the cable rigidly at the gripped point, and move can also turn the grip (rotation), so you can bend and twist the cable. Hidden tests compare these values with the reference world's. Resubmit whenever your estimates improve, and call finish when you believe they cannot be improved further."
 
 [experiment]
 name = "Wave 30 · cable_knot_single · C1 one knotted cable; one point grasp, parameters.json"
@@ -20,7 +20,7 @@ factor = "C1 one knotted cable; one point grasp, parameters.json"
 scene = "environments/cable_knot_single/scene.xml"
 
 [sandbox]
-image = "localhost/sim2sim:latest"
+image = "localhost/sim2sim-agent:latest"
 evaluator_image = "localhost/sim2sim:latest"
 command = ["/usr/local/bin/python", "/opt/agent/sandbox_agent.py"]
 process_limit_backend = "slurm_step"
@@ -52,6 +52,7 @@ width = 320
 height = 240
 camera = "fixed"
 default_ticks = 20
+grasp = "weld"
 
 [evaluation]
 manifest = "manifest.toml"

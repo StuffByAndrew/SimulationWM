@@ -87,3 +87,26 @@ Never say "simple", "lumped", "detailed" or "every gear" in any condition.
 ## Queueing notes
 
 Image rebuild required (new metrics, neutral task). Record the batch in `docs/experiment-log.md`.
+
+## Revisions (user, 2026-11-24; supersede the text above where they conflict)
+
+The first check (job `63324225`; explorations `63324863`–`63325726`) found the premise false at a 2 ms timestep: MuJoCo's
+soft equality couplings let a chain of light gears wind up (up to 1.5 rad) and spring back, which a shallow model cannot
+reproduce, and the point grasp is softened differently by the deep and lumped crank inertias. Decision:
+- This level uses a **0.5 ms timestep** and a **stiffer point grasp** through a new public config knob (default
+  unchanged for every other level; documented in `docs/protocol.md`).
+- `sim_cost` is **wall time per simulated second** (not per step). Each reference runs at its own accurate timestep:
+  deep at 0.5 ms, shallow at the largest timestep that still passes the accuracy gate. The ≥ 10× premise applies to this
+  ratio; keep ~20 gears if it holds. Probes, hard crank pulls and release included, must agree within the gate.
+- Agent-built models choose their own timestep.
+- Second check (jobs `63454396`–`63456297`): cost holds by a wide margin (103× per simulated second with ~20 gears; 20.8×
+  even with the shallow model at 2 ms). Accuracy failed only when the grasp is dragged beyond the handle's reach: the deep
+  chain jitters and springs back ~0.6 rad, a deep-only cue a lumped model cannot match, and a stiffer grasp made it worse.
+  Decision (user): on this level only, **the point grasp releases when stretched past a small public threshold** (new
+  knob, default off; a slipping grip, in the reference world, agent world and evaluator alike); the grasp stiffness
+  returns to the default; evaluation probes stay within reach. The threshold must never trip on in-reach turns and must
+  trip before any over-pull excites springback.
+- **Weld grasp (user, 2026-11-25)**: the point grasp is a weld grasp (AGENTS.md): it fixes the crank handle's orientation
+  to the grasp, so turning the crank means rotating the grasp in step, and pose mismatch with the crank hinge becomes
+  constraint force. The slip threshold (now on force and torque) and the equal-probe premise must be re-checked with the
+  weld grasp before configs.

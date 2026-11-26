@@ -4,95 +4,12 @@ import base64
 import hashlib
 import io
 import json
-from pathlib import Path, PurePosixPath
-import shutil
-import stat
+from pathlib import Path
 import tempfile
-import zipfile
 import xml.etree.ElementTree as ET
 
 from .robots import ROBOTS
-
-MAX_ZIP = 8 * 1024 * 1024
-MAX_EXPANDED = 32 * 1024 * 1024
-MAX_FILES = 256
-
-
-def decode_submission(value: str) -> bytes:
-    if not isinstance(value, str) or len(value) > (MAX_ZIP * 4 // 3 + 8):
-        raise ValueError('submission exceeds base64 size limit')
-    try:
-        data = base64.b64decode(value, validate=True)
-    except Exception as exc:
-        raise ValueError('invalid base64 submission') from exc
-    if len(data) > MAX_ZIP:
-        raise ValueError('submission exceeds ZIP size limit')
-    return data
-
-
-def _relative(value):
-    if not value or '\\' in value or ':' in value or '\x00' in value:
-        raise ValueError('unsafe project path')
-    path = PurePosixPath(value)
-    if path.is_absolute() or '..' in path.parts or value.startswith('/'):
-        raise ValueError('unsafe project path')
-    return path
-
-
-def extract_submission(data: bytes, destination: Path, entrypoint='scene.xml'):
-    if len(data) > MAX_ZIP:
-        raise ValueError('submission exceeds ZIP size limit')
-    destination = Path(destination)
-    destination.mkdir(parents=True, exist_ok=True)
-    with zipfile.ZipFile(io.BytesIO(data)) as archive:
-        infos = archive.infolist()
-        if len(infos) > MAX_FILES or sum(i.file_size for i in infos) > MAX_EXPANDED:
-            raise ValueError('expanded submission exceeds limits')
-        seen = set()
-        for info in infos:
-            path = _relative(info.filename)
-            if str(path) in seen:
-                raise ValueError('duplicate ZIP path')
-            seen.add(str(path))
-            mode = info.external_attr >> 16
-            if stat.S_ISLNK(mode) or (stat.S_IFMT(mode) not in (0, stat.S_IFREG, stat.S_IFDIR)):
-                raise ValueError('special files and symlinks are forbidden')
-            target = destination.joinpath(*path.parts)
-            if info.is_dir():
-                target.mkdir(parents=True, exist_ok=True)
-            else:
-                target.parent.mkdir(parents=True, exist_ok=True)
-                with archive.open(info) as src, target.open('xb') as dst:
-                    shutil.copyfileobj(src, dst)
-    scene = destination.joinpath(*_relative(entrypoint).parts)
-    if not scene.is_file():
-        raise ValueError('missing scene entrypoint')
-    # Every XML file is checked as MJCF, and so is the entrypoint unless it is a predictor program (src/sim2sim/predictor.py)
-    # or a low-rank parameter answer (JSON, metric `lowrank`).
-    pending = [scene] * (scene.suffix not in ('.py', '.json')) + [p for p in destination.rglob('*') if p.is_file() and p.suffix.lower() == '.xml']
-    checked = set()
-    while pending:
-        xml = pending.pop()
-        if xml in checked:
-            continue
-        checked.add(xml)
-        raw = xml.read_bytes()
-        if b'<!DOCTYPE' in raw.upper() or b'<!ENTITY' in raw.upper():
-            raise ValueError('XML entities are forbidden')
-        root = ET.fromstring(raw)
-        for element in root.iter():
-            if element.tag in ('plugin', 'extension'):
-                raise ValueError('MJCF plugins are forbidden')
-            for key in ('file', 'meshdir', 'texturedir', 'assetdir'):
-                value = element.get(key)
-                if value:
-                    rel = _relative(value)
-                    resolved = (xml.parent / str(rel)).resolve()
-                    if not resolved.is_relative_to(destination.resolve()):
-                        raise ValueError('external MJCF reference')
-                    if element.tag == 'include' and key == 'file':
-                        pending.append(resolved)
-    return scene
+from .submission import extract_submission
 
 
 def _pixels(observation, key):
@@ -435,8 +352,10 @@ def _probe_actions(source, probe):
     if not 4 <= ticks <= 100000:
         raise ValueError('probe ticks outside limits')
     delta = (np.asarray(probe.get('displacement', [0, 0, .1]), dtype=float)/4).tolist()
+    # A weld source level's probe may declare a world rotation vector (radians), split over the four moves like the displacement.
+    turn = {'rotation': (np.asarray(probe['rotation'], dtype=float)/4).tolist()} if 'rotation' in probe else {}
     return [{'op': 'reset'}, {'op': 'grasp', 'pixel': pixel}] + [
-        {'op': 'move', 'ticks': ticks//4, 'displacement': delta} for _ in range(4)] + [
+        {'op': 'move', 'ticks': ticks//4, 'displacement': delta, **turn} for _ in range(4)] + [
         {'op': 'release', 'ticks': ticks//4}] + [{'op': 'wait', 'ticks': ticks//4} for _ in range(3)]
 
 
@@ -522,7 +441,8 @@ def _panda_probe(sim, probe, target_bodies, with_rgb):
     sim._callback=record
     try:
         for step in probe['steps']:
-            sim.action({**step,'op':ROBOTS[sim.robot][2]},render=False)
+            (op,)=ROBOTS[sim.robot][2]  # probes of a single-action robot
+            sim.action({**step,'op':op},render=False)
             if not np.isfinite(sim._data.qpos).all() or not np.isfinite(sim._data.qvel).all():
                 raise ValueError('nonfinite robot probe state')
             observations.append(sim.observe() if with_rgb else sim.observe())
@@ -613,9 +533,15 @@ def _panda_dynamics(source,candidate,config,artifacts):
     return results
 
 
-def _evaluate_panda(source,candidate,config,selection,artifacts,source_path,candidate_path):
+def _evaluate_panda(source,candidate,config,selection,artifacts,source_path,candidate_path,project):
     """Researcher-only object and arm metrics for a shared public robot."""
     scores = _reset_visual_scores(source, candidate, selection, artifacts)
+    if selection & {'objects','identification'}:
+        from . import tabletop
+        if 'objects' in selection:
+            scores['objects']=tabletop.objects(source,candidate,config)
+        if 'identification' in selection:
+            scores['identification']=tabletop.identification(source,project,config)
     if 'dynamics' in selection:
         scores['arm_probes']=_panda_dynamics(source,candidate,config,artifacts)
     if 'expert' in selection:
@@ -660,7 +586,8 @@ def _evaluate_panda(source,candidate,config,selection,artifacts,source_path,cand
 
 SUPPORTED_METRICS = frozenset({'appearance', 'dynamics', 'parameters', 'reconstruction', 'hinges',
                               'chamfer', 'center_of_mass', 'density', 'friction', 'image_mse',
-                               'expert', 'policy_transfer', 'force_profile', 'cloth', 'fixture', 'die', 'lowrank', 'cable'})  # die: host-side, src/sim2sim/die.py
+                               'expert', 'policy_transfer', 'force_profile', 'cloth', 'fixture', 'die', 'lowrank',
+                               'objects', 'identification', 'gear_train', 'cable'})  # die: host-side, src/sim2sim/die.py; objects, identification: tabletop.py
 
 
 def selected_metrics(config):
@@ -692,7 +619,7 @@ def evaluate_submission(zip_bytes: bytes, config: dict) -> dict:
             metadata = tomllib.loads(manifest.read_text())
             for key in ('probes', 'correspondence', 'camera', 'graspable_bodies', 'reconstruction', 'hinge_correspondence', 'hinge_matching',
                         'object_bodies', 'object_geoms', 'arm_probes', 'expert_trajectories', 'transfer_tasks', 'force_profile', 'cloth', 'fixture',
-                        'lowrank', 'cable'):
+                        'lowrank', 'tabletop', 'gear_train', 'cable'):
                 if key not in config and key in metadata:
                     config[key] = metadata[key]
         output = Path(config['output_dir'])
@@ -707,7 +634,7 @@ def evaluate_submission(zip_bytes: bytes, config: dict) -> dict:
                 staging.rename(target)
         report['project_path'] = f'versions/{version}/project'
         simconfig = dict(config.get('source_config', {}))
-        for key in ('camera', 'width', 'height', 'timestep', 'grasp_solref', 'grasp_solimp', 'default_ticks', 'graspable_bodies'):
+        for key in ('camera', 'width', 'height', 'timestep', 'grasp_solref', 'grasp_solimp', 'grasp_slip_m', 'grasp', 'grasp_slip_rad', 'default_ticks', 'graspable_bodies'):
             if key in config:
                 simconfig[key] = config[key]
         source = Simulation(Path(config['source_dir']) / config.get('source_entrypoint', config.get('entrypoint', 'scene.xml')), simconfig)
@@ -752,7 +679,7 @@ def evaluate_submission(zip_bytes: bytes, config: dict) -> dict:
             return evaluate(source_path, candidate_path, simconfig, candidate_config, config['force_profile'])
         if simconfig.get('robot'):
             _verify_panda_fixture(config['source_dir'],target/'project',simconfig['robot'])
-            scores=_evaluate_panda(source,candidate,config,selection,artifacts,source_path,candidate_path)
+            scores=_evaluate_panda(source,candidate,config,selection,artifacts,source_path,candidate_path,target/'project')
             if 'force_profile' in selection:
                 scores['force_profile']=force_profile()
             json.dumps(scores,allow_nan=False)
@@ -826,6 +753,10 @@ def evaluate_submission(zip_bytes: bytes, config: dict) -> dict:
             scores['cable']['scene_piece_count_correct'] = scores['cable']['scene_piece_count'] == len(scores['cable']['truth'])
             scores['cable']['scene_piece_count_matches_answer'] = (scores['cable']['scene_piece_count'] == scores['cable']['piece_count']
                                                                    if scores['cable']['status'] == 'ok' else None)
+        if 'gear_train' in selection:
+            from .gear_train import evaluate as gear_train
+            assert config.get('gear_train'), 'gear_train metric requires a private [gear_train] table'
+            scores['gear_train'] = gear_train(source, source_path, candidate_path, simconfig, candidate_config, config, artifacts / 'gear_train')
         hook = config.get('metrics_hook')
         if hook:
             import importlib

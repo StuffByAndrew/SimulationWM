@@ -10,7 +10,8 @@ Keep this list current: strike items when a log entry covers them.
   comparable: no filesystem boundary and a different harness.
 - Model: `gemini-4-neon` is the default since 2026-11-23 (AGENTS.md "Gemini models"); `gpt-6-astra` only if Gemini rate
   limits would be hit. Medium reasoning.
-- One run per condition, except replicates to n=3 for the key findings (user, 2026-11-05).
+- One run per condition. **No replicates until the user says so** (user, 2026-11-24; this supersedes the 2026-11-05
+  n=3 rule). Reruns of runs killed by infrastructure are not replicates and continue.
 - Slurm `test` or `sapphire` (CPU) only, never GPU partitions. Pack 2–3 runs per `scripts/experiment-strict.slurm` job.
 - Cost: one pool per ET day, $1000 since 2026-11-06 (user; $700 from 2026-11-04, $500 before) (`cost_pool = "sim2sim-YYYYMMDD"`), and per-run caps (usually $44). Agents never see
   spend. The orchestrator picks and launches the next wave without asking, within the day's pool.
@@ -24,15 +25,42 @@ Keep this list current: strike items when a log entry covers them.
   it prepares, queues, reviews holds and logs batches once a builder hands over merged configs and an image record.
   Touch-tabletop (wave 27, WIP branch `worktree-agent-a873b0bc2546edb50`) and gear-train (wave 28) were handed over.
 
+## Storage (2026-11-26)
+- After the audit-compaction bulk pass, lab has about 2.55M free files (7.45M/10M) and netscratch about 19.4M free. Every
+  strict job compacts its runs at the end. Lab, netscratch and home are all usable again; probe the roots and check
+  `my_storage.sh` (FILES%) before large batches.
+
 ## Queue priority (user, 2026-11-24)
+0. **Wave 31, resets vs no resets (user, 2026-11-25): top priority.** Prepare and `scontrol top` as soon as the runtime's
+   `[simulation] resets` switch is merged (builder).
 1. Stochasticity experiments: fixture (wave 23) and die (wave 24).
+2. Explanation-depth gear-train runs (wave 28): **held for the weld grasp** (user, 2026-11-25). Rerun all three
+   conditions (recon, cheap, deep) from the builder's weld configs; the connect-grasp deep run is not part of the set.
 2. Explanation-depth gear-train runs (wave 28), as soon as the builder hands them over: put them at the top
    (`scontrol top`).
-   Blocked (builder, 2026-11-24): the premise check failed. Soft gear couplings make the deep train compliant, so the
-   deep and shallow models do not predict identically, and the cost ratio is 5× rather than 10×. The decision is with the
-   designer and the user. Do not queue `wave28-20261124` from any branch until a merged handoff arrives.
+   Built (builder, 2026-11-24; option (b): public grip slip, 0.5 ms step). Launch only after a trusted image that contains
+   `gear_train.py` and the `grasp_slip_m` knob is built and recorded; see the gear-train section below.
 3. Other new-capability runs: waves 25, 26 and 29 (and wave 27 once built).
 4. Carbon evaluation last: its reruns carry `Nice=200000`.
+
+## Childproof bottle (user, 2026-11-25): designed, to build and queue
+- [ ] Build and queue per [level-designs/childproof-bottle-20261125.md](level-designs/childproof-bottle-20261125.md): free
+  neutral-look bottle with a hidden push-and-turn bayonet cap; {empty, unpredictable contents} × {1, 2 point grasps} = 4
+  runs, wrench, RGB-D movable camera, usual task, MJCF answer, Neon, n=1, 4 h. Needs the cable branch's two-grasp
+  capability. Settings are user-approved; do not re-ask.
+
+## Inkling 2 Mini on the five hard levels (user, 2026-11-24): configs ready, not launched
+- `experiments/configs/inkling-20261124/*.toml`, zero cost, self-hosted (AGENTS.md "Inkling 2 Mini, self-hosted").
+- **Launch:**
+  1. `sbatch scripts/inkling-service.slurm` from the repository root. For requeue, add
+     `-p kempner_requeue --qos=normal`. The lab's 16-GPU priority QoS was full on 2026-11-25.
+  2. Wait until `$INKLING_ROOT/service/service.json` exists and the log says `healthy`.
+  3. Prepare and submit the five runs like the Carbon ones (`trusted-image-isolated.json`, sapphire). No key is needed.
+- **Capacity:** one service, 5 slots and 262144 shared cache cells, serves all five runs. Expect slow calls, about 14
+  tokens/s per run when all five generate at once.
+  - Keep the service's `-t` longer than the 6 h walls plus queueing.
+  - A preempted or dead service is held as a provider outage (36 h allowance).
+- **Report:** compare at matched tokens as well as matched wall time, and report the timeout and malformed-call rates.
 
 ## 2026-11-23 batch (launched; see the log)
 - [ ] Recordings (a1a65b1): jobs submitted before 2026-11-24 ~07:30 UTC keep their submit-time copy of
@@ -60,11 +88,49 @@ Keep this list current: strike items when a log entry covers them.
   ~20-gear train, deep and shallow models equal in prediction (deep ≥ 10× costlier); neutral task × {none, cheap-use,
   intervention-use} sentence = 3 runs, point grasp + wrench, RGB-D movable camera, Neon, n=1, 4 h. Settings are
   user-approved; do not re-ask.
+- [x] Built (builder session, 2026-11-24). **Ready to launch once the image below exists.**
+  - Configs `experiments/configs/wave28-20261124/` (`RUNS_W28`): `w28-gear-recon`, `w28-gear-cheap`, `w28-gear-deep`, one
+    run each. gemini-4-neon, point grasp + wrench, RGB-D, movable camera, `sequence` tool, lock-step, 14400 s wall
+    (`wall_only`), no checkpoint hold, budget hold 129600, provider hold 129600, pool `gemini-20261124`, evaluation
+    timeout 600 s, public `simulation.grasp_slip_m = 0.002`.
+  - Image: not built by the builder (the agent/evaluator image split is in progress). The evaluator image must contain
+    `src/sim2sim/gear_train.py` and the `grasp_slip_m` knob (`simulation.py`, `candidate_worker.py`, `realtime.py`). Strict
+    runs on an older image would ignore the slip in the agent's reconstruction world and fail evaluation (unknown metric).
+    No existing baseline needs a rerun: the knob defaults off and the configs of other waves are byte-identical.
+  - Validation: check job `63463232` (all premises; see the `docs/environments.md` gear-train section) and 49 tests in the
+    same job. Smoke: `--prepare-only` of `w28-gear-cheap` on the login node; the dashboard lists the level (with the
+    generic base prompt, since the task is neutral rather than `TASK_CONVERGE`).
+  - Watch in the first runs: how often the agent's grip slips (`grasped` false after a move; pulls of more than 2 mm past
+    the handle's reach or very fast turns), and whether that alone stalls the agent; the depth class of each submission
+    (`scores.gear_train.structure`); and `scores.gear_train.accuracy.candidate_timestep_s`. Agents choose their own
+    timestep; a G-cheap model at a large step is legitimate if it passes the gate.
+  - Weakened from the design: evaluation probes stay within reach and below the slip threshold, so they are gentle
+    (120° in 1.8 s or more). After an over-pull slips, deep and shallow still differ by up to 21 % of the gate, not under
+    10 %. That is far below the 3.39 rad seen without the slip, but an agent comparing over-pulls closely might still
+    notice.
 
 ## Touch-only tabletop levels (user, 2026-11-24): designed, to build and queue
 - [ ] Build and queue per [level-designs/touch-tabletop-20261124.md](level-designs/touch-tabletop-20261124.md): Franka +
   Shadow hand, touch only; L1 abstract shapes, L2 mug/banana/hammer (categories unstated vs stated), L3 spiky ball in a
   bin; × {w21, w25} harness = 8 runs, Neon, n=1, 4 h. Settings are user-approved; do not re-ask.
+- [x] Built (builder session, 2026-11-24). **All 8 runs ready (L3 settled by the user 2026-11-24: hard identification task,
+  no pass bar, 40 mm walls; check job `63460653`). Held only for the isolated image (agent/evaluator split).**
+  - Configs `experiments/configs/wave27-20261124/`: `w27-shapes`, `w27-objects-unstated`, `w27-objects-stated` and
+    `w27-bin-spiky`, each also as `-touch` (w25 harness: + local controller copy, pausable bash). gemini-4-neon, touch only
+    (tactile, no images, no wrench), 14400 s wall, no checkpoint hold, provider hold 129600, pool `gemini-20261124`.
+  - Image `b56436aa9137…`: record `experiments/images/trusted-image-touch.json` (job `63327059`, built from the merged
+    branch `d59a5b2`). Point strict jobs at it with `SIM2SIM_TRUSTED_IMAGE_RECORD`. No existing baseline needs a rerun:
+    the harness change is additive (a new robot family).
+  - Validation:
+    - check job `63325077` (all premises; see the `docs/environments.md` section);
+    - tests `63325338` and `63325491` (tabletop, local controller, runtime, simulation);
+    - OCI `63327523` (8 passed, 1 skipped) and `63328095` (new panda_shadow end-to-end test passed);
+    - smoke `--prepare-only` of `w27-objects-stated` and `w27-bin-spiky-touch` (job `63328177`).
+  - Watch in the first runs: whether agents find the flexed-wrist pose. With the wrist straight the forearm hangs ~4 cm
+    under the palm and hits low objects, the table and the bin rim. Also watch L3 balls knocked over the 30 mm wall.
+    After each run: `python -m sim2sim.tabletop RUN_DIR` (Slurm `test`) for grab success and the contact coverage view.
+  - L3 reference floors (scripted identification, 3 presses per ball): palm taxels 25% (curled) / 47.5% (straight), contact
+    height 97.5%; grab possible but hard (1 of 108 open-loop tries). See `docs/environments.md`.
 
 ## Wave 24 biased die (user, 2026-11-23): launched on Neon only (4 runs)
 - [ ] Configs `experiments/configs/wave24-20261123/` (8 runs): {point grasp without wrench, Franka with joint efforts} ×

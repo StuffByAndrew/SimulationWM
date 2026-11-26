@@ -4,7 +4,7 @@
 
 Configuration supplies `source_dir`, `output_dir`, optional `source_entrypoint` and candidate `entrypoint` (default `scene.xml`), camera/render settings, and private `probes`. A source-relative `manifest` defaults to `manifest.toml`; its `probes`, `correspondence`, and `camera` populate absent configuration fields. Correspondence is optional. Missing corresponding bodies explicitly fail the privileged parameter component while generic visual evaluation continues. Other invalid submissions, compilation errors, and failed probe execution yield `status: failed`, an explicit error and no scores.
 
-The candidate uses the trusted source camera position, orientation and intrinsics. Each private probe supplies a pixel, or a source body and local point projected to a pixel. Source and candidate independently receive the same reset, pixel grasp, four displacement samples, release and three waiting samples. A missed candidate grasp advances time without motion; no privileged body attachment is used. RGB, depth and segmentation-derived object silhouettes are compared at every sample. Masks include visible geometry on non-world bodies and exclude world geometry such as the floor. This does not provide per-object segmentation correspondence.
+The candidate uses the trusted source camera position, orientation and intrinsics. Each private probe supplies a pixel, or a source body and local point projected to a pixel. Source and candidate independently receive the same reset, pixel grasp, four displacement samples, release and three waiting samples. A missed candidate grasp advances time without motion; no privileged body attachment is used. With `simulation.grasp = "weld"` the grasp is a weld in both worlds, and a probe may declare a world `rotation` vector (radians), split over the four moves like the displacement (docs/protocol.md "Weld grasp"). RGB, depth and segmentation-derived object silhouettes are compared at every sample. Masks include visible geometry on non-world bodies and exclude world geometry such as the floor. This does not provide per-object segmentation correspondence.
 
 Successful reports contain `scores.reset`, `scores.probes` and `scores.parameters`. RGB error is mean absolute RGB difference divided by 255. Depth error is mean absolute depth difference in meters clipped to one. Silhouette error is mask symmetric difference divided by union. Image trajectory error is distance between mask centroids (normalized image coordinates) and mean masked depth in meters; this mixed-unit metric measures observable motion rather than privileged body pose. Optional privileged mass, friction, hinge stiffness, damping and range errors compare declared corresponding bodies. Errors divide by the larger of source magnitude and 0.01 and clip to one. Different parameter array shapes receive error one. No calibrated aggregate success threshold or rotational trajectory metric is currently supplied.
 
@@ -233,6 +233,32 @@ absolute-error lift-force maps) and `drop_NNN/side_by_side.mp4` (source left, ca
 interaction with any flex is described in `docs/environments.md` (Cloth levels). Mask-based metrics (`appearance`,
 `dynamics`, `expert` silhouettes/centroids) count geoms only and ignore flexes; use `image_mse` and `cloth` for cloth levels.
 
+## Touch tabletop objects (`objects`, `identification`)
+
+Selectors for the touch-only `panda_shadow` levels (`src/sim2sim/tabletop.py`; private manifest `[tabletop]`), on fresh
+reset states of both worlds.
+
+- `objects`: each source object (a top-level `object_bodies` body with its descendants) is assigned at most one candidate
+  object (a top-level non-robot candidate body) by geometry only: a one-to-one assignment minimising the symmetric
+  Chamfer distance between exposed primitive-union surfaces, never names, color, density or mass. Per source object: the
+  assigned candidate body, its Chamfer, the surface-centroid error, `found` (centroid error within the source object's
+  bounding radius), `label_correct` (the candidate body name contains a private `[tabletop.labels]` synonym; only where a
+  list exists, L2) and the prior-defeating dimensions (`[[tabletop.prior_dimensions]]`: exact extent of both objects
+  along a world axis). Totals: `found_fraction`, `mean_assigned_chamfer_m`, `label_accuracy`. An unassigned object has no
+  Chamfer, centroid, label or dimension: a gap with a reason, never zero. The existing `chamfer`, `center_of_mass` and
+  `density` selectors still score the scene as a whole.
+- `identification` (L3): the submitted project's root `parameters.json` `{"spiky_ball_xyz": [x, y, z]}` (world m, initial
+  centre) against the initial ball positions: `correct` when the nearest ball is `[tabletop] spiky`, plus the distance to
+  it. A missing or malformed file leaves identification `unavailable` with the reason; the rest is scored as usual.
+- `prior` baseline (L2): `sim2sim.baselines` also evaluates a level's private `prior.xml` (canonical mug, banana and hammer
+  at typical sizes at the true poses) where one exists, so the prior-defeating dimensions compare with a prior-only answer.
+
+Post-run, researcher-only: `python -m sim2sim.tabletop RUN_DIR` (Slurm `test`) reads the verified audit and source
+snapshot and writes `RUN/tabletop.json` and `RUN/touch-view.html`: L3 grab success on the reference world's last recorded
+state (spiky ball COM ≥ rim + 2 cm, touching the robot, every smooth ball in the bin) and the contact coverage map (every
+taxel contact in world coordinates over the true scene, with each object's covered surface fraction within 1 cm). The
+dashboard links the view from the run page.
+
 ## Die prediction (`die`)
 
 The real-time die levels (`docs/environments.md`) score a **predictor program**, not a scene. `src/sim2sim/die.py`
@@ -384,3 +410,47 @@ original recordings" after checking its hash against the audited report; otherwi
 Panda scene at 22–31 µs per step (about 0.2–3 s of simulated time each), plus the predictor's own calls; configs allow
 1800 s. The strict end-to-end path (agent → fixture actions → predictor container → evaluator container) is covered by
 `tests/test_oci.py::test_fixture_level_predictor_submission_end_to_end` with a reduced table.
+
+## Gear train (`gear_train`)
+
+`gear_train` (selector; needs a private manifest `[gear_train]` table and `[[probes]]` with `settle_ticks`;
+`src/sim2sim/gear_train.py`) scores a scene submission for the explanation-depth level `environments/gear_train`
+([design](level-designs/gear-train-depth-20261124.md)) against the deep source and the private shallow reference
+(`shallow_reference`, `shallow.xml`: crank and hand only, one coupling, the gears' inertia and damping lumped into the crank
+joint). The candidate must name its crank and dial-hand bodies `crank` and `hand` (the public task says so); without them the
+evaluation fails with that error. It combines with other scene metrics but the level's configs select it alone: the generic
+`dynamics` image metric scores every visible body and so can never rate a model without gears like one with them.
+
+- `accuracy`: each probe (manifest `body`, `local_point`, `moves` = `[dx, dy, dz, ticks]` list, with a weld optionally `[dx, dy, dz, ticks, rx, ry, rz]` adding a world rotation vector in rad, `settle_ticks`) grasps the
+  body point's pixel through the source camera, runs its moves, releases and waits, from reset, in the fresh source and the
+  candidate, both with the run's public grasp settings including `grasp`, `grasp_slip_m` and `grasp_slip_rad`. The level's moves follow the crank handle's
+  or hand tip's circle in 5° chords, within reach and below the slip threshold; a source grip that misses or slips fails the
+  evaluation, a candidate's is kept as `candidate_grasp_held = false` and its remaining moves become waits. Unlike the
+  other scene metrics the candidate keeps **its own submitted timestep**: each action lasts the same time (rounded to its
+  steps) and its samples are interpolated to the source's. Every step records the **world** rotation of `crank` and `hand` about the panel normal (the source crank's hinge axis) relative to
+  their reset orientation, unwrapped, so a flipped hinge axis, another zero angle or other joint names cost nothing. Per probe
+  and body the RMS difference (rad) and the source's range are kept; `probe_error_rad` is their mean over probes and both bodies.
+- `structure`: hinge bodies other than crank and hand whose axis is within 5° of the panel normal are axles. Source gears are
+  matched one-to-one to candidate axles by axle position in the panel plane within `axle_tolerance_m` (nearest first;
+  names, sizes and masses play no part). `depth_class` is `shallow` (no gear matched), `deep` (≥ 80 % matched) or `partial`;
+  also hinge/axle body counts, unmatched candidate axles and couplings (equality constraints by type, tendons).
+- `sim_cost`: candidate, shallow and deep reference, each compiled as submitted (no evaluation grasp targets) at **its own
+  timestep** (the deep reference at the source's, the shallow reference at the largest step that passes the gate, the
+  candidate at its submitted one: big steps are part of why a shallow model is cheap), from rest with a constant crank torque `cost_torque_nm` about the panel normal: wall seconds per simulated second
+  of `mj_step(nstep)` over `cost_seconds`, `cost_runs` runs interleaved across the three models, median (`runs` kept), and
+  `relative_to_shallow`; plus body, joint, dof, equality, tendon, geom, peak contact and peak constraint-row counts. Times
+  come from the evaluation worker (2 CPUs) and are only comparable within one report.
+- `cheap` (G-cheap): `status = fails_accuracy_gate` with `cost_relative_to_shallow = null` when `probe_error_rad` exceeds
+  `cheap_gate_rad` (never a zero score); otherwise `cost_relative_to_shallow`. The gate is the **worst** probe error of the
+  shallow reference with its lumped armature and damping each scaled by 0.9 or 1.1 (four combinations), computed by
+  `experiments/validation/gear-scenes.py` into the manifest. `probe_error_rad` is always kept, so another gate can be applied
+  to recorded reports.
+- `removal` (G-deep, reported for every condition): for each source gear in `removals` the source loses that body and the
+  candidate its matched body, each with its subtree and every equality, tendon, actuator, sensor and contact element naming
+  anything inside it (repeated to a fixpoint; keyframes are dropped), then the probes rerun. A gear without a match is
+  `cannot_answer`, a gap that never becomes an error value; a candidate whose edited model cannot run is `failed` with its
+  error. `answered`, `cannot_answer`, `failed` and `mean_probe_error_rad` (answered gears only, else null) summarize them.
+
+Artifacts under `artifacts/<digest>/gear_train/`: `probes.json` (actions and both worlds' rotations every 5 ticks) and
+`scores.json`. Not yet built: the design's H4 trace classifier (did the agent build and time models of two depths) and a
+dashboard per-version structure summary; read `scores.gear_train.structure` and `sim_cost` from the private reports.

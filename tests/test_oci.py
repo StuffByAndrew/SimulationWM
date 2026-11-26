@@ -11,11 +11,13 @@ import unittest
 import uuid
 from unittest.mock import patch
 
+from sim2sim.runtime import AGENT_IMAGE, EVALUATOR_IMAGE
+
 BACKEND = os.environ.get("SIM2SIM_PROCESS_LIMIT_BACKEND", "cgroup")
-IMAGE = os.environ.get("SIM2SIM_AGENT_IMAGE", "localhost/sim2sim:latest")
+IMAGE = os.environ.get("SIM2SIM_AGENT_IMAGE", AGENT_IMAGE)
 # The in-container agent proves the boundary from inside, then drives the public protocol.
 AGENT = r'''
-import base64, errno, io, os, resource, socket, sys, time
+import base64, errno, importlib.util, io, os, resource, socket, sys, time
 from pathlib import Path
 import numpy as np
 from PIL import Image
@@ -23,6 +25,9 @@ from sim2sim.client import Client
 client = Client()
 observation = client.observe()
 assert os.getuid() == 65532 and "SIM2SIM_TEST_SECRET" not in os.environ and not Path("/opt/sim2sim/environments").exists()
+split = sys.argv[2] == "split"  # a split pairing runs the agent image; a pre-split config names one image for both
+present = [m for m in ("evaluation", "runtime", "fixture", "die", "primitive_metrics") if importlib.util.find_spec("sim2sim." + m)]
+assert (not present) == split, present
 assert resource.getrlimit(resource.RLIMIT_NPROC) == (64, 64)
 assert "CapEff:\t0000000000000000" in Path("/proc/self/status").read_text()
 for attempt in (lambda: resource.setrlimit(resource.RLIMIT_NPROC, (65, 65)), lambda: os.setuid(0),
@@ -84,8 +89,8 @@ class OCIIntegrationTests(unittest.TestCase):
         config = {
             "source": {"scene": str(root / "environments/blocks/scene.xml")},
             "sandbox": {"process_limit_backend": BACKEND, "image": IMAGE,
-                        "evaluator_image": os.environ.get("SIM2SIM_EVALUATOR_IMAGE", IMAGE),
-                        "command": ["python", "-c", AGENT, BACKEND], "memory": "1g", "cpus": 1, "pids": 64},
+                        "evaluator_image": EVALUATOR_IMAGE,
+                        "command": ["python", "-c", AGENT, BACKEND, "split" if IMAGE != EVALUATOR_IMAGE else "one"], "memory": "1g", "cpus": 1, "pids": 64},
             "output_dir": str(output), "record_video": True, "video_fps": 30,
             "budget": {"active_seconds": 180, "physics_ticks": 300, "submissions": 2},
             "simulation": {"camera": "fixed", "width": 320, "height": 240,
@@ -208,7 +213,7 @@ def block():
         data = io.BytesIO()
         with zipfile.ZipFile(data, "w") as archive:
             archive.writestr("predictor.py", program)
-        sandbox = {"process_limit_backend": BACKEND, "evaluator_image": IMAGE, "memory": "1g", "cpus": 1, "pids": 64}
+        sandbox = {"process_limit_backend": BACKEND, "evaluator_image": EVALUATOR_IMAGE, "memory": "1g", "cpus": 1, "pids": 64}
         output = Path(__file__).resolve().parents[1] / "experiments/validation/sandbox-backend" / ("predictor-" + os.environ.get("SLURM_JOB_ID", "local") + "-" + uuid.uuid4().hex[:8])
         supervisor = WallClock(600)
         try:
@@ -266,7 +271,7 @@ client.finish()
 '''
         config = {
             "source": {"scene": str(source / "fixture_rigid/scene.xml")},
-            "sandbox": {"process_limit_backend": BACKEND, "image": IMAGE, "evaluator_image": os.environ.get("SIM2SIM_EVALUATOR_IMAGE", IMAGE),
+            "sandbox": {"process_limit_backend": BACKEND, "image": IMAGE, "evaluator_image": EVALUATOR_IMAGE,
                         "command": ["python", "-c", agent], "memory": "2g", "cpus": 1, "pids": 64},
             "output_dir": str(output), "record_video": False,
             "budget": {"active_seconds": 300, "physics_ticks": 2000, "submissions": 1, "wall_seconds": 1200},
@@ -377,7 +382,7 @@ class AgentToolsOCITests(unittest.TestCase):
         output = root / "experiments/validation/agent-tools" / "-".join([os.environ.get("SLURM_JOB_ID", "local"), *(tools or ["none"]), uuid.uuid4().hex[:8]])
         config = {
             "source": {"scene": str(root / "environments/panda/blocks/scene.xml")}, "tools": {name: True for name in tools},
-            "sandbox": {"process_limit_backend": BACKEND, "image": IMAGE, "evaluator_image": IMAGE, "command": ["python", "-c", TOOLS_AGENT, json.dumps(tools)],
+            "sandbox": {"process_limit_backend": BACKEND, "image": IMAGE, "evaluator_image": EVALUATOR_IMAGE, "command": ["python", "-c", TOOLS_AGENT, json.dumps(tools)],
                         "memory": "8g", "cpus": 4, "pids": 256, "workspace": "1g"},
             "output_dir": str(output), "record_video": False,
             "budget": {"active_seconds": 1200, "physics_ticks": 20000, "submissions": 1},
@@ -449,7 +454,7 @@ class Sam3dRelayOCITests(unittest.TestCase):
         service.start()
         time.sleep(.5)
         config = {"source": {"scene": str(root / "environments/blocks/scene.xml")}, "tools": {"sam3d": True},
-                  "sandbox": {"process_limit_backend": BACKEND, "image": IMAGE, "evaluator_image": IMAGE,
+                  "sandbox": {"process_limit_backend": BACKEND, "image": IMAGE, "evaluator_image": EVALUATOR_IMAGE,
                               "command": ["python", "-c", SAM3D_AGENT], "memory": "1g", "cpus": 1, "pids": 64},
                   "output_dir": str(output), "record_video": False, "budget": {"active_seconds": 180, "physics_ticks": 300, "submissions": 1},
                   "simulation": {"camera": "fixed", "width": 320, "height": 240, "rgb": True, "depth": False, "calibration": True},
@@ -500,7 +505,7 @@ class MovableCameraOCITests(unittest.TestCase):
         root = Path(__file__).resolve().parents[1]
         output = root / "experiments/validation/movable-camera" / ("oci-" + os.environ.get("SLURM_JOB_ID", "local") + "-" + uuid.uuid4().hex[:8])
         config = {"source": {"scene": str(root / "environments/blocks/scene.xml")},
-                  "sandbox": {"process_limit_backend": BACKEND, "image": IMAGE, "evaluator_image": os.environ.get("SIM2SIM_EVALUATOR_IMAGE", IMAGE),
+                  "sandbox": {"process_limit_backend": BACKEND, "image": IMAGE, "evaluator_image": EVALUATOR_IMAGE,
                               "command": ["python", "-c", CAMERA_AGENT], "memory": "1g", "cpus": 1, "pids": 64},
                   "output_dir": str(output), "budget": {"active_seconds": 180, "physics_ticks": 100, "submissions": 1},
                   "simulation": {"camera": "fixed", "width": 160, "height": 120, "rgb": True, "calibration": True, "movable_camera": True},
@@ -571,7 +576,7 @@ class TouchHarnessOCITests(unittest.TestCase):
         root = Path(__file__).resolve().parents[1]
         output = root / "experiments/validation/touch-harness" / ("oci-" + os.environ.get("SLURM_JOB_ID", "local") + "-" + uuid.uuid4().hex[:8])
         config = {"source": {"scene": str(root / "environments/shadow_hand/hand_prism/scene.xml")}, "tools": {"local_controller": True},
-                  "sandbox": {"process_limit_backend": BACKEND, "image": IMAGE, "evaluator_image": os.environ.get("SIM2SIM_EVALUATOR_IMAGE", IMAGE),
+                  "sandbox": {"process_limit_backend": BACKEND, "image": IMAGE, "evaluator_image": EVALUATOR_IMAGE,
                               "command": ["python", "-c", TOUCH_AGENT], "memory": "4g", "cpus": 2, "pids": 128, "workspace": "1g"},
                   "output_dir": str(output), "record_video": False, "budget": {"active_seconds": 600, "physics_ticks": 5000, "submissions": 1},
                   "simulation": {"robot": "shadow_hand", "camera": "fixed", "width": 320, "height": 240, "rgb": False, "depth": False,
@@ -589,6 +594,170 @@ class TouchHarnessOCITests(unittest.TestCase):
         self.assertTrue(report, "agent script did not reach its report; see agent.stderr.log")
         print("touch harness: " + report[-1]["text"])
 
+    def test_panda_shadow_touch_level_end_to_end(self):
+        """The arm-mounted hand fixture on the L3 bin level: both actions, the local copy, a scene + parameters.json submission."""
+        from sim2sim.runtime import run
+        root = Path(__file__).resolve().parents[1]
+        output = root / "experiments/validation/touch-harness" / ("oci-arm-" + os.environ.get("SLURM_JOB_ID", "local") + "-" + uuid.uuid4().hex[:8])
+        config = {"source": {"scene": str(root / "environments/panda_shadow/bin_spiky/scene.xml")}, "tools": {"local_controller": True},
+                  "sandbox": {"process_limit_backend": BACKEND, "image": IMAGE, "evaluator_image": EVALUATOR_IMAGE,
+                              "command": ["python", "-c", ARM_SHADOW_AGENT], "memory": "3g", "cpus": 2, "pids": 128, "workspace": "1g",
+                              "worker": {"memory": "2g", "cpus": 1}},  # agent + reconstruction worker + evaluator fit the 4-CPU 8G job
+                  "output_dir": str(output), "record_video": False, "budget": {"active_seconds": 600, "physics_ticks": 5000, "submissions": 1},
+                  "simulation": {"robot": "panda_shadow", "camera": "fixed", "width": 320, "height": 240, "rgb": False, "depth": False,
+                                 "calibration": False, "tactile": True},
+                  "evaluation": {"source_dir": str(root / "environments/panda_shadow"), "source_entrypoint": "bin_spiky/scene.xml",
+                                 "manifest": "bin_spiky/manifest.toml", "metrics": ["objects", "identification"], "camera": "fixed",
+                                 "width": 80, "height": 60, "timeout_seconds": 180}}
+        try:
+            run(config)
+        except Exception:
+            for log in output.rglob("*.log"):
+                print(str(log.relative_to(output)) + ":\n" + log.read_text(errors="replace"))
+            raise
+        self.assertEqual(json.loads((output / "termination.json").read_text())["status"], "finished")
+        report = [json.loads(line) for line in (output / "progress.jsonl").read_text().splitlines() if '"origin": "agent"' in line]
+        self.assertTrue(report, "agent script did not reach its report; see agent.stderr.log")
+        print("panda_shadow touch level: " + report[-1]["text"])
+
+    def test_no_reset_run_harness_offers_no_reset_tool(self):
+        """resets = false: the agent image's harness builds no reset tool, and a reset request is rejected."""
+        from sim2sim.runtime import run
+        root = Path(__file__).resolve().parents[1]
+        output = root / "experiments/validation/touch-harness" / ("oci-noreset-" + os.environ.get("SLURM_JOB_ID", "local") + "-" + uuid.uuid4().hex[:8])
+        config = {"source": {"scene": str(root / "environments/blocks/scene.xml")},
+                  "sandbox": {"process_limit_backend": BACKEND, "image": IMAGE, "evaluator_image": EVALUATOR_IMAGE,
+                              "command": ["python", "-c", NO_RESET_AGENT], "memory": "3g", "cpus": 2, "pids": 128, "workspace": "1g",
+                              "worker": {"memory": "2g", "cpus": 1}},
+                  "output_dir": str(output), "record_video": False, "budget": {"active_seconds": 300, "physics_ticks": 1000, "submissions": 1},
+                  "simulation": {"camera": "fixed", "width": 80, "height": 60, "resets": False},
+                  "evaluation": {"source_dir": str(root / "environments"), "source_entrypoint": "blocks/scene.xml",
+                                 "manifest": "blocks/manifest.toml", "camera": "fixed", "width": 80, "height": 60, "timeout_seconds": 120}}
+        try:
+            run(config)
+        except Exception:
+            for log in output.rglob("*.log"):
+                print(str(log.relative_to(output)) + ":\n" + log.read_text(errors="replace"))
+            raise
+        self.assertEqual(json.loads((output / "termination.json").read_text())["status"], "finished")
+        report = [json.loads(line) for line in (output / "progress.jsonl").read_text().splitlines() if '"origin": "agent"' in line]
+        self.assertTrue(report, "agent script did not reach its report; see agent.stderr.log")
+        print("no-reset harness: " + report[-1]["text"])
+
+
+    def test_weld_grasp_rotates_and_senses_torque_in_agent_container(self):
+        """grasp = "weld": inside the agent image, the harness offers move's rotation; a welded block lifted and turned in
+        the reference and the reconstruction world reads a wrench with the weld's couple; refreshing it costs no ticks."""
+        from sim2sim.runtime import run
+        root = Path(__file__).resolve().parents[1]
+        output = root / "experiments/validation/touch-harness" / ("oci-weld-" + os.environ.get("SLURM_JOB_ID", "local") + "-" + uuid.uuid4().hex[:8])
+        config = {"source": {"scene": str(root / "environments/blocks/scene.xml")},
+                  "sandbox": {"process_limit_backend": BACKEND, "image": IMAGE, "evaluator_image": EVALUATOR_IMAGE,
+                              "command": ["python", "-c", WELD_AGENT], "memory": "3g", "cpus": 2, "pids": 128, "workspace": "1g",
+                              "worker": {"memory": "2g", "cpus": 1}},
+                  "output_dir": str(output), "record_video": False, "budget": {"active_seconds": 300, "physics_ticks": 3000, "submissions": 1},
+                  "simulation": {"camera": "fixed", "width": 160, "height": 120, "wrench": True, "grasp": "weld", "grasp_slip_rad": 1.0},
+                  "evaluation": {"source_dir": str(root / "environments"), "source_entrypoint": "blocks/scene.xml",
+                                 "manifest": "blocks/manifest.toml", "camera": "fixed", "width": 160, "height": 120, "timeout_seconds": 120}}
+        try:
+            run(config)
+        except Exception:
+            for log in output.rglob("*.log"):
+                print(str(log.relative_to(output)) + ":\n" + log.read_text(errors="replace"))
+            raise
+        self.assertEqual(json.loads((output / "termination.json").read_text())["status"], "finished")
+        report = [json.loads(line) for line in (output / "progress.jsonl").read_text().splitlines() if '"origin": "agent"' in line]
+        self.assertTrue(report, "agent script did not reach its report; see agent.stderr.log")
+        print("weld harness: " + report[-1]["text"])
+
+
+WELD_AGENT = r'''
+import base64, io, json, sys
+from pathlib import Path
+import numpy as np
+from PIL import Image
+sys.path[:0] = ["/opt/agent"]
+import sandbox_agent
+from sim2sim.client import Client
+client = Client()
+tools = {tool["name"]: tool["parameters"] for tool in sandbox_agent.tool_schemas(client.task)}
+assert client.task["public_tool_config"]["grasp"] == "weld" and "rotation" in tools["move"]["properties"], tools["move"]
+project = Path("/workspace/project")
+project.mkdir(parents=True, exist_ok=True)
+(project / "scene.xml").write_text("""<mujoco><option timestep="0.002"/>
+<worldbody><camera name="fixed" pos="1.4 -1.8 1.5" xyaxes="0.789 0.614 0 -0.330 0.424 0.843" fovy="45"/>
+<geom type="plane" size="3 3 .1"/><geom type="box" pos="0 0 .35" size=".65 .5 .05"/>
+<body name="red" pos="-.15 0 .46"><freejoint/><geom type="box" size=".06 .06 .06" mass=".25" rgba=".85 .15 .12 1"/></body>
+</worldbody></mujoco>""")
+client.load_reconstruction(project)
+readings = {}
+for world in ("reference", "reconstruction"):
+    rgb = np.asarray(Image.open(io.BytesIO(base64.b64decode(client.observe(world=world)["rgb"]))).convert("RGB")).astype(int)
+    vs, us = np.nonzero((rgb[..., 0] > 60) & (rgb[..., 0] > 2 * rgb[..., 1]) & (rgb[..., 0] > 2 * rgb[..., 2]))
+    assert len(us), world
+    assert client.grasp([int(np.median(us)), int(np.median(vs))], world=world)["grasped"], world
+    client.move([0, 0, .15], ticks=300, rotation=[.8, 0, 0], world=world)
+    held = client.observe(ticks=200, world=world)
+    again = client.observe(world=world)
+    assert held["grasped"] and again["total_ticks"] == held["total_ticks"] and again["wrench"] == held["wrench"], world
+    wrench = held["wrench"]
+    assert wrench["active"] and -2.6 < wrench["force"][2] < -2.3 and np.linalg.norm(wrench["torque"]) > .02, (world, wrench)
+    readings[world] = wrench
+client.progress(json.dumps({"move_tool": tools["move"]["properties"]["rotation"], "readings": readings}), origin="agent")
+client.finish()
+'''
+
+
+NO_RESET_AGENT = r'''
+import json, sys
+sys.path[:0] = ["/opt/agent"]
+import sandbox_agent
+from sim2sim.client import Client
+client = Client()
+names = [tool["name"] for tool in sandbox_agent.tool_schemas(client.task)]
+assert "reset" not in client.task["actions"] and "reset" not in names and "observe" in names, names
+try:
+    client.request("reset")
+    raise AssertionError("reset was accepted")
+except RuntimeError as exc:
+    assert "reset is not available" in str(exc), exc
+client.request("observe", ticks=1)
+client.progress(json.dumps({"tools": names}), origin="agent")
+client.finish()
+'''
+
+
+ARM_SHADOW_AGENT = r'''
+import json, shutil, sys
+from pathlib import Path
+sys.path[:0] = ["/opt/public/tools/local_controller"]
+import localsim
+from sim2sim.client import Client
+from sim2sim.robots import ARM_HOME, HAND_ACTUATORS, joints
+client = Client()
+assert {"arm_target", "hand_target"} <= set(client.task["actions"]) and "grasp" not in client.task["actions"], client.task["actions"]
+project = Path("/workspace/project")
+shutil.copytree("/opt/public/robot", project / "robot", copy_function=shutil.copyfile)
+(project / "scene.xml").write_text("""<mujoco model="guess"><compiler angle="radian" autolimits="true" meshdir="robot/assets"/>
+<worldbody><camera name="fixed" pos="0 -1.2 1.0" xyaxes="1 0 0 0 0.6 0.8"/><geom name="table" type="box" pos="0 -0.08 0.39" size=".38 .34 .01"/>
+<body name="ball" pos="0 -0.12 0.44"><freejoint/><geom type="sphere" size=".024" density="1000"/></body>
+</worldbody><include file="robot/panda_shadow.xml"/></mujoco>""")
+(project / "parameters.json").write_text(json.dumps({"spiky_ball_xyz": [0, -0.12, 0.44]}))
+client.load_reconstruction(project)
+arm = list(ARM_HOME["panda_shadow"])
+arm[0] += .1
+steps = [{"op": "observe", "ticks": 10}, {"op": "arm_target", "joint_targets": arm, "ticks": 100},
+         {"op": "hand_target", "actuator_targets": [0.] * len(HAND_ACTUATORS), "ticks": 50}, {"op": "reset"}, {"op": "observe"}]
+remote = [client.request(s["op"], world="reconstruction", **{k: v for k, v in s.items() if k != "op"})["observation"] for s in steps]
+local = localsim.LocalController(project)
+assert [local.act(s) for s in steps] == remote, "local copy differs from the reconstruction world"
+reference = client.request("arm_target", joint_targets=arm, ticks=100)["observation"]
+assert "rgb" not in reference and "depth" not in reference and "tactile" in reference and len(reference["proprioception"]["joint_positions_rad"]) == len(joints("panda_shadow"))
+assert client.submit(project)["status"] == "ok"
+client.progress(json.dumps({"exact_steps": len(steps), "joints": len(reference["proprioception"]["joint_positions_rad"])}), origin="agent")
+client.finish()
+'''
+
 
 DIE_AGENT = r'''
 import base64, io, json, time, zipfile
@@ -600,7 +769,17 @@ thrown = client.request("throw", protocol="spin")["observation"]
 time.sleep(.3)
 frames = client.request("frames", since=thrown["frame"] - 1, limit=10)["frames"]
 assert all(abs(f["time"] - .04 * i) < 1e-9 for i, f in enumerate(frames)) and len(frames) >= 4, [f["time"] for f in frames]
-PREDICT = """import json, os, socket, sys
+import subprocess, sys, types  # the channel tool in the agent image: the harness relays a program's request
+sys.path.insert(0, "/opt/agent")
+import sandbox_agent
+shim = types.SimpleNamespace(task=task, client=client, channel_requests=0)
+channel = sandbox_agent.ControllerChannel(shim)
+channel.serve(True)
+relayed = subprocess.run([sys.executable, "-c", "from sim2sim.client import Channel; print(len(Channel().request('frames', since=0, limit=2)['frames']))"],
+                         capture_output=True, text=True, timeout=60)
+channel.close()
+assert relayed.stdout.strip() == "2" and shim.channel_requests == 1, relayed
+PREDICT ="""import json, os, socket, sys
 from pathlib import Path
 hits = [str(p) for root in ("/opt", "/workspace", "/tmp", "/home", "/usr/local", "/etc", "/srv", "/mnt", "/var") if Path(root).is_dir()
         for p in Path(root).rglob("*") if p.name in ("manifest.toml", "scene.xml", "trials.json") or "die_slug" in p.name]
@@ -637,8 +816,8 @@ class DieRealtimeOCITests(unittest.TestCase):
         root = Path(__file__).resolve().parents[1]
         output = root / "experiments/validation/die-oci" / ("oci-" + os.environ.get("SLURM_JOB_ID", "local") + "-" + uuid.uuid4().hex[:8])
         scene = root / "environments/die_biased/scene.xml"
-        config = {"source": {"scene": str(scene)},
-                  "sandbox": {"process_limit_backend": BACKEND, "image": IMAGE, "evaluator_image": IMAGE, "command": ["python", "-c", DIE_AGENT],
+        config = {"source": {"scene": str(scene)}, "tools": {"channel": True},
+                  "sandbox": {"process_limit_backend": BACKEND, "image": IMAGE, "evaluator_image": EVALUATOR_IMAGE, "command": ["python", "-c", DIE_AGENT],
                               "memory": "1g", "cpus": 1, "pids": 64},
                   "output_dir": str(output), "record_video": False, "budget": {"wall_only": True, "wall_seconds": 900},
                   "simulation": {"camera": "fixed", "width": 160, "height": 120, "rgb": True, "depth": True, "calibration": True,

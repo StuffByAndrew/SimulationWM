@@ -56,6 +56,10 @@ Do not launch local simulations to investigate a failed compute job.
   (opacity in the viewer; mass, friction via a worker `set` op on the live
   MjModel + `mj_setConst`) and an object CoM marker (non-welded, non-robot
   bodies). Edits never touch recorded runs, audits or scores.
+- `src/sim2sim/monitor.py` (+ `monitor_view.html`): researcher-only lightweight job monitor kept up on the login node by
+  `scripts/serve-monitor.sh` (port 8090; also reachable over the user's Tailscale node `holylogin08-aejxie`). Stdlib only:
+  running/queued strict jobs, failures with reasons, per-job Slurm CPU/RAM use (stored in `experiments/monitor/usage.json`,
+  backfilled from sacct), API spend per key (ledger) and storage headroom. It shows spend, so never expose it to agents.
 - `src/sim2sim/robots.py`: public robot fixture registry (Panda `arm_target`, Shadow hand `hand_target`: include file,
   fixture root body, actuator/joint order, home pose); no MuJoCo import so the host runtime can use it. Robot levels
   expose only proprioception and optional taxels (`simulation.TACTILE`); the fixture is verified byte-for-byte.
@@ -73,7 +77,8 @@ Do not launch local simulations to investigate a failed compute job.
   HTML view.
 - `src/sim2sim/realtime.py`: generic real-time world (`[simulation] realtime`, `frame_rate`; any level, either
   embodiment): host thread at wall-clock rate, FIFO actions on the live world, fixed frame grid rendered from recorded
-  states, no pause/tick-advance/state access. `launcher.py`: optional private `[launcher]` (perturbed resets, `throw`
+  states, no pause/tick-advance/state access for the agent. Host holds pause it; a provider-failed inference attempt is
+  rewound (`mark`/`rewind`) as if frozen, while successful-call latency advances it. `launcher.py`: optional private `[launcher]` (perturbed resets, `throw`
   protocols, seeded streams). `die.py`: biased-die metric `die` (stream mode; host-generated fresh throws, baselines,
   predictor scoring, `RUN/die-view.html`). Keep die-specific logic out of the generic real-time, launcher and predictor
   modules.
@@ -85,6 +90,16 @@ Do not launch local simulations to investigate a failed compute job.
   correspondence. `examples/` contains the protocol demonstration agent.
 - `configs/example.toml`, `Containerfile`, `docs/`: runnable configuration,
   reviewed image recipe, protocol and environment/evaluation contracts.
+- Agent-image isolation (user, 2026-11-24): `Containerfile` builds two images (targets `agent`, `evaluator`) recorded
+  together in one two-image record (`experiments/images/trusted-image-isolated.json`; `podman-job.sh` loads and verifies
+  both; it still loads older single-image records, whose prepared configs name `localhost/sim2sim:latest` for both images and
+  run as declared, by explicit dispatch in `scripts/trusted-images.py`). The agent image (`localhost/sim2sim-agent:latest`, `sandbox.image`: agent
+  container, stream-mode predictors) ships only `sandbox_agent.py` and `sim2sim` `client`, `simulation`, `robots`,
+  `candidate_worker`, `predictor`, `submission`. Evaluation and metric modules live only in the evaluator image
+  (`localhost/sim2sim:latest`, `sandbox.evaluator_image`: candidate worker, evaluator, call-mode predictors). Agent-side
+  modules import only each other (other modules lazily, on evaluator-side paths only); adding a module to the
+  agent image needs the Containerfile list and a reason. The runtime refuses two different images that lack the matching
+  `sim2sim.image-role` label; the build greps the agent image for every absent module's path, name and docstring.
 
 Read the relevant docs before changing these interfaces. Coordinate action
 payloads, callback behavior, tick accounting and modality filtering across core,
@@ -98,6 +113,21 @@ object-on-handle force in world coordinates and zero torque about the actual
 grasp point. Do not disclose grasp coordinates, body COM lever arms, mass, or
 forces from unrelated contacts. Refreshing force must not advance time/ticks.
 With `point_grasps = 2` the same rule holds per grasp: each reading is only that grasp's own connect force.
+
+Weld grasp (user, 2026-11-25): from now on, "ideal point grasp with wrench" in a new level means a **weld grasp**: the
+grasped object is rigidly fixed to the handle at the grasp point; the agent translates the grasp and rotates the object
+about the grasp point; the wrench reports the weld's full force and torque on the object at the grasp point, in world
+coordinates. It is selected by `[simulation] grasp = "weld"` (default `"connect"`, the translation-only grasp above, so
+existing configs and recorded runs are unchanged); `move` then takes an optional world `rotation` vector (radians, about the
+grasp point, spread over its ticks), and optional `grasp_slip_rad` adds an angular slip beside `grasp_slip_m`
+(docs/protocol.md "Weld grasp"). The wrench torque is `-Mᵀ f` from the weld's own three rotation rows
+(`Simulation._weld_torque_map`, MuJoCo's weld row map); keep it reproducing the rows' `Jᵀ efc_force` exactly.
+Validated 2026-11-25: focused job `63739277` (117 passed), full non-OCI `63748805` (361 passed; only the known
+test_tools weights and test_inspector 600 s failures), image record `experiments/images/trusted-image-isolated-weld.json`
+(job `63739907`), OCI with it: `63741152` (weld end-to-end and 6 others passed; 4 hit the known freezer failure), reruns
+`63745716` and `63747936` passed those 4. The other wrench rules (only the active grasp's own
+constraint, nothing from unrelated contacts, no grasp coordinates, lever arms or mass, no time/ticks on refresh) still
+apply. Applies to the childproof bottle, gear-train and cable levels (`docs/level-designs/`).
 
 The default sandbox process-limit backend is `cgroup` and requires enforced
 CPU, memory and pids controllers. Explicit `sandbox.process_limit_backend =
@@ -144,9 +174,9 @@ the repository and `SIM2SIM_PYTHON` to choose a different installed interpreter.
 Arguments to the script are forwarded to pytest. Inspect Slurm output and record
 the actual pass/failure result; a submitted job is not a successful test.
 
-OCI integration is skipped by default. Build and record the trusted image with
-`sbatch scripts/build-image.slurm` (archive and ID in
-`experiments/images/trusted-image.json`), then submit
+OCI integration is skipped by default. Build and record the trusted images with
+`SIM2SIM_TRUSTED_IMAGE_RECORD=$PWD/experiments/images/trusted-image-isolated.json sbatch scripts/build-image.slurm`
+(both archives and IDs in that record), then submit with the same `SIM2SIM_TRUSTED_IMAGE_RECORD`
 `SIM2SIM_OCI_TEST=1 SIM2SIM_PROCESS_LIMIT_BACKEND=slurm_step sbatch -c 4 --mem=8G --export=ALL scripts/test.slurm tests/test_oci.py`.
 This test must remain on `test` compute nodes and must not be treated as passed
 when skipped. Strict runs: `sbatch scripts/experiment-strict.slurm ID [ID]`.
@@ -256,6 +286,34 @@ docs/protocol.md). The models are `gemini-4-neon` and `gemini-4-hydrogen`.
     the backoff runs paused.
   - Successful-call latency still counts.
   - Treat a run that died of provider outages as an infrastructure failure and rerun it.
+
+## Inkling 2 Mini, self-hosted (user, 2026-11-24)
+
+The user forbids paying for Inkling: never route an Inkling request to a paid API (the aqinference gateway's
+`thinkingmachines/inkling-2-mini` and Tinker are paid). It runs only on the researcher's own service.
+
+- **Service:** `scripts/inkling-service.slurm` (Kempner A100s only, never H100/H200).
+  - vLLM and SGLang need Hopper or Blackwell for this checkpoint, so llama.cpp b12706 serves it.
+  - It serves the official `thinkingmachines/Inkling-2-Mini@c9d0283`, whose files are SHA-256-verified against the hub.
+  - llama.cpp's converter turned it into BF16 GGUF. Its MXFP8 experts are exact in BF16, its NVFP4 experts are rounded to
+    BF16 after their fp32 scale, and activations are BF16 rather than FP4/FP8.
+  - It uses two A100-40GB GPUs.
+  - Files are under `INKLING_ROOT=/n/netscratch/qianqian_lab/Lab/aejxie/inkling`: `model/`, `gguf/`, `src/`, `logs/`.
+- **Broker:** `[inference] api = "local_openai"`, with `endpoint` set to the service's private `service/service.json`.
+  - That record is a 0600 heartbeat holding the address and a per-job token.
+  - Cost is always 0. A dead or requeued service is a provider outage, held by `provider_hold_seconds`.
+- **Configs:** `experiments/configs/inkling-20261124/` follows the gemini-carbon-20261124 recipe with the local route.
+  - It has no `reasoning_summary`: raw reasoning is not recorded.
+  - Its per-call `timeout_seconds` is 1800.
+- **Launch:**
+  - Start the service first and keep its `-t` longer than the runs.
+  - Wait for `service.json` to appear.
+  - Then submit the strict runs as usual. The controller needs no key for Inkling.
+- **Speed (job 63571190):**
+  - About 26 tokens/s for one stream and 67 tokens/s for five streams.
+  - About 10 tokens/s at 143K context.
+  - A cold 143K-token prefill takes 13 min. A cached re-call takes 12 s.
+  - Compare Inkling with other models at matched tokens as well as wall time.
 
 ## Repository experiment skills
 

@@ -487,6 +487,35 @@ RUNS28 = {"w26-cube-spring-block-lowrank": (CUBE_MJCF[0], "cube + ideal spring +
 WAVES["wave26-20261123"] = ("Wave 26", "gemini-20261123", 1e6, RUNS28)
 WAVES["wave26-20261124"] = ("Wave 26", "gemini-20261123", 1e6, {name: (env, factor, {**o, "provider_hold": PROVIDER_HOLD})
                                                                 for name, (env, factor, o) in RUNS28.items()})
+# Wave 27 (user, 2026-11-24; planned, not launched): touch-only tabletop levels (docs/level-designs/touch-tabletop-20261124.md;
+# experiments/validation/touch-scenes.py, environments/panda_shadow): the Franka arm with the Shadow hand in place of its gripper
+# (robot "panda_shadow": arm_target + hand_target), joint proprioception and efforts plus fingertip/palm taxels, no images, no
+# wrench. L1 three abstract objects matched to L2's mug, banana and hammer; L2 unstated vs stated categories; L3 the spiky ball
+# in a bin (identification by parameters.json, grab at finish). Each level with the w21 harness (sequence tool) and the w25 one
+# (+ local controller copy, pausable bash). Gemini Neon, 4 h wall, no checkpoint hold, provider holds, accounting-only caps.
+TOUCH_CONSTRAINTS = ["Model the objects with standard MuJoCo primitives, joints and inline convex meshes (<mesh vertex=\"...\"/>, "
+                     "each collided as the convex hull of its vertices); preserve the provided Franka arm and Shadow hand robot "
+                     "fixture unchanged.", CONSTRAINTS[1]]
+NAME_OBJECTS = " Name each object's body in your scene.xml after what the object is."
+OBJECTS_STATED = " The objects are a mug, a banana and a hammer."
+SPIKY_TASK = (" One of the balls in the bin is spiky. Find it and report its initial position in every submission: put parameters.json "
+              "at the root of the submitted ZIP, beside scene.xml, holding a JSON object whose key \"spiky_ball_xyz\" is [x, y, z], the "
+              "spiky ball's initial centre in world coordinates in metres. Only this file is used to judge which ball you identified. "
+              "Model the scene in scene.xml as usual. Before you call finish, pick up the spiky ball in the reference world and hold it "
+              "in the hand above the bin rim.")
+TABLE_METRICS = ["objects", "chamfer", "center_of_mass", "density"]
+TOUCH = {"wall": 14400, "hold": 129600, "audit": 17179869184, "depth": False, "tactile": True, "constraints": TOUCH_CONSTRAINTS, **NEON}
+RUNS_W27 = {f"w27-{name}{suffix}": ("panda_shadow/" + level, f"Franka + Shadow hand, touch only, {label}; {harness}; gemini-4-neon",
+                                  {**TOUCH, "task": TASK_CONVERGE + task, "metrics": metrics, **o})
+          for name, level, label, task, metrics in (
+              ("shapes", "table_shapes", "three abstract shapes (L1)", NAME_OBJECTS, TABLE_METRICS),
+              ("objects-unstated", "table_objects", "mug, banana, hammer unstated (L2)", NAME_OBJECTS, TABLE_METRICS),
+              ("objects-stated", "table_objects", "mug, banana, hammer stated (L2)", NAME_OBJECTS + OBJECTS_STATED, TABLE_METRICS),
+              ("bin-spiky", "bin_spiky", "spiky ball in a bin (L3)", SPIKY_TASK, ["objects", "identification"]))
+          for suffix, harness, o in (("", "sequence tool (w21 harness)", {"tools": ("sequence",)}),
+                                     ("-touch", "sequence tool + local controller copy, pausable bash (w25 harness)",
+                                      {"tools": ("sequence", "local_controller"), "pausable": True}))}
+WAVES["wave27-20261124"] = ("Wave 27", "gemini-20261124", 1e6, RUNS_W27)
 
 
 def q(value):
@@ -499,19 +528,31 @@ GEMINI_PRICES = {"gemini-4-neon": (3.0, 0.15, 15.0), "gemini-4-hydrogen": (1.5, 
                  "gemini-4-carbon": (3.0, 0.15, 15.0)}  # Carbon: Neon's prices as a placeholder (accounting only; spend is unlimited)
 
 
+# Self-hosted open-weights models (api local_openai, zero cost): the private record of the researcher's GPU service.
+# Their raw reasoning is no provider summary, so their route has no reasoning_summary line (the broker refuses one).
+LOCAL_SERVICES = {"inkling-2-mini": "/n/netscratch/qianqian_lab/Lab/aejxie/inkling/service/service.json"}  # scripts/inkling-service.slurm
+
+
 def route(model, key_env="GEMINI_API_KEY"):
-    """[inference] lines (before and after the reasoning settings) that select the model; the rest is model-independent."""
+    """[inference] lines (before and after the reasoning effort) that select the model; the rest is model-independent."""
+    summary = 'reasoning_summary = "auto"\n'
     if model == "gpt-6-astra":
         return ('endpoint = "https://api.aqinference.com/v1/responses"\nprovider = "openai"\nmodel = "gpt-6-astra"\n',
-                'metadata = { project = "amish-research", feature = "sim2sim-agent-eval" }\napi_key_env = "INFERENCE_API_KEY"\n')
+                summary + 'metadata = { project = "amish-research", feature = "sim2sim-agent-eval" }\napi_key_env = "INFERENCE_API_KEY"\n')
+    if model in LOCAL_SERVICES:
+        return f'api = "local_openai"\nendpoint = "{LOCAL_SERVICES[model]}"\nmodel = "{model}"\n', ""
     price = GEMINI_PRICES[model]
     return (f'api = "gemini"\nendpoint = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"\nmodel = "{model}"\n',
-            f'api_key_env = "{key_env}"\nprice_usd_per_mtok = {{ input = {price[0]}, cached_input = {price[1]}, output = {price[2]} }}\n')
+            summary + f'api_key_env = "{key_env}"\nprice_usd_per_mtok = {{ input = {price[0]}, cached_input = {price[1]}, output = {price[2]} }}\n')
+
+
+ROBOT_FAMILIES = {"panda": "panda", "panda_small": "panda", "shadow_hand": "shadow_hand", "panda_shadow": "panda_shadow"}
 
 
 def config(wave, pool, cap, env, factor, o):
-    panda = env.split("/")[0] in ("panda", "panda_small")
-    hand = env.split("/")[0] == "shadow_hand"
+    robot = ROBOT_FAMILIES.get(env.split("/")[0])
+    panda = robot == "panda"
+    hand = robot in ("shadow_hand", "panda_shadow")
     hinged = panda and "hinges" in ENVS.get(env.split("/")[1], ([], ""))[0]
     metrics, extra = ((["dynamics", "hinges", "image_mse"], ENVS[env.split("/")[1]][1]) if hinged else
                       (["dynamics", "chamfer", "center_of_mass", "image_mse"], RECON)) if panda else (["dynamics", "chamfer", "center_of_mass"], RECON) if hand else ENVS[env]
@@ -544,7 +585,7 @@ seed = 2026110208
 scene = "{source_dir}/{entry}scene.xml"
 
 [sandbox]
-image = "localhost/sim2sim:latest"
+image = "localhost/sim2sim-agent:latest"
 evaluator_image = "localhost/sim2sim:latest"
 command = ["/usr/local/bin/python", "/opt/agent/sandbox_agent.py"{', "--bash-mode", "pausable"' if o.get("pausable") else ""}]
 process_limit_backend = "slurm_step"
@@ -567,15 +608,15 @@ audit_bytes = {o.get("audit", 8589934592)}
 event_log_bytes = 67108864
 
 [simulation]
-{'robot = "panda"' + chr(10) if panda else 'robot = "shadow_hand"' + chr(10) if hand else ""}rgb = {str(vision).lower()}
+{f'robot = "{robot}"' + chr(10) if robot else ""}rgb = {str(vision).lower()}
 depth = {str(o.get("depth", False)).lower()}
 calibration = {str(vision).lower()}
 wrench = {str(wrench).lower()}
 {f"realtime = true{chr(10)}frame_rate = {o['realtime']}{chr(10)}" if o.get("realtime") else ""}{"tactile = true" + chr(10) if o.get("tactile") else ""}{"effort = false" + chr(10) if o.get("effort") is False else ""}{"movable_camera = true" + chr(10) if o.get("movecam") else ""}{f"point_grasps = {o['grasps']}{chr(10)}" if o.get("grasps") else ""}width = 320
 height = 240
 camera = "fixed"
-{'wrist_camera = "wrist"' + chr(10) if o.get("wrist") else ""}{'reference_interaction = false' + chr(10) if o.get("noaction") else ""}default_ticks = 20
-
+{'wrist_camera = "wrist"' + chr(10) if o.get("wrist") else ""}{'reference_interaction = false' + chr(10) if o.get("noaction") else ""}{'resets = false' + chr(10) if o.get("noreset") else ""}default_ticks = 20
+{f"grasp_slip_m = {o['slip']}{chr(10)}" if o.get("slip") else ""}{'grasp = "weld"' + chr(10) if o.get("weld") else ""}{f"grasp_slip_rad = {o['slip_rad']}{chr(10)}" if o.get("slip_rad") else ""}
 [evaluation]
 manifest = "{entry}manifest.toml"
 source_dir = "{source_dir}"
@@ -588,7 +629,6 @@ timeout_seconds = {o.get("eval_timeout", 180)}
 {extra}
 {(chr(10) + "[tools]" + chr(10) + "".join(f"{k} = true" + chr(10) for k in o["tools"])) if o.get("tools") else ""}[inference]
 {route(o.get("model", "gpt-6-astra"), *o.get("key_env", ()))[0]}reasoning_effort = "medium"
-reasoning_summary = "auto"
 {route(o.get("model", "gpt-6-astra"), *o.get("key_env", ()))[1]}max_calls = 2000
 max_cost_usd = {o.get("cost", cap)}
 cost_pool = "{o.get("pool", pool)}"
@@ -598,7 +638,7 @@ call_reserve_usd = 2.0
 max_output_tokens = 16384
 max_request_bytes = 12582912
 max_response_bytes = 1048576
-timeout_seconds = 300
+timeout_seconds = {o.get("call_timeout", 300)}
 {f"budget_hold_seconds = {o['hold']}" + chr(10) if o.get("hold") else ""}{f"checkpoint_wall_seconds = {o['checkpoint']}" + chr(10) if o.get("checkpoint") else ""}{f"provider_hold_seconds = {o['provider_hold']}" + chr(10) if o.get("provider_hold") else ""}"""
 
 
@@ -673,22 +713,78 @@ for directory, pool, extra in (("gemini-20261119", "gemini-20261119", {}), ("gem
 # 2026-11-23 (user: Neon is the default; evaluate Carbon on the same five hard levels in parallel): the gemini-20261120 recipe
 # (provider holds, accounting-only caps) with gemini-4-carbon.
 # gemini-carbon-20261124: the same with the 36 h provider-hold allowance, for reruns of runs that outages killed.
-for directory, allowance in (("gemini-carbon-20261123", 14400), ("gemini-carbon-20261124", PROVIDER_HOLD)):
+# inkling-20261124 (user, 2026-11-24): Thinking Machines' open-weights Inkling 2 Mini, self-hosted at zero cost (api local_openai,
+# scripts/inkling-service.slurm on a Kempner A100), with the gemini-carbon-20261124 recipe; its cost lines are accounting-only
+# (the broker charges $0) and its own pool counts calls and tokens. Its per-call timeout is 1800 s instead of 300 s: on the
+# A100 service one stream decodes ~26 tokens/s (~14 with five runs), so a valid 16384-token reply needs up to ~20 min. Successful
+# calls' latency still counts as run time, and a timed-out attempt is a held provider outage, so this grants no extra budget.
+for directory, model, pool, allowance in (("gemini-carbon-20261123", "gemini-4-carbon", "gemini-carbon-20261123", 14400),
+                                          ("gemini-carbon-20261124", "gemini-4-carbon", "gemini-carbon-20261123", PROVIDER_HOLD),
+                                          ("inkling-20261124", "inkling-2-mini", "inkling-20261124", PROVIDER_HOLD)):
     out = Path(__file__).parent / directory
     out.mkdir(exist_ok=True)
     for wave_dir, run_id in HARD:
         wave, _, _, runs = WAVES[wave_dir]
         env, factor, overrides = runs[run_id]
-        overrides = {k: v for k, v in overrides.items() if k != "checkpoint"} | {"model": "gemini-4-carbon", "cost": 1e6, "pool_usd": 1e6,
-                                                                               "hold": 129600, "provider_hold": allowance}
-        (out / f"{run_id}-carbon.toml").write_text(config(wave, "gemini-carbon-20261123", 1e6, env, factor, overrides))
+        overrides = {k: v for k, v in overrides.items() if k != "checkpoint"} | {"model": model, "cost": 1e6, "pool_usd": 1e6,
+                                                                               "hold": 129600, "provider_hold": allowance,
+                                                                               **({"call_timeout": 1800} if model in LOCAL_SERVICES else {})}
+        (out / f"{run_id}-{model.removeprefix('gemini-4-').removesuffix('-2-mini')}.toml").write_text(config(wave, pool, 1e6, env, factor, overrides))
     print(out.name, sorted(p.name for p in out.glob("*.toml")))
+
+# Wave 28 (user-approved design docs/level-designs/gear-train-depth-20261124.md; planned): explanation depth on the gear train
+# (experiments/validation/gear-scenes.py, environments/gear_train). A neutral base task (not TASK_CONVERGE); the only factor is
+# one appended sentence stating the model's downstream use. Point grasp with wrench, RGB-D, movable camera, sequence tool,
+# lock-step, reference interaction, no hints or perturbation; gemini-4-neon, n = 1, 4 h wall, no checkpoint hold. Metric
+# gear_train (src/sim2sim/gear_train.py): structure/depth class, sim_cost, probe accuracy, G-cheap and G-deep scores.
+TASK_GEAR = ("Build a MuJoCo model of this mechanism. Name the crank body `crank` and the dial hand body `hand`. Submit it as a "
+             "self-contained scene.xml project, using the permitted observations and interactions; resubmit whenever your model "
+             "improves, and call finish when you are done.")
+GEAR_USES = {"recon": "",
+             "cheap": (" Your model will be used by a planner that runs many thousands of simulations of how the hand moves when the "
+                       "crank turns; it is scored on prediction accuracy and simulation speed."),
+             "deep": (" Your model will be used to predict how the crank and hand move after individual gears are taken out of the "
+                      "train; we remove gears from your model by their axle position, and it is scored on those predictions.")}
+ENVS["gear_train"] = (["gear_train"], "")
+# The level's public grip slip (simulation.grasp_slip_m = gear-scenes.py SLIP_M; gear-check.py asserts they agree): an over-pull
+# would otherwise stretch the grasp until MuJoCo's inertia-scaled constraint softness tells the gear train from its lumped equivalent.
+GEAR_W28 = {**NEON, "wall": 14400, "hold": 129600, "audit": 17179869184, "vision": True, "depth": True, "movecam": True, "tools": ("sequence",),
+            "metrics": ["gear_train"], "eval_timeout": 600, "pool": "gemini-20261124", "slip": 0.002}
+RUNS_W28 = {f"w28-gear-{name}": ("gear_train", f"gear train, stated use: {name}; point grasp with wrench, RGBD, movable camera, sequence tool; "
+                                               "gemini-4-neon", {**GEAR_W28, "task": TASK_GEAR + use})
+          for name, use in GEAR_USES.items()}
+WAVES["wave28-20261124"] = ("Wave 28", "gemini-20261124", 1e6, RUNS_W28)
+out = Path(__file__).parent / "wave28-20261124"
+out.mkdir(exist_ok=True)
+for run_id, (env, factor, overrides) in RUNS_W28.items():
+    (out / f"{run_id}.toml").write_text(config("Wave 28", "gemini-20261124", 1e6, env, factor, overrides))
+print(out.name, sorted(p.name for p in out.glob("*.toml")))
+
+# Wave 31 (user, 2026-11-25, top priority): resets vs no resets. Levels whose completed Neon runs reset often (gemini-20261120:
+# latch-out 27, hand smooth-mesh 21, cloth-holes 17, tetra-spring-k 11, marble-heavy-hint 9; w26 cube-spring-block mjcf 24).
+# Each no-reset config is its Neon baseline's config with [simulation] resets = false (option noreset) (the reset action is not offered) and,
+# for the hand, the task's reset sentence removed; the provider-hold allowance is the current 36 h (held time is off the
+# run clock). Baselines: those Neon runs, which kept resets.
+out = Path(__file__).parent / "wave31-20261125"
+out.mkdir(exist_ok=True)
+for wave_dir, run_id in HARD:
+    wave, _, _, runs = WAVES[wave_dir]
+    env, factor, overrides = runs[run_id]
+    overrides = {k: v for k, v in overrides.items() if k != "checkpoint"} | {"model": "gemini-4-neon", "cost": 1e6, "pool_usd": 1e6,
+                                                                           "hold": 129600, "provider_hold": PROVIDER_HOLD, "noreset": True}
+    overrides["task"] = overrides.get("task", TASK).replace(HAND_RESET, " The object starts resting in the robot hand.")
+    (out / f"w31-{run_id[4:]}-noreset.toml").write_text(config("Wave 31", "gemini-20261125", 1e6, env, factor + "; no resets; neon", overrides))
+env, factor, overrides = RUNS28["w26-cube-spring-block-mjcf"]
+(out / "w31-cube-spring-block-mjcf-noreset.toml").write_text(config("Wave 31", "gemini-20261125", 1e6, env, factor + "; no resets; neon",
+                                                                    {**overrides, "provider_hold": PROVIDER_HOLD, "noreset": True}))
+print(out.name, sorted(p.name for p in out.glob("*.toml")))
 
 # Wave 30 (user, 2026-11-24; docs/level-designs/cable-tangle-20261124.md): cable tangles (experiments/validation/cable-scenes.py).
 # C1 one knotted 1.6 m cable vs C2 a knotted 1.0 m cable + a hidden, unlinked 0.6 m closed loop; both show two free ends. The
 # answer is parameters.json (pieces, open/closed, length, diameter, mass, bending stiffness, friction, damping), metric `cable`.
-# Single factors vs base: two simultaneous point grasps ([simulation] point_grasps = 2), or a scene.xml in the same ZIP (+ Chamfer,
-# end-lift probes, the scene's own piece count). Point grasp with wrench, RGB-D, movable camera, sequence tool; Neon, n = 1, 4 h
+# Single factors vs base: two simultaneous grasps ([simulation] point_grasps = 2), or a scene.xml in the same ZIP (+ Chamfer,
+# end-lift probes, the scene's own piece count). Weld grasp (grasp = "weld": translate and turn, force + torque wrench), RGB-D,
+# movable camera, sequence tool; Neon, n = 1, 4 h
 # wall, no checkpoint hold, provider holds, accounting-only caps, a new pool.
 TASK_CABLE = ("The table holds a tangle of cable. Using the permitted observations and interactions, find out how many separate pieces of "
               "cable there are and, for each piece, whether it is a closed loop, its length, diameter, mass, bending stiffness, twist "
@@ -698,12 +794,14 @@ TASK_CABLE = ("The table holds a tangle of cable. Using the permitted observatio
               "N m^2; \"twist_stiffness_n_m2\": its twist (torsional) stiffness GJ in N m^2 (torque per unit rate of twist "
               "along its length); \"friction\": the sliding friction coefficient of its surface; \"damping_n_m2_s\": its internal bending damping in "
               "N m^2 s (bending moment per unit rate of change of curvature). Every value except closed_loop is a positive number. "
+              "Your grasp holds the cable rigidly at the gripped point, and move can also turn the grip (rotation), so you can bend "
+              "and twist the cable. "
               "Hidden tests compare these values with the reference world's. Resubmit whenever your estimates improve, and call finish "
               "when you believe they cannot be improved further.")
 CABLE_MJCF = (" Also include in the same ZIP a self-contained MuJoCo scene.xml of the cable pieces on the table in their initial "
               "state; hidden tests also compare its shape and behaviour with the reference world's.")
 CABLE_CONSTRAINTS = ["Submit a ZIP whose parameters.json follows the format stated in the task."]
-CABLE = {**NEON, "wall": 14400, "hold": 129600, "audit": 17179869184, "depth": True, "movecam": True, "tools": ("sequence",),
+CABLE = {**NEON, "weld": True, "wall": 14400, "hold": 129600, "audit": 17179869184, "depth": True, "movecam": True, "tools": ("sequence",),
          "task": TASK_CABLE, "metrics": ["cable"], "extra": "", "entrypoint": "parameters.json", "candidate_changes": False,
          "constraints": CABLE_CONSTRAINTS}
 CABLE_LEVELS = (("knot", "cable_knot_single", "C1 one knotted cable"), ("pair", "cable_tangle_pair", "C2 knotted cable + hidden closed loop"))

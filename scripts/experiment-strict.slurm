@@ -14,7 +14,7 @@
 # for private finalization. Override with sbatch --time for longer run limits.
 set -euo pipefail
 # SIM2SIM_EXPERIMENTS_ROOT (exported, optional) selects another experiments root, e.g. lab storage for large audits.
-[[ "${SLURM_JOB_PARTITION:-}" =~ ^(test|sapphire)$ ]] || { echo "Strict experiments require a Slurm test or sapphire allocation." >&2; exit 2; }
+[[ "${SLURM_JOB_PARTITION:-}" =~ ^(test|sapphire|kempner_cpu)$ ]] || { echo "Strict experiments require a Slurm test, sapphire or kempner_cpu allocation." >&2; exit 2; }
 (( $# >= 1 && $# <= 3 )) || { echo 'usage: sbatch scripts/experiment-strict.slurm RUN_ID [RUN_ID [RUN_ID]]' >&2; exit 2; }
 (( $# < 3 || SLURM_CPUS_PER_TASK >= 30 )) || { echo 'three runs need --cpus-per-task=30 --mem=72G' >&2; exit 2; }
 cd "${SIM2SIM_ROOT:-${SLURM_SUBMIT_DIR:?}}"
@@ -46,7 +46,13 @@ for pid in "${pids[@]}"; do wait "$pid" || status=1; done
 # Researcher-side, after the runs: a compact scrubbable recording of each run (two MP4s + index) encoded from the frames its
 # verified audit holds, written to <root>/recordings/<id>/ for the reports' run pages (experiments/validation/run-video.py).
 for id in "$@"; do
-    env -u INFERENCE_API_KEY -u INFERENCE_BASE_URL -u GEMINI_API_KEY "${SIM2SIM_PYTHON:-.venv/bin/python}" experiments/validation/run-video.py \
+    env -u INFERENCE_API_KEY -u INFERENCE_BASE_URL -u GEMINI_API_KEY -u GEMINI_API_KEY_BYCOST "${SIM2SIM_PYTHON:-.venv/bin/python}" experiments/validation/run-video.py \
+        "${SIM2SIM_EXPERIMENTS_ROOT:-experiments}/runs/$id" >> "experiments/validation/experiment-strict-$SLURM_JOB_ID-$id.log" 2>&1 || status=1
+done
+# Then pack each run's audit blobs into one file per stream (src/sim2sim/compact.py; user, 2026-11-25): a run leaves ~100 files
+# instead of 40K-250K (the lab's file quotas). compact verifies the packed audit before removing loose blobs, and refuses live runs.
+for id in "$@"; do
+    env -u INFERENCE_API_KEY -u INFERENCE_BASE_URL -u GEMINI_API_KEY -u GEMINI_API_KEY_BYCOST "${SIM2SIM_PYTHON:-.venv/bin/python}" -m sim2sim.compact \
         "${SIM2SIM_EXPERIMENTS_ROOT:-experiments}/runs/$id" >> "experiments/validation/experiment-strict-$SLURM_JOB_ID-$id.log" 2>&1 || status=1
 done
 exit "$status"

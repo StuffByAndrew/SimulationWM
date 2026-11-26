@@ -161,6 +161,79 @@ class RuntimeTests(unittest.TestCase):
         with self.assertRaises(RuntimeFailure):
             broker.parse_gemini({**reply, "modelVersion": "gemini-4-hydrogen"}, {"bash"})
 
+    def test_local_openai_service_record_transcript_and_zero_cost(self):
+        import http.server
+        import os
+        import threading
+        from sim2sim.runtime import ProviderUnavailable
+        seen = []
+        reply = {"model": "inkling-2-mini", "choices": [{"index": 0, "finish_reason": "tool_calls", "message": {
+            "role": "assistant", "content": None, "reasoning_content": "private thinking",
+            "tool_calls": [{"id": "chatcmpl-tool-1", "type": "function", "function": {"name": "bash", "arguments": '{"command": "ls"}'}}]}}],
+            "usage": {"prompt_tokens": 1000, "completion_tokens": 200, "total_tokens": 1200, "prompt_tokens_details": {"cached_tokens": 400}}}
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_POST(self):
+                seen.append((self.path, self.headers["Authorization"], json.loads(self.rfile.read(int(self.headers["Content-Length"])))))
+                data = json.dumps(reply).encode()
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+            def log_message(self, *args):
+                pass
+
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.shutdown)
+        with tempfile.TemporaryDirectory() as directory:
+            os.chmod(directory, 0o700)
+            record = Path(directory) / "service.json"
+            cfg = {"api": "local_openai", "endpoint": str(record), "model": "inkling-2-mini", "reasoning_effort": "medium", "max_output_tokens": 64}
+            for bad in ({"api_key_env": "K"}, {"reasoning_summary": "auto"}, {"endpoint": "http://127.0.0.1/v1/chat/completions"}):
+                with self.assertRaises(RuntimeFailure):
+                    InferenceBroker({**cfg, **bad})
+            broker = InferenceBroker(cfg)
+            tools = [{"name": "bash", "parameters": {"type": "object", "properties": {"command": {"type": "string"}}}}]
+            messages = [{"role": "system", "content": "S"}, {"role": "user", "content": "U"},
+                        {"role": "assistant", "content": "thinking aloud", "tool_calls": [{"id": "c1", "name": "bash", "arguments": "{}"}]},
+                        {"role": "tool", "tool_call_id": "c1", "content": [{"type": "text", "text": "out"},
+                                                                           {"type": "image_url", "image_url": {"url": "data:image/png;base64,iVBORw0KGgo="}}]}]
+            with self.assertRaises(ProviderUnavailable):  # no service yet: an outage, covered by provider_hold_seconds
+                broker._call({"messages": messages, "tools": tools}, 10)
+
+            def advertise(age=0., **change):
+                record.write_text(json.dumps({"endpoint": "http://127.0.0.1:%d/v1/chat/completions" % server.server_port, "model": "inkling-2-mini",
+                                              "token": "t0k", "heartbeat_unix": time.time() - age, **change}))
+                os.chmod(record, 0o600)
+            advertise(age=600.)
+            with self.assertRaises(ProviderUnavailable):
+                broker._call({"messages": messages, "tools": tools}, 10)
+            advertise(model="other")
+            with self.assertRaises(RuntimeFailure):
+                broker._call({"messages": messages, "tools": tools}, 10)
+            advertise()
+            os.chmod(record, 0o644)
+            with self.assertRaises(RuntimeFailure):
+                broker._call({"messages": messages, "tools": tools}, 10)
+            os.chmod(record, 0o600)
+            out = broker.call({"messages": messages, "tools": tools}, 10)  # through the spawned host-only inference process
+        path, auth, body = seen[-1]
+        self.assertEqual((path, auth, body["model"], body["max_tokens"], body["chat_template_kwargs"]),
+                         ("/v1/chat/completions", "Bearer t0k", "inkling-2-mini", 64, {"reasoning_effort": "medium"}))
+        # Same labelled transcript as the other APIs: transport note + system, user, assistant text, labelled tool result.
+        self.assertEqual([m["role"] for m in body["messages"]], ["system", "system", "user", "assistant", "user"])
+        self.assertEqual(body["messages"][3]["content"], "thinking aloud")
+        self.assertEqual(body["messages"][4]["content"][2], {"type": "image_url", "image_url": {"url": "data:image/png;base64,iVBORw0KGgo="}})
+        self.assertEqual(body["tools"][0]["function"]["name"], "bash")
+        self.assertEqual((out["content"], out["tool_calls"], out["finish_reason"], out["summaries"], out["cost_usd"]),
+                         ("", [{"id": "chatcmpl-tool-1", "name": "bash", "arguments": '{"command": "ls"}'}], "tool_calls", [], 0.))
+        self.assertEqual(out["usage"], {"promptTokens": 600, "completionTokens": 200, "totalTokens": 800, "cacheReadTokens": 400,
+                                        "cacheWriteTokens": 0, "reasoningTokens": None, "accountedTokens": 1200})
+        with self.assertRaises(RuntimeFailure):
+            broker.parse_chat({**reply, "model": "gpt-6-astra"}, {"bash"})
+
     def test_client_protocol(self):
         writer = io.StringIO()
         client = Client(io.StringIO('{"type":"task"}\n{"ok":true,"observation":{"ticks":2}}\n'), writer)
@@ -226,7 +299,7 @@ class HostBudgetTests(unittest.TestCase):
         cmd = [sys.executable, "-u", "-c", "import json,sys,time\ntask=json.loads(input())\n" + script]
         candidate_patch = patch("sim2sim.runtime.CandidateSession", candidate_factory) if candidate_factory else nullcontext()
         with candidate_patch, patch.dict(sys.modules, {"sim2sim.simulation": types.SimpleNamespace(Simulation=FakeSimulation)}), \
-             patch("sim2sim.runtime.check_rootless"), patch("sim2sim.runtime.check_limits", return_value={}), patch("sim2sim.runtime.container_command", return_value=cmd), \
+             patch("sim2sim.runtime.check_rootless"), patch("sim2sim.runtime.check_limits", return_value={}), patch("sim2sim.runtime.check_image_roles"), patch("sim2sim.runtime.container_command", return_value=cmd), \
              patch("sim2sim.runtime.stop_container", side_effect=stop), \
              patch("sim2sim.runtime.evaluate_in_container", side_effect=evaluate), \
              patch("sim2sim.plotting.update_metric_history", side_effect=plot_history), \
@@ -305,6 +378,35 @@ for action in [{"op":"grasp","pixel":[1,1],"grasp_index":1}, {"op":"finish"}]:
             with tempfile.TemporaryDirectory() as directory, self.assertRaisesRegex(RuntimeFailure, "point_grasps"):
                 self.run_agent(directory, "", simulation=simulation)
 
+    def test_weld_grasp_contract_rotation_forwarding_and_default_unchanged(self):
+        script = '''
+assert task["public_tool_config"]["grasp"] == "weld" and task["public_tool_config"]["grasp_slip_rad"] == .5
+assert "rotation" in task["action_schema"]["move"] and "grasp" in task["observation_contract"]
+assert "couple" in task["observation_contract"]["wrench"]
+for action in [{"op":"grasp","pixel":[1,1]}, {"op":"move","displacement":[0,0,.1],"rotation":[0,0,1],"ticks":2}, {"op":"finish"}]:
+ print(json.dumps(action),flush=True)
+ json.loads(input())
+'''
+        with tempfile.TemporaryDirectory() as directory:
+            self.assertEqual(self.run_agent(directory, script, simulation={"grasp": "weld", "grasp_slip_rad": .5})["total_ticks"], 2)
+            from sim2sim.audit import read_audit
+            moves = [event["resolved_action"] for _, event in read_audit(Path(directory)/"run") if event.get("kind") == "action_begin"
+                     and event["resolved_action"]["op"] == "move"]
+            self.assertEqual(moves, [{"op": "move", "world": "reference", "ticks": 2, "displacement": [0, 0, .1], "rotation": [0, 0, 1]}])
+        script = '''
+assert not {"grasp", "grasp_slip_rad"} & set(task["public_tool_config"]) and "grasp" not in task["observation_contract"]
+assert "rotation" not in task["action_schema"]["move"] and "ideal point torque zero" in task["observation_contract"]["wrench"]
+for action in [{"op":"move","displacement":[0,0,.1],"rotation":[0,0,1],"ticks":2}, {"op":"finish"}]:
+ print(json.dumps(action),flush=True)
+ json.loads(input())
+'''
+        with tempfile.TemporaryDirectory() as directory:
+            self.run_agent(directory, script)
+            from sim2sim.audit import read_audit
+            moves = [event["resolved_action"] for _, event in read_audit(Path(directory)/"run") if event.get("kind") == "action_begin"
+                     and event["resolved_action"]["op"] == "move"]
+            self.assertEqual(moves, [{"op": "move", "world": "reference", "ticks": 2, "displacement": [0, 0, .1]}])
+
     def test_shadow_hand_action_schema_contract_and_payload(self):
         script = '''
 assert task["actions"][1] == "hand_target" and not set(["grasp", "move", "release", "arm_target"]) & set(task["actions"])
@@ -324,6 +426,21 @@ for action in [{"op":"hand_target","actuator_targets":[0.1]*20,"ticks":2}, {"op"
             from sim2sim.audit import read_audit
             actions = [event["resolved_action"] for _, event in read_audit(Path(directory)/"run") if event.get("kind") == "action_begin" and event["resolved_action"]["op"] == "hand_target"]
             self.assertEqual(actions, [{"op": "hand_target", "world": "reference", "ticks": 2, "actuator_targets": [0.1]*20}])
+
+    def test_arm_with_hand_offers_both_actions_without_gripper(self):
+        script = '''
+assert task["actions"][1:3] == ["arm_target", "hand_target"] and not set(["grasp", "move", "release"]) & set(task["actions"])
+assert set(task["action_schema"]["arm_target"]) == {"joint_targets", "ticks"}
+assert "robot/panda_shadow.xml" in task["action_schema"]["hand_target"]["actuator_targets"]
+contract = task["observation_contract"]["proprioception"]
+assert "joint_positions_rad[31]" in contract and "joint1, joint2" in contract and "actuator_effort_nm[27]" in contract
+for action in [{"op":"arm_target","joint_targets":[0]*7,"ticks":1}, {"op":"hand_target","actuator_targets":[0.1]*20,"ticks":1}, {"op":"finish"}]:
+ print(json.dumps(action),flush=True)
+ assert json.loads(input())["ok"]
+'''
+        with tempfile.TemporaryDirectory() as directory:
+            self.assertEqual(self.run_agent(directory, script, simulation={"robot": "panda_shadow", "rgb": False, "depth": False,
+                                                                           "calibration": False})["total_ticks"], 2)
 
     def test_fixture_actions_contract_private_seed_and_reference_only(self):
         script = '''
@@ -365,6 +482,28 @@ input()
         with tempfile.TemporaryDirectory() as directory:
             result = self.run_agent(directory, script, simulation={"reference_interaction": False})
             self.assertEqual(result["total_ticks"], 1)
+
+    def test_no_reset_run_has_no_reset_action_in_either_world(self):
+        script = '''
+assert "reset" not in task["actions"] and "reset" not in task["action_schema"], task["actions"]
+for action, ok in [({"op":"observe","ticks":2}, True), ({"op":"reset"}, False), ({"op":"reset","world":"reconstruction"}, False),
+                   ({"op":"observe","ticks":1}, True)]:
+ print(json.dumps(action),flush=True)
+ reply=json.loads(input())
+ assert reply["ok"] is ok, reply
+ assert ok or "reset is not available" in reply["error"], reply
+print('{"op":"finish"}',flush=True)
+input()
+'''
+        with tempfile.TemporaryDirectory() as directory:
+            self.assertEqual(self.run_agent(directory, script, simulation={"resets": False})["total_ticks"], 3)
+        default = '''
+assert "reset" in task["actions"] and "reset" in task["action_schema"]
+print('{"op":"finish"}',flush=True)
+input()
+'''
+        with tempfile.TemporaryDirectory() as directory:
+            self.assertEqual(self.run_agent(directory, default)["total_ticks"], 0)
 
     def test_reset_never_refunds_ticks(self):
         script = '''
@@ -757,6 +896,29 @@ def test_slurm_step_freeze_resends_signal_after_controller_timeout(tmp_path):
     assert calls == [["scancel", "--signal=CONT", "1.2"]] * 2
 
 
+def test_slurm_step_freeze_failure_reports_cgroup_and_task_states(tmp_path):
+    """A step that never freezes (job 63706221) fails loudly with the freezer, memory and per-task evidence."""
+    import os
+    import pytest
+    from unittest.mock import patch
+    from sim2sim import runtime
+    leaf = tmp_path / "step" / "leaf"
+    leaf.mkdir(parents=True)
+    (leaf / "cgroup.events").write_text("populated 1\nfrozen 0\n")
+    (leaf / "cgroup.freeze").write_text("1\n")
+    (leaf / "cgroup.procs").write_text("%d\n" % os.getpid())
+    (leaf.parent / "memory.events").write_text("low 0\nhigh 0\nmax 7\noom 0\noom_kill 0\n")
+    clock = [0.]
+    with patch.dict(runtime.SLURM_STEPS, {"agent": ("1.1", leaf)}), patch.object(runtime.subprocess, "run", lambda *a, **k: None), \
+            patch.object(runtime.time, "monotonic", lambda: clock[0]), \
+            patch.object(runtime.time, "sleep", lambda s: clock.__setitem__(0, clock[0] + s)), \
+            pytest.raises(runtime.SandboxFailure) as failure:
+        runtime._set_paused("agent", True, "slurm_step")
+    evidence = json.loads(str(failure.value).split(": ", 1)[1])
+    assert evidence["cgroups"][str(leaf)]["cgroup.freeze"] == "1" and "max 7" in evidence["cgroups"][str(leaf.parent)]["memory.events"]
+    assert evidence["tasks"][str(os.getpid())]["state"] in "RS" and evidence["tasks"][str(os.getpid())]["comm"]
+
+
 def test_prepared_output_accepts_continuation_prior_directory(tmp_path):
     """Regression (c1-assembly-*-20261103-001): a prepared continuation's prior/ carry-over is a directory."""
     from sim2sim.runtime import validate_prepared_output
@@ -772,3 +934,34 @@ def test_prepared_output_accepts_continuation_prior_directory(tmp_path):
     except RuntimeFailure:
         return
     raise AssertionError("symlink inside prior/ must be refused")
+
+
+def test_image_roles_allow_the_split_pair_or_one_declared_image_only():
+    from types import SimpleNamespace
+    from sim2sim.runtime import SandboxFailure, check_image_roles
+    labels = {"agent": {"sim2sim.image-role": "agent"}, "eval": {"sim2sim.image-role": "evaluator"}, "old": None}
+    inspect = lambda args, **options: subprocess.CompletedProcess(args, 0, stdout=json.dumps(labels[args[-1]]))
+    clock = SimpleNamespace(remaining=lambda: 60)
+    with patch("sim2sim.runtime.subprocess.run", side_effect=inspect):
+        check_image_roles({"image": "agent", "evaluator_image": "eval"}, {}, clock)
+        check_image_roles({"image": "old", "evaluator_image": "old"}, {}, clock)  # pre-split configs name one image for both
+        for image, evaluator in (("eval", "agent"), ("old", "eval"), ("agent", "old")):
+            try:
+                check_image_roles({"image": image, "evaluator_image": evaluator}, {}, clock)
+                raise AssertionError((image, evaluator))
+            except SandboxFailure:
+                pass
+
+
+def test_trusted_image_records_dispatch_on_their_shape(tmp_path):
+    root = Path(__file__).resolve().parents[1]
+    lines = lambda record: subprocess.run([sys.executable, str(root / "scripts/trusted-images.py"), str(record)], capture_output=True, text=True)
+    single = json.loads((root / "experiments/images/trusted-image.json").read_text())
+    assert lines(root / "experiments/images/trusted-image.json").stdout.split() == \
+        ["image", "localhost/sim2sim:latest", single["image_id"], single["archive"], single["archive_sha256"]]
+    two = json.loads((root / "experiments/images/trusted-image-isolated.json").read_text())["images"]
+    assert [line.split()[:3] for line in lines(root / "experiments/images/trusted-image-isolated.json").stdout.splitlines()] == \
+        [["agent_image", "localhost/sim2sim-agent:latest", two["agent"]["image_id"]], ["evaluator_image", "localhost/sim2sim:latest", two["evaluator"]["image_id"]]]
+    for bad in ({"images": two, "image_id": single["image_id"]}, {"images": {"agent": two["agent"]}}, {"image_id": single["image_id"]}):
+        (tmp_path / "bad.json").write_text(json.dumps(bad))
+        assert lines(tmp_path / "bad.json").returncode != 0, bad

@@ -24,7 +24,7 @@ Every request has an `op` string:
 | --- | --- | --- |
 | `observe` | optional `ticks` (default 0) | Advance physics, then render. |
 | `grasp` | `pixel: [u, v]` | Attach to the first visible movable surface at the pixel. A miss leaves the grasp inactive. |
-| `move` | `displacement: [dx, dy, dz]`, optional `ticks` | Move the grasp target by world meters over physics ticks; requires an active grasp. |
+| `move` | `displacement: [dx, dy, dz]`, optional `ticks`, optional `rotation: [rx, ry, rz]` (only with `simulation.grasp = "weld"`) | Move the grasp target by world meters over physics ticks; requires an active grasp. A weld's `rotation` also turns the held object about the grasp point (below). |
 | `release` | optional `ticks` (default 0) | Disable the grasp, then advance physics. |
 | `reset` | none | Restore initial physical state and release the grasp. |
 | `camera` | `pos: [x, y, z]`, `lookat: [x, y, z]` (only with `simulation.movable_camera = true`) | Re-aim the observation camera (up = +z) without advancing time. Both points within ±4 m, at least 0.05 m apart, and `pos` at least the near-plane frustum reach (`1.5 · znear · extent · corner factor`) from every surface, so the near clip plane can never cut a wall; a camera inside a geom or a small closed cavity is rejected too. |
@@ -53,6 +53,25 @@ force under the wrench rules below. The task adds `grasp_index` to those actions
 grasps too. Ticks are charged as for one grasp (a move of either grasp costs its ticks); nothing is refunded. Point-grasp
 embodiment in a lock-step world only (a robot or `realtime` config with 2 is rejected). Researcher snapshots add `grasps`
 and `grasp_overlays` (both grasps; the dashboard marks both).
+
+**Weld grasp** (`[simulation] grasp = "weld"`; default `"connect"`, the translation-only point grasp above, whose configs,
+tasks, observations and snapshots are unchanged; `Simulation` rejects any other value). The grasp rigidly fixes the hit
+body to its handle at the grasp point: a MuJoCo weld (body1 = object, body2 = a mocap handle; solref/solimp from
+`grasp_solref`/`grasp_solimp`) holding the pinned body point at the handle and the body's orientation at grasp time.
+`move` takes an optional `rotation: [rx, ry, rz]`, a world-frame rotation vector (unit axis times angle, radians): the
+handle turns about the grasp point by `rotation / ticks` each tick (left-multiplied in world axes, so the total is exactly
+the commanded rotation) while it translates by `displacement / ticks`, so one move can be a pure turn (`displacement`
+`[0, 0, 0]`), a translation, or a screw motion. Ticks are charged exactly as for any `move` (nothing new is charged or
+refunded). With the connect grasp `rotation` is not offered: the host forwards it only when the weld is configured, and
+`Simulation` rejects it otherwise. A weld cannot hold a cloth (flex) vertex and needs the point-grasp embodiment, and
+composes with `point_grasps = 2` (each grasp its own weld; two welds on one body form a closed loop that the soft
+constraints share). The task changes only when the weld is configured: `move` gains `rotation`, `grasp`'s and `move`'s
+texts say weld, `observation_contract.grasp` describes it and `observation_contract.wrench` names the couple;
+`public_tool_config.grasp = "weld"` loads the reconstruction world (and `local_controller`) with welds too, and the
+evaluator's source and candidate worlds use it. Harness tools offer `rotation` on `move` exactly when the contract lists
+it, and a `sequence` may include it. `Client.move(displacement, ticks, rotation=[...])` sends it. A probe in a weld level's
+private manifest may declare `rotation` (radians, world) beside `displacement`; it is split over the probe's four moves.
+`grasp_slip_rad` (below) adds an angular slip.
 
 Ticks must be nonnegative integers for `observe` and `release`, and positive for
 `move`. Move defaults to the configured duration (runtime default 20). The core
@@ -112,7 +131,7 @@ sensor/focal intrinsics are rejected. Default image dimensions are 640 by 480.
 
 ## Client example
 
-The image recipe installs the client package. Agent files can use:
+The agent image installs the client package. Agent files can use:
 
 ```python
 from pathlib import Path
@@ -153,9 +172,9 @@ from `tools/<name>/` as a fresh, hashed (`public_fixture` audit event),
 read-only volume at `/opt/public/tools/<name>`, and one fixed sentence naming
 its path and `--help` is appended to the task. A disabled tool is neither mounted
 nor named, and no image contains its code or weights. `segmentation` (MobileSAM,
-pinned weights sha256 `6dbb9052…6c2f`) needs the tools image, whose label the
+pinned weights sha256 `6dbb9052…6c2f`) needs the tools image (the agent image plus CPU PyTorch), whose label the
 runtime checks before launch; `planning` (IK, interpolation, collision-checked
-straight-line/RRT-connect on the agent's own scene) needs `robot = "panda"`. `local_controller` (`robot = "shadow_hand"`)
+straight-line/RRT-connect on the agent's own scene) needs `robot = "panda"`. `local_controller` (a hand robot: `robot = "shadow_hand"` or `"panda_shadow"`)
 mounts `tools/local_controller/localsim.py` plus a runtime-written `public_tool_config.json`, the exact public settings the
 reconstruction world receives: `LocalController` runs the agent's own project with `Simulation`, the worker's
 `allowed_actions` and `public_observation`, so a fresh load and the same actions give identical observations (tested
@@ -188,13 +207,43 @@ depth = false
 calibration = true
 wrench = false         # optional 6-axis grasp-point reading
 # point_grasps = 1     # 2: two simultaneous independent point grasps (grasp_index on grasp/move/release)
-tactile = false        # optional robot taxel normal forces (robot = "panda" or "shadow_hand" only)
+# grasp = "connect"    # "weld": the grasp also fixes and (move rotation) turns the object's orientation
+tactile = false        # optional robot taxel normal forces (robot = "panda", "shadow_hand" or "panda_shadow" only)
 default_ticks = 20      # runtime default; standalone Python core defaults to 60
 # timestep = 0.002      # optional override; otherwise scene timestep
 # graspable_bodies = ["block_red", "block_blue"] # otherwise source manifest/auto discovery
 # grasp_solref = [0.01, 1.0]
 # grasp_solimp = [0.9, 0.95, 0.001, 0.5, 2.0]
+# grasp_slip_m = 0.004  # optional: the grip slips (releases) when stretched farther; absent = it never slips
+# grasp_slip_rad = 0.2  # optional, weld only: the grip also slips when twisted farther; absent = never
+# resets = false        # optional no-reset condition; default true
 ```
+
+`resets` (boolean, default true) offers the `reset` action. With `resets = false` the task's `actions` and
+`action_schema` omit `reset`, so the harness builds no reset tool and a `sequence` may not contain one, and the host
+rejects any reset request in either world (also through the code channel) with the public error "reset is not available
+in this run" before anything runs: no world, tick or episode changes. Nothing else changes: `load_reconstruction`, the
+fixture's `reset_carriage`/`release_carriage`, and the launcher's `throw` (which restores the die's start state internally
+in real-time levels) keep working. The task text says nothing about it; a condition's task sentences are the config's.
+
+`grasp_solref` (2 numbers) and `grasp_solimp` (5 numbers) set the point grasp's connect-constraint softness (MuJoCo
+`solref`/`solimp`); the defaults above apply when they are absent, so existing configs and prepared runs are unchanged.
+`grasp_slip_m` (meters, in (0, 1]; absent by default, when the grip never slips) makes the grip slip: after every physics
+step, if the pinned body point lies farther than `grasp_slip_m` from the grasp target (the pinned point the agent's moves
+translate), the grasp is released exactly as by `release`. The rest of a `move` that slipped still runs its ticks without
+a grip. The agent sees what a release shows: `grasped` is false in the next observation, a wrench reading is zero, and a
+later `move` is rejected until a new `grasp` (a `sequence` stops at that rejected step). Stretch is measured on the state the step started from, so it
+lags by one step. `grasp_slip_rad` (radians, in (0, π]; absent by default; only with `grasp = "weld"`, otherwise rejected)
+is the weld's angular threshold, evaluated the same way after every step: if the held body's orientation differs from the
+handle's target orientation (the orientation held at grasp time, turned by the moves' rotations) by a rotation angle
+larger than `grasp_slip_rad`, the grasp is released exactly as above. Either threshold releases; each grasp of
+`point_grasps = 2` is checked independently. All these knobs are public: `public_tool_config` reports the values in force, and the reference world
+(lock-step and real-time), the agent's reconstruction world (candidate worker) and the evaluator's source and candidate
+worlds all use them, so the grasp behaves the same everywhere. `Simulation` rejects malformed values (lists of finite
+numbers of those lengths; a slip that is not a number in range), so they fail the run on the host at start. MuJoCo clamps
+a `solref` time constant below two timesteps. The gear-train level (`environments/gear_train`) sets `grasp_slip_m`: a
+hard over-pull of the crank would otherwise stretch the soft grasp far enough that MuJoCo's inertia-scaled constraint
+softness tells its equality-coupled gear train from the lumped equivalent; within the handle's reach the grip holds.
 
 ## Internal Python interface
 
@@ -204,7 +253,8 @@ the `action` alias for `op` are not accepted by the public runtime protocol.
 `observe(full=True)` supplies all modalities to trusted evaluation/video callers,
 independently of agent settings. A `recording_callback(sim)` runs after each
 physics step. A `grasp_controller_factory(sim)` can replace `PointGrasp`, whose
-interface is `attach(body, world_point, index=0)`, `move(delta, index=0)` and `release(index=0)` (index: the grasp).
+interface is `attach(body, world_point, index=0)`, `move(delta, index=0)`, `rotate(rotation, index=0)` (weld only) and
+`release(index=0)` (index: the grasp).
 Private `trusted_camera` configuration injects a source camera into candidate
 models for evaluation; agents cannot set it through the protocol.
 
@@ -251,6 +301,15 @@ reading contains zero force and torque. No body identity, anchor coordinates,
 mass or center-of-mass position is included in this optional observation.
 With `point_grasps = 2`, `wrench` is a list of two such readings (grasp 0, grasp 1), each from its own grasp's connect
 rows only; a body held by both grasps shares its load between the two readings as the solver splits it.
+
+With `grasp = "weld"` the reading is the weld's full wrench, from only that grasp's own six weld rows (same keys, frame,
+reference and sign): `force` as above, and `torque` the couple the object applies to the handle about the grasp point, in
+world axes. MuJoCo builds the three rotation rows as `M (ω_object − ω_handle)` with `M = ½ · torquescale ·
+imag(q̄_handle ⊗ (0, ω) ⊗ q_object ⊗ relpose)` (`engine_core_constraint.c`, `mjEQ_WELD`), so a row multiplier `f` is the world
+couple `Mᵀ f` on the object; the reading is `−Mᵀ f`, computed from the kinematics the rows were built from. Together, force
+at the pinned point and couple reproduce exactly the weld rows' generalized force `Jᵀ efc_force` (tested). A body hanging
+still from a weld at point `p` reads force `m g` and torque `(c − p) × m g` for its centre of mass `c`. The other rules hold:
+no body identity, grasp or COM coordinates, lever arm or mass, and reading never advances time or ticks.
 
 
 ## Optional Panda tactile sensing
@@ -460,9 +519,11 @@ Provider outages are a separate failure class, `ProviderUnavailable`: a call tha
 HTTP 429/5xx after those retries, or fails in transport. With `provider_hold_seconds = N` the controller holds the outage
 outside the run:
 
-- The failed attempt's time is credited back to both clocks.
+- The failed attempt's time is credited back to both clocks. A real-time world is rewound to its state at the start of the
+  attempt (physics, a running timed action, kept frames and frame grid), as if it had been frozen for the attempt.
 - The backoff (15 s, doubling to at most 300 s) runs with the containers paused and the clocks stopped.
-- The identical request is then retried. Each hold is audited as `provider_hold`.
+- The identical request is then retried. Each hold is audited as `provider_hold` (with a real-time world, also the
+  `discarded_ticks` and `discarded_frames` of the rewound attempt, which no reply or audit event ever carried).
 - After N held seconds, outages reach the agent as ordinary failures again.
 
 A successful call's latency always counts as run time.
@@ -476,6 +537,37 @@ reasoning_effort = "medium"
 reasoning_summary = "auto"
 api_key_env = "GEMINI_API_KEY"
 price_usd_per_mtok = { input = 3.0, cached_input = 0.15, output = 15.0 }
+```
+
+`api = "local_openai"` sends the same validated transcript (labelled tool turns) to a keyless researcher-hosted OpenAI
+chat-completions service, such as `scripts/inkling-service.slurm` (open-weights Inkling 2 Mini under llama.cpp on two
+A100s; its header explains the engine choice and precision).
+
+- `endpoint` is the absolute path of the service's private record `service.json`, not a URL. The record must be an
+  owner-only file in an owner-only directory. While the server is healthy, the service rewrites it every 5 s with its
+  address (`http://<node>:<port>/v1/chat/completions`), the served `model`, a per-job bearer `token`, `heartbeat_unix`,
+  and its engine, checkpoint and precision.
+- The broker reads the record on every call. Plain HTTP is allowed only to that cluster-internal address, never through a
+  proxy; keyed APIs still require HTTPS.
+- A missing record, a heartbeat older than 120 s, or a refused connection is a provider outage (`ProviderUnavailable`),
+  so `provider_hold_seconds` holds a dead or requeued service until it is back. A record for another model, a non-chat
+  address or loose permissions is a hard failure.
+- The run refuses to launch without a live record and audits it once as `local_inference_service` (without the token).
+- Requests carry `max_tokens` and `chat_template_kwargs.reasoning_effort`, which the model's chat template reads. The
+  broker requires the returned `model` to equal `model`.
+- Usage maps as for Gemini. `promptTokens` is the prompt minus prefix-cache hits (`prompt_tokens_details.cached_tokens`),
+  `cacheReadTokens` is the hits, and `completionTokens` includes reasoning. `reasoningTokens` is the service's
+  `completion_tokens_details.reasoning_tokens`, or null (unknown, not zero) when it reports none, as llama-server does.
+- Cost is always 0. A timed-out call charges no reserve. Pool and cap lines are accounting-only.
+- The model's raw reasoning is not a provider summary and is not recorded. `reasoning_summary`, `api_key_env`,
+  `metadata`, `provider` and `price_usd_per_mtok` are refused.
+
+```toml
+[inference]
+api = "local_openai"
+endpoint = "/n/netscratch/qianqian_lab/Lab/aejxie/inkling/service/service.json"
+model = "inkling-2-mini"
+reasoning_effort = "medium"
 ```
 
 `Client.progress(text, origin="agent")` emits a concise public note, maximum
@@ -498,9 +590,17 @@ Neither model calls nor agent launch occur after a failed resource/credential
 preflight. A configured provider requires a host credential before agent launch;
 only its presence is checked, and values/authorization headers are never logged.
 
-The reviewed image recipe and `.containerignore` copy only generic package code,
-metadata and the sandbox agent. The scripted protocol demonstration is not in
-the image; the OCI integration test passes it as an inline `python -c` command. Original environments, manifests, run stores,
+One reviewed recipe (`Containerfile`, targets `agent` and `evaluator`) builds two images, recorded together in one
+trusted record (`experiments/images/trusted-image-isolated.json`). The **agent image** (`localhost/sim2sim-agent:latest`,
+`sandbox.image`: the agent container and stream-mode predictors) holds the sandbox agent and only the agent-side modules
+`sim2sim.client` (client and the `channel` tool), `simulation`, `robots` and `candidate_worker` (the `local_controller`
+tool's local world), `predictor` and `submission` (the stream-mode predictor worker). The **evaluator image**
+(`localhost/sim2sim:latest`, `sandbox.evaluator_image`: candidate worker, evaluator worker, call-mode predictors, the
+limit probe) holds the whole package, including every evaluation and metric module. Images carry the label
+`sim2sim.image-role` (`agent` or `evaluator`); a strict run refuses any other pairing of two images before launch (configs prepared before the split name
+`localhost/sim2sim:latest` for both and run as declared), and the build
+inspection greps the agent image for every absent module's path, dotted name and docstring. The scripted protocol
+demonstration is not in either image; the OCI integration test passes it as an inline `python -c` command. Original environments, manifests, run stores,
 repository history, credentials and researcher README are excluded. The agent
 checks representative forbidden directories and credential environment names
 before use; these checks supplement the rootless/no-network/no-host-directory-
@@ -634,6 +734,21 @@ images, calibration, wrench or point-grasp state. Candidate projects copy `robot
 `robot/shadow_hand.xml` once and set `<compiler angle="radian" autolimits="true" meshdir="robot/assets"/>`; object meshes
 are written inline (`<mesh vertex="..."/>`, collided as the convex hull of the vertices).
 
+## Opt-in Franka arm with Shadow hand protocol
+
+With `[simulation] robot = "panda_shadow"` the scene includes the public fixture `robot/panda_shadow.xml`: the compact
+Franka arm (mounted as in `robot/panda.xml`, arm gains 4 times upstream, gripper removed) with the unchanged Menagerie
+Shadow hand forearm attached to its flange where the Panda hand was (see `robot/IMPORT.md`). The task offers both
+`arm_target` and `hand_target` (in that order after `observe`) in place of `grasp`, `move` and `release`. `arm_target`
+takes the seven Panda joint targets and `ticks` only (no `gripper_width_m`; sending one is rejected); `hand_target` is the
+Shadow hand action above. Each interpolates from the current targets of its own actuators, so arm and hand commands
+compose. `reset` restores the arm home pose (palm down, `robots.ARM_HOME["panda_shadow"]`) with the hand home pose.
+`observation.proprioception` holds `joint_positions_rad[31]` and `joint_velocities_rad_s[31]` (`joint1` … `joint7`, then
+the hand qpos order) and `actuator_effort_nm[27]` (the arm actuators, then the hand action order); `tactile` is the
+Shadow hand's. `Client.arm_target(joint_targets, ticks=..., world=...)` omits the gripper. The `local_controller` tool
+reads the robot from the mounted fixture: `taxels(joint_positions)` then takes all 31 proprioception joint positions.
+Candidate projects copy `robot/` unchanged and include `robot/panda_shadow.xml` once.
+
 ## Optional Panda wrist camera
 
 `simulation.wrist_camera = "wrist"` enables a second camera fixed directly to
@@ -748,7 +863,9 @@ and `calibration` settings. `src/sim2sim/realtime.py` implements it.
 - **Clock.** A host thread advances the reference world at one simulated second per wall-clock second (`RealtimeWorld`).
   It keeps running while the agent reasons, while its code runs and between requests. The agent cannot pause it, slow it,
   step it, or save and restore it. There is no reconstruction world and no `load_reconstruction`. Host-side holds outside
-  the run (budget and provider holds, private evaluation) pause the world with the run clocks.
+  the run (budget and provider holds, private evaluation) pause the world with the run clocks. A provider-failed inference
+  attempt is not known to fail until it ends, so the world runs through it and is then rewound to the attempt's start
+  (`RealtimeWorld.mark`/`rewind`): it continues exactly as if frozen. A successful call's latency advances the world.
 - **Actions.** Agent actions take effect in arrival order at the next physics tick boundary. A timed action
   (`move`, `arm_target`, `hand_target`; `ticks` is its duration) occupies its ticks, and later actions wait for it.
   Chained actions such as `move` then `release` therefore take effect back to back, whatever the transport latency.

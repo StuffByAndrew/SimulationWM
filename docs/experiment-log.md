@@ -6,6 +6,287 @@ details (batch JSON, reports) rather than copying them; never put private scores
 source values or parameter descriptions where an agent could read them. "Budget
 used" = native wall time ÷ wall limit. How to run experiments: [experiments.md](experiments.md).
 
+## 2026-11-25 05:30 UTC — Inkling 2 Mini self-hosted: service validated, five hard-level configs planned (not launched)
+- **Service:** `scripts/inkling-service.slurm` (llama.cpp b12706 on 2× A100-40GB) serves the official checkpoint in BF16 at
+  zero cost (see AGENTS.md).
+  - Requeue job `63571190` became healthy.
+  - Broker smoke `63573091` passed: tool call, tool-result round trip, image, six efforts, 143K-token needle.
+- **Pipeline smoke:** `inkling-smoke-20261125-001` (`experiments/validation/inkling-smoke.toml`) ran in strict test job
+  `63575871`.
+  - Run root: `/n/netscratch/qianqian_lab/Lab/aejxie/inkling/smoke-root`, so no dashboard or report picks it up.
+  - It is the w20-latch-out Inkling config with a 20-minute wall.
+  - 22 calls, all tool calls except the last stop, with no provider errors, about 13.5K completion tokens and prefix-cache
+    reuse.
+  - It ended by the harness reserve with 0 submissions. It is validation, not a result.
+- **Planned:** `experiments/configs/inkling-20261124/`, the five hard levels on the gemini-carbon-20261124 recipe, pool
+  `inkling-20261124`, per-call timeout 1800 s.
+
+## 2026-11-24 20:10 UTC — Netscratch quota killed all 8 running jobs (19:12 UTC); everything moved to the lab root
+- Jobs `63264369`, `63264376`, `63264378`, `63264379`, `63281858`, `63281862`, `63320565` and `63320572` died between
+  19:12 and 19:18 UTC on "Disk quota exceeded" writing `status.json.tmp`, so those files still say `running`.
+  - Their 12 runs were at 10–32 run-minutes, with no submissions.
+  - Runs: the w25 offset-com pair -002, w24-die-franka-neon-002, the four Carbon `-20261124-001` runs, the w26 lowrank and
+    mjcf `-20261124-001`, and the w29 tetra-spring and cube-spring pairs `-001`.
+  - All are infrastructure failures.
+- The 6 still-queued netscratch-prepared jobs were cancelled before starting: `63454970`, `63454996`, `63455010`,
+  `63455013`, `63455018`, `63455042`.
+- **All remaining n=1 conditions were re-prepared on the lab root** with the isolated configs (`prepare-lab-20261124.sh`;
+  every source byte-identical to the original):
+  - wave 25, all 4 pairs, as `-20261124-001`;
+  - wave 26 lowrank and mjcf as `-20261124-003`;
+  - wave 29, all 8 runs, as `-20261124-003`;
+  - Carbon marble, hand, latch and w11 as `-20261124-002`.
+- **Jobs** (`trusted-image-isolated-gear.json`, sapphire, 3 days):
+  - w25: `63479839`, `63479845`, `63479847`, `63479848`.
+  - w26: `63479883`.
+  - w29: `63479971`, `63479977`, `63479980`, `63479983`.
+  - Carbon: `63479984`, `63479995`, with `--nice=200000`.
+- **Queue order:** gear-train, then fixture and die, then wave 27, then waves 25, 26 and 29, then Carbon.
+- Fixture bimodal `-003` started on kempner_cpu (job `63471018`) once the source-read audit moved to sapphire (now job
+  `63480090`).
+- The maintenance move to lab (job `63470430`) is running; netscratch was writable again at 19:59 UTC.
+
+## 2026-11-25 23:30 UTC — Gear-train held for the weld grasp (user decision)
+- User (2026-11-25, AGENTS.md 1820e44 "Weld grasp"): new point-grasp levels, gear-train included, use a weld grasp.
+- `w28-gear-cheap`/`-recon-20261125-002` (kempner_cpu `63730955`, `63730958`) were cancelled before starting. They will
+  be re-prepared from the builder's weld configs and image record.
+- `w28-gear-deep-20261125-001` already completed on the connect grasp (3 submissions, all depth class deep). For a matched
+  set, deep should also be rerun on the weld grasp with the other two.
+- Cable (wave 30) and the childproof bottle are not launchable yet.
+
+## 2026-11-25 23:10 UTC — All held jobs released (file headroom from compaction)
+- Maintenance snapshot at 17:50 ET: netscratch files 92.55M/100M (about 7.5M free); lab 9.26M/10M (about 736K free,
+  still compacting). New runs avoid lab.
+- The 15 still-held jobs were re-submitted with the compaction step (netscratch root, `trusted-image-isolated-gear.json`):
+  - wave 27, all 8 runs, as single kempner_cpu jobs `63733348`–`63733824`;
+  - on sapphire: w25 pairs `63733826`, `63733865`, `63733891`, `63733947`; w26 `63733958`; w29 `63733967`, `63734041`,
+    `63734055`, `63734098`;
+  - Carbon (nice) `63734100`, `63734113`.
+- kempner_cpu order (4 runs at a time): wave 31, then gear, fixture, die, then wave 27.
+- The freezer-failure diagnostics are merged (297cdf7, builder commit 0cc98d6), and the latch-out -002 audit compacted
+  cleanly (`compact-63730140.log`: 25,051 loose files packed into 6, verified).
+
+## 2026-11-25 22:50 UTC — Latch-out no-reset lost to a freezer failure; top-priority held runs released on kempner_cpu
+- `w31-latch-out-noreset-20261125-002` (kempner_cpu `63706221`, holygpu8a11104) failed at its first evaluation, at 115
+  run-minutes: "Slurm step 63706221.1 freezer did not reach frozen=1". Infrastructure failure, reported to the builder.
+  - Rerun as `-003` (`63730642`), excluding that node.
+  - Marble (`63717620`, about 3 run-minutes in, on the same node) was cancelled and rerun as `-003` (`63730864`).
+  - Cloth-holes (2 submissions), hand, cube-spring-block and tetra-spring-k run on other nodes.
+- `my_storage.sh` at 22:34 UTC: lab 96% files, netscratch 96% files (about 4M files free), as compaction proceeds.
+- **Released on kempner_cpu**, re-submitted so they carry the compaction step (netscratch root; same prepared runs):
+  - gear cheap `63730955` and recon `63730958`;
+  - fixture rigid `63730961` and rubber `63730963`;
+  - die grasp `63731004`, franka `63731009`, grasp-fps100 `63731075` and franka-fps100 `63731081`.
+  - Die jobs get 16 CPUs / 64 GB: the stream predictor container needs 4 CPUs beside the paused agent's 4.
+  - They start in order as the 4 per-user slots free.
+- Still held: waves 25, 26, 27 and 29, and Carbon (14 jobs).
+
+## 2026-11-25 21:40 UTC — Audit compaction: strict jobs now compact their runs at the end
+- The maintenance session merged audit compaction (9b16820; `sim2sim.compact`, `scripts/compact-runs.slurm`). It packs
+  each run's one-file-per-blob audit into one file per stream and verifies it before removing loose blobs, e.g. 39,329
+  files became 72. The FILE quotas were the real cause of the "Disk quota exceeded" deaths: lab 9.86M/10M, netscratch
+  99.3M/100M.
+- **Per the user:** `scripts/experiment-strict.slurm` compacts each run after its recording step (54864bc). Jobs submitted
+  earlier use their old script copy. For the six wave 31 runs, `experiments/validation/compact-when-done.sh` submits
+  `compact-runs.slurm` on `test` as each job ends.
+- `my_storage.sh` at 21:35 UTC: lab 92% bytes, 99% files; netscratch 88% bytes, 99% files. The maintenance bulk
+  compaction (`63719982`) is pending on sapphire.
+- The 22 other queued jobs stay held until the file quotas have headroom. They will then be re-submitted so they carry
+  the compaction step.
+
+## 2026-11-25 21:20 UTC — Wave 31 on kempner_cpu (QoS now 32 CPUs / 128 GB per user = 4 strict runs)
+- Latch-out and cloth-holes started on kempner_cpu at about 20:20 UTC (`63706221`, `63706223`). At 51 and 50 run-minutes
+  their calls had all succeeded; cloth-holes had 1 submission.
+- The kempner_cpu QoS is now 32 CPUs / 128 GB per user. The two remaining sapphire pairs (`63694746`, `63694747`,
+  pending 15 h) were cancelled before starting and resubmitted as single kempner_cpu runs:
+  - hand `63717613`, running;
+  - cube-spring-block-mjcf `63717614`, running;
+  - marble `63717620` and tetra-spring-k `63717640`, which start as slots free.
+- All runs are on home; home has 50 GB free.
+
+## 2026-11-25 20:20 UTC — Fixture-bimodal completed; wave 31 still unstarted on sapphire, two runs moved to kempner_cpu
+- `w23-fixture-bimodal-neon-20261125-001` (home) **completed**: the agent called finish at 320 run-minutes, after the
+  checkpoint was resumed. 179 calls, all succeeded; 3 submissions, all scored `ok`. It is the first complete stochasticity
+  run on the isolated image.
+- Wave 31's three home jobs had been pending on sapphire for about 14 h.
+  - `63694745` (latch-out + cloth-holes) was cancelled before starting. Its runs went to kempner_cpu as single-run jobs
+    `63706221` and `63706223`, which run one after the other (8 CPUs per user).
+  - `63694746` and `63694747` stay at the top of sapphire.
+- The other 22 jobs remain held (storage).
+- Builder's analysis of the per-run file count (no code changed): reference-tick checkpoints are about 50% of audit records
+  and candidate-worker boundary messages about 42%. No existing setting reduces this materially; packing blobs, or a lower
+  tick cadence (which weakens per-tick replay), would need the user's go-ahead.
+
+## 2026-11-25 05:40 UTC — Netscratch file quota nearly exhausted: queue held; wave 31 on home; Inkling merged, not launched
+- **Storage:**
+  - Netscratch qianqian_lab is at about 99.35M of its 100M **file** quota (builder's measurement); lab is full by bytes;
+    home has about 50 GB.
+  - A strict run writes **134K–240K files**, almost all `audit/blobs` (one file per content-addressed blob): gear-deep 134K,
+    fixture-bimodal 240K. So netscratch fits only 3–4 more runs, and its file quota is shared with the whole lab.
+- **All 25 queued strict jobs were held** (05:30 UTC).
+- **User decision:** run a few on home now; the rest stay held until storage is fixed.
+  - Wave 31 (no resets) re-prepared on home as `-20261125-002`, sources identical; the netscratch `-001` jobs were cancelled.
+  - New jobs at the top: `63694745`, `63694746`, `63694747`.
+- **Inkling 2 Mini (builder; user request):** merged (2d7d7ad).
+  - New `api = "local_openai"` route to a self-hosted llama.cpp service on Kempner A100s (`scripts/inkling-service.slurm`,
+    2× A100-40GB, never H100/H200).
+  - Configs `experiments/configs/inkling-20261124/`: the hard five, each equal to its Carbon twin except the route, the pool,
+    no reasoning_summary and `timeout_seconds = 1800`.
+  - **Not launched:** no storage. Launch the service only when the runs can start.
+  - For analysis (builder):
+    - Precision: BF16 GGUF from the official weights (MXFP8 experts exact; NVFP4 experts rounded at most 2^-8 relative;
+      BF16 activations), close to but not bit-identical with the official numerics.
+    - Throughput: about 26 tokens/s for a single stream, about 14 per run with 5 runs; a cold 140K prefill takes about
+      13 min. Report at matched tokens as well as matched minutes.
+    - The 1800 s call timeout grants no extra budget.
+    - reasoningTokens is null.
+
+## 2026-11-25 04:55 UTC — First new-image runs: gear-deep completed; fixture-bimodal extended to 6 h
+- `w28-gear-deep-20261125-001` (home, job `63530252`) **completed**: 235 run-minutes of 240, 264 real minutes, 133
+  calls, all succeeded, 3 submissions, all scored `ok` by the gear-train metric. It is the first complete gear-train run.
+  The agent called finish itself; every submission is depth class **deep** (all gears matched, fraction 1.0).
+- `w23-fixture-bimodal-neon-20261125-001` (home, kempner_cpu `63530440`) reached its 4 h checkpoint at 04:47 UTC.
+  - It had 1 submission and was measuring low-mode drift and hit rates at candidate settings for the target and the
+    narrow target, i.e. still working on the mechanism.
+  - **Resumed to 6 h.**
+
+## 2026-11-25 03:10 UTC — Wave 31 planned (top priority): resets vs no resets (6 runs, waiting on a runtime switch)
+- **User:** compare resets with no resets allowed, on at least 5 levels where agents reset a few times; make it the top
+  priority.
+- **Reset census of strict runs** (`events.jsonl` reset ops). The completed Neon runs that reset often:
+  - gemini-20261120: latch-out 27, hand smooth-mesh 21, cloth-holes 17, tetra-spring-k 11, marble-heavy-hint 9;
+  - w26 cube-spring-block mjcf: 17–32.
+- **Configs** `experiments/configs/wave31-20261125/` (6 runs): each is its Neon baseline's config with only these changes:
+  - `[simulation] resets = false`;
+  - for the hand, the task's "If it falls out of the hand, use reset…" clause removed (the starting-pose sentence kept);
+  - the cost pool, and the 36 h provider-hold allowance (held time is off the run clock).
+- **Baselines:** the same Neon runs, which kept resets.
+- **Switch merged:** builder commit 335a3c3 (tests 63554593; OCI 63554758: no reset tool, reset rejected). The generator
+  uses the builder's `noreset` option (cf7b8cf). No image rebuild was needed.
+- **Prepared on netscratch** as `w31-<level>-noreset-20261125-001` (`prepare-w31.sh`). Scene sources are identical to the
+  baselines'; the Panda copies also hold the new sibling `panda_small` levels.
+- **Jobs at the very top:** `63556096` (latch-out + cloth-holes), `63556113` (hand + cube-spring-block-mjcf), `63556116`
+  (marble + tetra-spring-k). Image `trusted-image-isolated-gear.json`.
+
+## 2026-11-25 00:50 UTC — Lab quota killed the fixture-bimodal run; everything re-prepared on home and netscratch
+- **Lab hit its shared group quota at about 00:00 UTC.**
+  - It killed `w23-fixture-bimodal-neon-20261123-003` (kempner_cpu job `63471018`) at 231 run-minutes, after 1
+    submission that scored `ok` (the first fixture evaluation on the isolated image). Infrastructure failure, truncated.
+  - The maintenance move (`63470430`) had moved 13 finished runs (about 5 GB) from netscratch to lab before lab filled;
+    it stopped itself on the quota error with each source intact. Moves into lab are paused until it has headroom.
+- **All 23 queued jobs (37 runs, prepared on lab) were held before starting, then cancelled.**
+- **Every run re-prepared as `<stem>-20261125-001`** (`prepare-20261125.sh`; mapping in
+  `experiments/validation/held-20261125-map.txt`; all 40 sources byte-identical to the lab preparations):
+  - top priority on **home** (55 GB free): wave 28 gear ×3, wave 23 fixture ×3, wave 24 die ×4;
+  - the rest on **netscratch** (writable): waves 25, 26, 27 and 29, and Carbon.
+  - Image: `trusted-image-isolated-gear.json`.
+- **Jobs:**
+  - Gear: `63530252`, running at 00:50 UTC; `63530256` and `63530318` at the top.
+  - Fixture: rigid + rubber `63530413`; bimodal on kempner_cpu `63530440`, running.
+  - Die: `63530345`, `63530376`, `63530378`, `63530407`.
+  - Wave 27: `63530328`, `63530336`, `63530339`, `63530342`.
+  - Wave 25: `63530236`, `63530242`, `63530245`, `63530249`.
+  - Wave 26: `63530226`.
+  - Wave 29: `63530205`, `63530208`, `63530210`, `63530217`.
+  - Carbon (nice): `63530189`, `63530199`.
+- The hold watcher covers all three roots.
+- **01:45 UTC, home protected:** the fixture run writes about 1.4 GB per hour (not the assumed 1 GB per 6 h), and home
+  dropped from 55 to 49 GB free in an hour. The die runs' audits may reach 32 GiB each, and home is the user's own quota.
+  - The two running home runs stay put: gear-deep `63530252` and fixture-bimodal `63530440`.
+  - The 7 queued home jobs were held and cancelled before starting. Their 8 runs were re-prepared on netscratch as
+    `-20261125-002`, sources byte-identical (`prepare-20261125b.sh`, map `home-held-20261125-map.txt`).
+  - New jobs at the top: gear cheap `63539120`, recon `63539134`; die `63539140`, `63539168`, `63539177`, `63539182`;
+    fixture rigid + rubber `63539189`.
+
+## 2026-11-24 20:30 UTC — Wave 28 gear-train (explanation depth) queued at top priority
+- Merged builder commit 83ba220 (01304fa). Premise check `63463232`: deep vs shallow probe error 3% of the gate; the deep
+  model costs 51× per simulated second.
+- Record `trusted-image-isolated-gear.json`: agent `53de04c98fef`, evaluator `8e8a8af0c286`. OCI `63471353` 9 passed,
+  1 skipped; non-OCI `63473067`.
+- Runs `w28-gear-{recon,cheap,deep}-20261124-001`: Neon, 4 h, no checkpoint, point grasp with wrench, RGB-D, movable
+  camera, sequence tool, the neutral task, and `grasp_slip_m = 0.002`. Lab root; sources identical across conditions.
+- Jobs `63475962`, `63475964`, `63476006` (sapphire, 3 days), moved to the top of my queue ahead of fixture and die.
+- Watch for: agents stalled by the grip slipping on over-pulls. The H4 trace classifier and the dashboard structure
+  summary are deferred by the builder.
+
+## 2026-11-24 19:40 UTC — Isolated image merged; waves 23, 24 and 27 queued on it, on the lab root (netscratch full again)
+- **Agent-image isolation merged** (00001b4 = builder commit 8d4ba23).
+  - Record `experiments/images/trusted-image-isolated.json`: agent `a82e2587b4ab` (`localhost/sim2sim-agent:latest`)
+    and evaluator `0d41008fda1c`.
+  - Builder checks: grep job 63461151 found no evaluation or metric modules in the agent image; OCI 63461413 (9 passed,
+    1 skipped) and 63464604; the old single-image path still works (OCI 63468586, 49 passed).
+  - Configs now carry the agent tag in `[sandbox] image`. Queued old-config jobs run unchanged.
+- **Netscratch over quota again at 19:25 UTC** (writes fail; lab and home writable). The 9 running jobs on netscratch are
+  at risk.
+  - The maintenance move (`~/sim2sim-maintenance/move-to-lab.slurm 60`, job `63470430`, log in
+    `experiments/validation/maintenance/`) moves finished, idle runs to lab, each verified by checksum before the source
+    is removed, to free netscratch.
+  - New preparations go to the lab root.
+- **Re-prepared on the lab root** with the isolated configs; sources byte-identical to the -001 runs:
+  - wave 23 fixture Neon as `-003`, wave 24 die Neon as `-003` (`prepare-isolated-20261124.sh`);
+  - wave 27, all 8 runs, as `-20261124-001`.
+- **Jobs** (`SIM2SIM_TRUSTED_IMAGE_RECORD=trusted-image-isolated.json`, `SIM2SIM_EXPERIMENTS_ROOT` = lab):
+  - Fixture rigid + rubber `63470987`, die grasp, grasp-fps100, franka and franka-fps100 `63470991`, `63470999`,
+    `63471006`, `63471013`; all moved to the top of my queue.
+  - Fixture bimodal on kempner_cpu, `63471018`.
+  - Wave 27 pairs: `63471034`, `63471039`, `63471055`, `63471059`.
+- The hold watcher now checks both roots.
+
+## 2026-11-24 19:50 UTC — Replicates stopped (user)
+- User: replicates are the lowest priority, and none run until the user says so. The running second wave-26 replicate
+  pair `w26-cube-spring-block-{lowrank,mjcf}-20261124-002` (job `63281861`, about 40 min in) was cancelled as a
+  user-ordered stop. Wave 26 continues with n=1 per condition (`-20261124-001`, job `63281858`).
+- Reruns of infrastructure-killed runs are not replicates and stay queued.
+
+## 2026-11-24 19:00 UTC — Infrastructure deaths, a real-time bug, an agent-image leak; reruns; kempner_cpu; wave 27 merged
+- **Netscratch quota, about 10:30 UTC:** "Disk quota exceeded" killed six runs started at 10:04 UTC. Their `status.json`
+  may still say `running`. All are infrastructure failures.
+  - w25-hand-prism (+control) -002, job `63264367`.
+  - w23-fixture-rigid, -rubber -002, `63264372`.
+  - w23-fixture-bimodal -002, `63264373`.
+  - w24-die-grasp-neon -002, `63264374`.
+  - Lab and netscratch were both writable again by 18:30 UTC.
+- **Podman inspect/volume timeouts at start (18:07 UTC):** four jobs died within 4 min; their nodes are now excluded.
+  - w25 smooth-mesh and spiky pairs, `63264370` and `63264371`.
+  - w29 tetra-spring-block pair and w29 cube-spring-block-lowrank-prompt + w11, `63320577` and `63320578`.
+  - Excluded nodes: holy8a26208, 26210, 28204, 28203.
+- **Real-time bug:** w24 die fps100 grasp and franka -002 (`63264375`, `63264377`) failed with "event exceeds pre-action
+  audit reservation" after about 3 run-minutes.
+  - The real-time world kept stepping and recording through provider-held failed attempts: 166,907 frames against
+    175 s of run clock and 1,966 s held.
+  - Root cause (builder, corrected): a real-time `frames` reply of up to 100 frames was reserved as a single
+    observation (about 3.5 MB), yet one reply was 4.8 to 5.6 MB. It fails at any frame rate once a call asks for
+    about 70 frames or more.
+  - The fix is merged into main (a3b8623, regression test jobs 63455271/63456054/63457376) and applies to jobs launched
+    after it.
+  - A separate semantic issue: the live world kept running during failed provider attempts, which are only credited
+    back afterwards. Runner's decision: **B**, snapshot at each call and restore plus clock shift on a failure, so failed
+    attempts are frozen as docs/protocol.md says. Merged into main (builder commit 4c73571; job 63459448, 62 passed).
+    The `provider_hold` audit event records `discarded_ticks`/`discarded_frames`. Runs launched earlier keep the
+    old behaviour.
+- **Agent-image leak (designer and builder; user approved the fix):**
+  - The trusted agent image installs all of `src/sim2sim`, so evaluator modules are readable in the agent container:
+    `fixture.py` describes the hidden pad perturbation; `tabletop.py` names labels and prior-defeating dimensions.
+  - No values or scores leak.
+  - Fix: a split image, with the agent image holding only the harness, the client and what the public tools import
+    (record `trusted-image-isolated.json`, pending).
+  - **Waves 23, 24, 27 and 28 are held until it is verified.**
+  - A source-read audit of all past runs is running (job `63454413`, `experiments/validation/source-read-audit.sh`).
+- **Reruns on the current image** (levels without code-described hidden mechanisms):
+  - w25 hand-prism, smooth-mesh and spiky pairs as `-003`: jobs `63454970`, `63454996`, `63455010`.
+  - w29 tetra-spring-block pair as `-002`: `63455013`.
+  - w29 cube-spring-block-lowrank-prompt `-002`: `63455018`.
+  - w29 w11 tetra-spring-k-lowrank-prompt `-002` on **kempner_cpu**: `63455042`.
+  - All sources byte-identical to their -001 runs (`prepare-20261124c.sh`).
+- **kempner_cpu** (new): CPU-only jobs on Kempner H100 nodes; account `kempner_qianqian_lab`; QoS 8 CPUs / 32 GB per
+  user, so one strict run at a time; 7-day limit. Allowed in `experiment-strict.slurm` and `test.slurm` (08b0703). OCI
+  passed there (job `63452421`, 8 passed, 1 skipped).
+- **Wave 27** (touch-tabletop, builder session) merged into main (1beccb4); it waits for the isolated image.
+- **Running at 19:00 UTC** (started 18:07 UTC on image 42f70708fdcc):
+  - w25-hand-prism-offset-com pair -002 and w24-die-franka-neon -002. The die run is exposed to the real-time bug, and
+    the leak makes it suspect.
+  - wave 26 reruns ×4, w29 tetra-spring and cube-spring pairs, and Carbon marble, hand, latch and w11.
+
 ## 2026-11-24 — Wave 29 queued: low-rank prompt on the spring-as-a-scale levels (8 runs)
 - **Question (user):** does asking the agent to find the scene's important low-rank structure make it converge faster on the
   properties that matter (target mass, spring stiffness)? To be compared with the earlier runs for the report.

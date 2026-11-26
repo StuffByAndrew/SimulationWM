@@ -29,7 +29,7 @@ import urllib.parse
 import uuid
 import zipfile
 
-from .robots import HAND_ACTUATORS, HAND_JOINTS, ROBOTS
+from .robots import GRIPPER, HAND_ACTUATORS, ROBOTS, joints
 
 
 class RuntimeFailure(RuntimeError):
@@ -157,6 +157,28 @@ def _inference_process(config, request, timeout, connection):
         connection.close()
 
 
+def local_service(record, model):
+    """(endpoint, token) of a running local inference service from its private record (owner-only file in an owner-only
+    directory). A missing or stale record is an outage (ProviderUnavailable); a record that breaks its contract is not."""
+    path = Path(record)
+    try:
+        info, parent = path.lstat(), path.parent.stat()
+        service = json.loads(path.read_text())
+    except (OSError, ValueError) as exc:
+        raise ProviderUnavailable("Local inference service is not running (no readable %s)" % path) from exc
+    if not stat.S_ISREG(info.st_mode) or (info.st_mode | parent.st_mode) & 0o077 or info.st_uid != os.getuid() or parent.st_uid != os.getuid():
+        raise RuntimeFailure("Local inference service record must be an owner-only file in an owner-only directory")
+    age = time.time() - float(service["heartbeat_unix"])
+    if not -LOCAL_STALE < age < LOCAL_STALE:
+        raise ProviderUnavailable("Local inference service heartbeat is stale (%.0f s)" % age)
+    url = urllib.parse.urlsplit(service["endpoint"])
+    # Plain HTTP only to the cluster-internal address the researcher's own service advertised; nothing billed travels.
+    if not (url.scheme == "http" and url.hostname and url.port and url.path == "/v1/chat/completions" and not url.query
+            and not url.fragment and url.username is None and service["model"] == model and isinstance(service["token"], str) and service["token"]):
+        raise RuntimeFailure("Local inference service record does not serve this model at a plain chat-completions address")
+    return service["endpoint"], service["token"]
+
+
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         raise RuntimeFailure("Inference redirects are forbidden")
@@ -169,6 +191,11 @@ PUBLIC_PRIOR = "/opt/public/prior"
 PUBLIC_TOOLS = "/opt/public/tools/"
 TOOLS_DIR = Path(__file__).resolve().parents[2] / "tools"
 TOOL_IMAGE_LABEL = "sim2sim.tool-runtime"
+# Two images from one Containerfile (one two-image record, experiments/images/trusted-image-isolated.json): the agent image
+# holds only the agent-side modules (agent container, stream-mode predictors); the evaluator image (candidate worker,
+# evaluator, call-mode predictors) holds the evaluation and metric code. Strict runs refuse any other pairing of two images
+# by role label; configs prepared before the split name localhost/sim2sim:latest for both and run as declared.
+AGENT_IMAGE, EVALUATOR_IMAGE, IMAGE_ROLE_LABEL = "localhost/sim2sim-agent:latest", "localhost/sim2sim:latest", "sim2sim.image-role"
 # Optional ablatable agent tools ([tools] name = true): fixed neutral task text and pinned file sha256s. A disabled
 # tool is absent from the container; an enabled one is mounted read-only at PUBLIC_TOOLS + name. A service tool (pins
 # None) mounts nothing: it is a controller action the host relays to a researcher-run service (see sam3d.py).
@@ -394,7 +421,23 @@ def _set_paused(name, paused, backend):
                 return
             time.sleep(.05)
         if time.monotonic() > deadline:
-            raise SandboxFailure("Slurm step %s freezer did not reach frozen=%d" % (step, paused))
+            raise SandboxFailure("Slurm step %s freezer did not reach frozen=%d: %s" % (step, paused, json.dumps(_freezer_evidence(leaf))))
+
+
+def _freezer_evidence(leaf):
+    """Why a step cgroup did not freeze, for the failure record: freezer and memory state of the leaf and its ancestors up
+    to the step, and each task's state and kernel wait channel (a task in D state, e.g. memory reclaim at memory.max or
+    blocked I/O, cannot be frozen until it leaves the kernel)."""
+    read = lambda path: path.read_text().strip() if path.exists() else None  # noqa: E731
+    evidence = {"cgroups": {}, "tasks": {}}
+    for directory in [leaf, *leaf.parents][:4]:
+        evidence["cgroups"][str(directory)] = {name: read(directory / name) for name in
+                                               ("cgroup.events", "cgroup.freeze", "memory.events", "memory.pressure", "memory.current", "memory.max")}
+    for pid in (read(leaf / "cgroup.procs") or "").split()[:64]:
+        stat = read(Path("/proc") / pid / "stat")
+        evidence["tasks"][pid] = {"state": stat.rsplit(")", 1)[1].split()[0] if stat else None, "wchan": read(Path("/proc") / pid / "wchan"),
+                                  "comm": read(Path("/proc") / pid / "comm")}
+    return evidence
 
 
 @contextmanager
@@ -491,8 +534,9 @@ def enabled_tools(config):
         raise RuntimeFailure("[tools] accepts only boolean " + ", ".join(AGENT_TOOLS))
     if table.get("planning") and config.get("simulation", {}).get("robot") != "panda":
         raise RuntimeFailure('tools.planning requires simulation.robot = "panda"')
-    if table.get("local_controller") and config.get("simulation", {}).get("robot") != "shadow_hand":
-        raise RuntimeFailure('tools.local_controller requires simulation.robot = "shadow_hand"')
+    robot = config.get("simulation", {}).get("robot")
+    if table.get("local_controller") and (robot not in ROBOTS or "hand_target" not in ROBOTS[robot][2]):
+        raise RuntimeFailure('tools.local_controller requires a hand robot (simulation.robot = "shadow_hand" or "panda_shadow")')
     return tuple(name for name in AGENT_TOOLS if table.get(name))
 
 
@@ -544,6 +588,20 @@ def image_id(image, supervisor):
         raise SandboxFailure("Trusted image is unavailable: " + image) from exc
 
 
+def check_image_roles(sandbox, tools, supervisor):
+    """Refuse two different images unless sandbox.image is the agent image and sandbox.evaluator_image the evaluator image
+    (pinned IDs). A config naming one image for both (the configs prepared before the split, 2026-11-24) runs as it declares."""
+    split = sandbox["image"] != sandbox["evaluator_image"]
+    labels = {key: json.loads(subprocess.run(["podman", "image", "inspect", "--format", "{{json .Config.Labels}}", sandbox[key]], capture_output=True,
+                                             text=True, timeout=min(20, supervisor.remaining()), check=True, env=podman_env()).stdout) or {}
+              for key in ("image", "evaluator_image")[:1 + split]}
+    if split and (labels["image"].get(IMAGE_ROLE_LABEL), labels["evaluator_image"].get(IMAGE_ROLE_LABEL)) != ("agent", "evaluator"):
+        raise SandboxFailure(f"sandbox.image must be the agent image ({AGENT_IMAGE}) and sandbox.evaluator_image the evaluator image "
+                             f"({EVALUATOR_IMAGE}) of one two-image record (experiments/images/trusted-image-isolated.json)")
+    if "segmentation" in tools and labels["image"].get(TOOL_IMAGE_LABEL) != "torch-cpu":
+        raise SandboxFailure("tools.segmentation needs the tools image (SIM2SIM_TRUSTED_IMAGE_RECORD=experiments/images/trusted-image-tools.json)")
+
+
 def check_limits(sandbox, supervisor=None):
     """Probe the researcher-trusted evaluator image with the agent bounds before any agent can execute."""
     code = """import json,os,resource
@@ -558,7 +616,7 @@ print(json.dumps(result),flush=True)
 input()
 """
     name = "sim2sim-probe-" + uuid.uuid4().hex
-    image = sandbox.get("evaluator_image", "localhost/sim2sim:latest")
+    image = sandbox.get("evaluator_image", EVALUATOR_IMAGE)
     image_env = json.loads(subprocess.run(["podman", "image", "inspect", "--format", "{{json .Config.Env}}", image], capture_output=True,
                                           text=True, timeout=20, check=True, env=podman_env()).stdout)
     allowed_env = {item.split("=", 1)[0] for item in image_env} | set(CONTAINER_ENV) | {"container", "HOSTNAME", "TERM"}
@@ -755,7 +813,10 @@ INFERENCE_SETTINGS = {"endpoint", "model", "provider", "metadata", "reasoning_ef
                       "provider_hold_seconds"}
 # "responses": the aqinference gateway's normalized Responses route (reports cost). "gemini": Google's native
 # generateContent, which reports no cost, so the host prices its token counts from the configured list prices.
-INFERENCE_APIS = ("responses", "gemini")
+# "local_openai": a keyless researcher-hosted OpenAI chat-completions service on the cluster (scripts/inkling-service.slurm);
+# its endpoint setting is the path of the service's private record, which names the current address; it costs nothing.
+INFERENCE_APIS = ("responses", "gemini", "local_openai")
+LOCAL_STALE = 120.  # seconds; an older local-service heartbeat is an outage (NFS caching delays fresh heartbeats by tens of s)
 GEMINI_PRICES = {"input", "cached_input", "output"}  # USD per million tokens; thinking tokens bill as output
 # Spend-cap reasons a budget hold may resume from; other stops (call/token caps, missing accounting) always suspend.
 HOLDABLE = ("Run inference cost budget exhausted", "Shared inference cost pool exhausted")
@@ -831,13 +892,19 @@ class InferenceBroker:
         self.cancelled = threading.Event()
         endpoint = config.get("endpoint", "")
         parsed = urllib.parse.urlsplit(endpoint)
-        if endpoint and (parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password or parsed.fragment):
-            raise RuntimeFailure("Inference endpoint must be a fixed HTTPS URL")
         metadata = config.get("metadata", {})
         api = config.get("api", "responses")
         if api not in INFERENCE_APIS:
             raise RuntimeFailure("Unknown inference api")
-        if endpoint and not (isinstance(config.get("model"), str) and isinstance(config.get("api_key_env"), str)):
+        if endpoint and api == "local_openai":
+            # The model's raw reasoning is not a provider summary, so reasoning_summary is refused rather than relabelled.
+            if not (os.path.isabs(endpoint) and Path(endpoint).name == "service.json" and isinstance(config.get("model"), str)
+                    and not {"api_key_env", "metadata", "provider", "price_usd_per_mtok", "reasoning_summary"} & set(config)):
+                raise RuntimeFailure("local_openai inference takes the absolute path of the service's service.json record as endpoint "
+                                     "and a model, and no key, gateway metadata, provider, prices or reasoning_summary")
+        elif endpoint and (parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password or parsed.fragment):
+            raise RuntimeFailure("Inference endpoint must be a fixed HTTPS URL")
+        elif endpoint and not (isinstance(config.get("model"), str) and isinstance(config.get("api_key_env"), str)):
             raise RuntimeFailure("Inference requires model and api_key_env")
         if endpoint and api == "responses" and not (isinstance(metadata, dict) and {"project", "feature"} <= set(metadata)
                                                     and all(isinstance(value, str) and value for value in metadata.values())):
@@ -934,7 +1001,8 @@ class InferenceBroker:
             child.close()
             if not parent.poll(allowance):
                 with self.budget_lock:
-                    self.cost += self.reserve  # An abandoned request may still be billed; charge its worst case.
+                    if self.config.get("api") != "local_openai":  # a self-hosted model bills nothing
+                        self.cost += self.reserve  # An abandoned request may still be billed; charge its worst case.
                 # Only the provider's own per-call limit is an outage; the run's remaining time running out is not.
                 raise (ProviderUnavailable if allowance >= float(self.config.get("timeout_seconds", 60)) else RuntimeFailure)(
                     "Inference wall-time budget exhausted")
@@ -1146,21 +1214,69 @@ class InferenceBroker:
         return {"content": "".join(text), "tool_calls": calls, "finish_reason": candidate.get("finishReason") if isinstance(candidate.get("finishReason"), str) else None,
                 "model": result["modelVersion"], "usage": usage, "cost_usd": cost, "summaries": [summary] if summary.strip() else []}
 
+    def chat_payload(self, payload):
+        """OpenAI chat-completions form of the same validated transcript (labelled tool turns, as for the other APIs)."""
+        cfg = self.config
+        messages = [{"role": item["role"], "content": "".join(part["text"] for part in item["content"]) if item["role"] == "assistant" else
+                     [{"type": "text", "text": part["text"]} if part["type"] == "input_text" else {"type": "image_url", "image_url": {"url": part["imageUrl"]}}
+                      for part in item["content"]]} for item in payload["input"]]
+        body = {"model": cfg["model"], "messages": messages, "max_tokens": payload["max_output_tokens"], "stream": False}
+        if "tools" in payload:
+            body["tools"] = payload["tools"]
+        if cfg.get("reasoning_effort"):
+            body["chat_template_kwargs"] = {"reasoning_effort": cfg["reasoning_effort"]}  # the model's chat template reads it
+        return body
+
+    def parse_chat(self, result, names):
+        cfg = self.config
+        if not isinstance(result, dict) or result.get("model") != cfg["model"]:
+            raise RuntimeFailure("Provider returned an unexpected model; no substitution is allowed")
+        choices = result.get("choices")
+        message = choices[0].get("message") if isinstance(choices, list) and len(choices) == 1 and isinstance(choices[0], dict) else None
+        if not (isinstance(message, dict) and isinstance(message.get("content") or "", str)):
+            raise RuntimeFailure("Provider returned invalid public output")
+        calls = []
+        for call in message.get("tool_calls") or []:
+            function = call.get("function") if isinstance(call, dict) else None
+            if not (isinstance(function, dict) and call.get("type") == "function" and isinstance(call.get("id"), str)
+                    and function.get("name") in names and isinstance(function.get("arguments"), str)):
+                raise RuntimeFailure("Provider returned an invalid tool call")
+            calls.append({"id": call["id"], "name": function["name"], "arguments": function["arguments"]})
+        meta = result.get("usage")
+        details = lambda key: (meta.get(key) or {}) if isinstance(meta, dict) and isinstance(meta.get(key) or {}, dict) else {}
+        cached, reasoning = details("prompt_tokens_details").get("cached_tokens", 0), details("completion_tokens_details").get("reasoning_tokens")
+        usage = None
+        if isinstance(meta, dict) and _count(meta.get("prompt_tokens")) and _count(meta.get("completion_tokens")) and _count(cached) \
+                and cached <= meta["prompt_tokens"] and (reasoning is None or _count(reasoning) and reasoning <= meta["completion_tokens"]):
+            # Same fields as the gateway: promptTokens excludes prefix-cache hits; completion includes reasoning, whose own
+            # count stays null (a gap, not zero) when the service reports none (llama-server does not).
+            fresh, output = meta["prompt_tokens"] - cached, meta["completion_tokens"]
+            usage = {"promptTokens": fresh, "completionTokens": output, "totalTokens": fresh + output, "cacheReadTokens": cached,
+                     "cacheWriteTokens": 0, "reasoningTokens": reasoning, "accountedTokens": fresh + output + cached}
+        finish = choices[0].get("finish_reason")
+        return {"content": message.get("content") or "", "tool_calls": calls, "finish_reason": finish if isinstance(finish, str) else None,
+                "model": result["model"], "usage": usage, "cost_usd": 0., "summaries": []}
+
     def _call(self, request, timeout):
         cfg = self.config
         if not cfg.get("endpoint"):
             raise RuntimeFailure("Inference is disabled")
-        gemini = cfg.get("api", "responses") == "gemini"
+        api = cfg.get("api", "responses")
         payload, names = self.payload(request)
-        body = json.dumps(self.gemini_payload(payload) if gemini else payload).encode()
+        body = json.dumps({"gemini": self.gemini_payload, "local_openai": self.chat_payload}.get(api, lambda value: value)(payload)).encode()
         if len(body) > int(cfg.get("max_request_bytes", 4 * 1024 * 1024)):
             raise RuntimeFailure("Inference request exceeds byte limit")
-        key = os.environ.get(cfg["api_key_env"], "")
+        if api == "local_openai":
+            endpoint, key = local_service(cfg["endpoint"], cfg["model"])
+            opener = urllib.request.build_opener(NoRedirect(), urllib.request.ProxyHandler({}))  # cluster-internal: never via a proxy
+        else:
+            endpoint, key = cfg["endpoint"], os.environ.get(cfg["api_key_env"], "")
+            opener = urllib.request.build_opener(NoRedirect())
         if not key:
             raise RuntimeFailure("Host inference credential is missing")
-        req = urllib.request.Request(cfg["endpoint"], data=body, headers={"x-goog-api-key" if gemini else "Authorization": key if gemini else "Bearer " + key,
-                                                                          "Content-Type": "application/json"})
-        opener = urllib.request.build_opener(NoRedirect())
+        gemini = api == "gemini"
+        req = urllib.request.Request(endpoint, data=body, headers={"x-goog-api-key" if gemini else "Authorization": key if gemini else "Bearer " + key,
+                                                                   "Content-Type": "application/json"})
         inference_deadline = time.monotonic() + max(0, min(timeout, float(cfg.get("timeout_seconds", 60))))
         limit = int(cfg.get("max_response_bytes", 1048576))
         attempt = 0
@@ -1198,7 +1314,7 @@ class InferenceBroker:
         if len(raw) > limit:
             raise RuntimeFailure("Inference response exceeds byte limit")
         # Expose only generated content, tool calls, accounting and documented summaries; never headers or route internals.
-        return (self.parse_gemini if gemini else self.parse)(json.loads(raw), names)
+        return {"gemini": self.parse_gemini, "local_openai": self.parse_chat}.get(api, self.parse)(json.loads(raw), names)
 
 
 def zip_directory(directory, max_bytes=64 * 1024 * 1024):
@@ -1248,7 +1364,7 @@ def evaluate_in_container(submission, evaluation, sandbox, output, source_bundle
     payload = {"submission_b64": base64.b64encode(submission).decode(),
                "source_b64": base64.b64encode(source).decode(), "config": cfg}
     name = "sim2sim-eval-" + uuid.uuid4().hex
-    proc = launch_container(sandbox.get("evaluator_image", "localhost/sim2sim:latest"), ["python", "-m", "sim2sim.worker"], worker_limits(sandbox), name,
+    proc = launch_container(sandbox.get("evaluator_image", EVALUATOR_IMAGE), ["python", "-m", "sim2sim.worker"], worker_limits(sandbox), name,
                             output / "evaluator.stderr.log", supervisor)
     err = proc.stderr_log
     try:
@@ -1387,7 +1503,7 @@ class CandidateSession:
         self.action_id = None
         self.last = None
         self.closed = False
-        self.proc = launch_container(sandbox.get("evaluator_image", "localhost/sim2sim:latest"),
+        self.proc = launch_container(sandbox.get("evaluator_image", EVALUATOR_IMAGE),
                                      ["python", "-m", "sim2sim.candidate_worker"], worker_limits(sandbox), self.name, output)
         self.stderr = self.proc.stderr_log
         self.transport = Transport(self.proc, 48 * 1024 * 1024,
@@ -1484,16 +1600,19 @@ def _run(config, supervisor, *, prepared_output=False, backend=None):
         backend.preflight()
     supervisor.check()
     inference_config = config.get("inference", {})
-    if inference_config.get("endpoint") and not os.environ.get(inference_config.get("api_key_env", "")):
+    local_record = None
+    if inference_config.get("endpoint") and inference_config.get("api") == "local_openai":
+        try:
+            local_service(inference_config["endpoint"], inference_config["model"])
+            local_record = {k: v for k, v in json.loads(Path(inference_config["endpoint"]).read_text()).items() if k != "token"}
+        except RuntimeFailure as exc:
+            raise RuntimeFailure("%s; agent was not launched" % exc) from None
+    elif inference_config.get("endpoint") and not os.environ.get(inference_config.get("api_key_env", "")):
         raise RuntimeFailure("Host inference credential is missing; agent was not launched")
     if backend is None:
         # Pin tags to immutable IDs: every container of this run uses the image that passed preflight.
-        sandbox = {**sandbox, **{key: image_id(sandbox.get(key, "localhost/sim2sim:latest"), supervisor) for key in ("image", "evaluator_image")}}
-        if "segmentation" in tools:
-            labels = json.loads(subprocess.run(["podman", "image", "inspect", "--format", "{{json .Config.Labels}}", sandbox["image"]], capture_output=True,
-                                               text=True, timeout=min(20, supervisor.remaining()), check=True, env=podman_env()).stdout) or {}
-            if labels.get(TOOL_IMAGE_LABEL) != "torch-cpu":
-                raise SandboxFailure("tools.segmentation needs the tools image (SIM2SIM_TRUSTED_IMAGE_RECORD=experiments/images/trusted-image-tools.json)")
+        sandbox = {**sandbox, **{key: image_id(sandbox.get(key, default), supervisor) for key, default in (("image", AGENT_IMAGE), ("evaluator_image", EVALUATOR_IMAGE))}}
+        check_image_roles(sandbox, tools, supervisor)
         sandbox_verification = check_limits(sandbox, supervisor)
         supervisor.check()
     limits = config.get("budget", {})
@@ -1514,6 +1633,8 @@ def _run(config, supervisor, *, prepared_output=False, backend=None):
         output.mkdir(parents=True, exist_ok=False)
     audit = TimedAudit(AuditLog(output, int(limits.get("audit_bytes", 512 * 1024 * 1024))), clocks)
     emergency = audit.reserve(256 * 1024)
+    if local_record:  # which engine, checkpoint and precision served this run's model (researcher provenance; no token)
+        audit.record({"kind": "local_inference_service", **local_record})
     broker = InferenceBroker(config.get("inference", {}), run_id=output.name)
     supervisor.add_cleanup(broker.cancel)
     scene = config["source"]["scene"]
@@ -1522,16 +1643,19 @@ def _run(config, supervisor, *, prepared_output=False, backend=None):
     (output / "source-snapshot.zip").write_bytes(source_bundle)
     sim_config = dict(config.get("simulation", {}))
     for key, default in (("default_ticks", 20), ("rgb", True), ("depth", False), ("calibration", True), ("wrench", False),
-                         ("tactile", False), ("reference_interaction", True)):
+                         ("tactile", False), ("reference_interaction", True), ("resets", True)):
         sim_config.setdefault(key, default)
     if not isinstance(sim_config["reference_interaction"], bool):
         raise RuntimeFailure("simulation.reference_interaction must be a boolean")
+    if not isinstance(sim_config["resets"], bool):
+        raise RuntimeFailure("simulation.resets must be a boolean")
     if sim_config.get("movable_camera", False) not in (True, False):
         raise RuntimeFailure("simulation.movable_camera must be a boolean")
     two_grasps = sim_config.get("point_grasps", 1) == 2  # two simultaneous independent point grasps (Simulation.point_grasps)
     if type(sim_config.get("point_grasps", 1)) is not int or sim_config.get("point_grasps", 1) not in (1, 2) or two_grasps and (
             sim_config.get("robot") or sim_config.get("realtime")):
         raise RuntimeFailure("simulation.point_grasps is 1 or 2; 2 needs the point-grasp embodiment in a lock-step world")
+    weld = sim_config.get("grasp") == "weld"  # weld grasp (Simulation.grasp_type; Simulation validates grasp and grasp_slip_rad)
     if sim_config.get("effort", True) is not True and (sim_config["effort"] is not False or not sim_config.get("robot")):
         raise RuntimeFailure("simulation.effort is a boolean for a robot (false hides actuator_effort_nm: no force sensing)")
     source_manifest = Path(scene).resolve().parent / config["source"].get("manifest", "manifest.toml")
@@ -1568,7 +1692,7 @@ def _run(config, supervisor, *, prepared_output=False, backend=None):
         from .realtime import RealtimeWorld, WorldFailure
         launcher = Launcher(private_manifest["launcher"]) if "launcher" in private_manifest else None
     supervisor.check()
-    public_config = {k: sim_config[k] for k in ("width", "height", "robot", "wrist_camera", "rgb", "depth", "calibration", "wrench", "tactile", "effort", "movable_camera", "realtime", "frame_rate", "default_ticks", "grasp_solref", "grasp_solimp", "point_grasps") if k in sim_config}
+    public_config = {k: sim_config[k] for k in ("width", "height", "robot", "wrist_camera", "rgb", "depth", "calibration", "wrench", "tactile", "effort", "movable_camera", "realtime", "frame_rate", "default_ticks", "grasp_solref", "grasp_solimp", "grasp_slip_m", "point_grasps", "grasp", "grasp_slip_rad") if k in sim_config}
     public_config.setdefault("width", getattr(sim, "width", 640))
     public_config.setdefault("height", getattr(sim, "height", 480))
     public_config["timestep"] = float(sim._model.opt.timestep) if hasattr(sim, "_model") else float(sim_config.get("timestep", .002))
@@ -1669,7 +1793,7 @@ def _run(config, supervisor, *, prepared_output=False, backend=None):
         audit.record({"kind": "inference_hold_decision", **holds[-1]}, reservation=context["token"])
         return decision["action"] == "resume"
 
-    def provider_pause(reason, lost, failures):
+    def provider_pause(reason, lost, failures, rewound):
         """Credit a provider-failed attempt's time and wait out a backoff outside the run; the agent never sees the outage."""
         nonlocal deadline, provider_held
         supervisor.credit(lost)
@@ -1687,7 +1811,7 @@ def _run(config, supervisor, *, prepared_output=False, backend=None):
                 timing["pause_start"] = None
         provider_held += lost + duration
         audit.record({"kind": "provider_hold", "reason": reason, "failed_attempt_seconds": lost, "backoff_seconds": duration,
-                      "consecutive_failures": failures + 1, "provider_held_total_seconds": provider_held}, reservation=context["token"])
+                      "consecutive_failures": failures + 1, "provider_held_total_seconds": provider_held, **rewound}, reservation=context["token"])
 
     def progress_note(text, source, origin, model=None):
         nonlocal progress_used
@@ -1782,7 +1906,8 @@ def _run(config, supervisor, *, prepared_output=False, backend=None):
         token = context["incoming"] if direction == "request" else context["token"]
         audit.record(event, reservation=token)
 
-    def reserve_for(request, world, ticks):
+    def reserve_for(request, world, ticks, batch):
+        """Reserve every outcome of an action: its state checkpoints and frames, plus batch extra frames (a frames reply)."""
         state = cache.get(world, {}) or {}
         state_bytes = len(json.dumps(state.get("state", {})))
         pixels = public_config["width"] * public_config["height"]
@@ -1798,8 +1923,8 @@ def _run(config, supervisor, *, prepared_output=False, backend=None):
             size = 4 * 1024 * 1024 + state_bytes * 3
         else:
             factor = 16 if world == "reconstruction" else 8
-            frames = int(ticks * public_config["timestep"] * fps + 1) + 4
-            size = (ticks + 4) * (state_bytes * 6 + 8192) + frames * (pixels * factor + 65536)
+            frames = int(ticks * public_config["timestep"] * fps + 1) + 4 + batch
+            size =(ticks + 4) * (state_bytes * 6 + 8192) + frames * (pixels * factor + 65536)
         size += len(json.dumps(request)) * 2 + 65536
         return audit.reserve(size)
 
@@ -1891,6 +2016,17 @@ def _run(config, supervisor, *, prepared_output=False, backend=None):
                 "two simultaneous independent point grasps, each its own point constraint (both may hold at once, also on the same "
                 "object); grasped is [grasp 0, grasp 1] and wrench is a list of one reading per grasp in the same order, each only "
                 "that grasp's own handle force")
+        if weld:
+            task["action_schema"]["grasp"]["pixel"] = ("[u,v] from top left; weld the first visible movable point to the handle, "
+                                                       "holding the object's current orientation")
+            task["action_schema"]["move"]["displacement"] = "[dx,dy,dz] world meters; translate the welded grasp point"
+            task["action_schema"]["move"]["rotation"] = ("optional [rx,ry,rz] world-frame rotation vector (unit axis times angle, "
+                                                         "radians): turn the held object about the grasp point, applied in equal "
+                                                         "steps over the ticks together with the displacement")
+            task["observation_contract"]["wrench"] = ("optional world object-on-handle force (N) and couple (N m) of the weld at "
+                                                      "the grasp point")
+            task["observation_contract"]["grasp"] = ("weld: the grasp fixes the object's position and orientation to the handle at "
+                                                     "the grasp point; it rotates only as move's rotation turns it")
         if "sequence" in tools:
             task["actions"].insert(task["actions"].index("reset"), "sequence")
             task["action_schema"]["sequence"] = {
@@ -1926,18 +2062,19 @@ def _run(config, supervisor, *, prepared_output=False, backend=None):
             task["action_schema"]["sam3d"] = {"image_png_b64": "8-bit RGB(A) PNG, at most 2048x2048", "mask_png_b64": "grayscale PNG, same size, nonzero = object",
                                               "seed": "optional integer, default 0", "returns": "mesh_ply_b64 (binary PLY, vertex colors), vertices, faces, layout, frame"}
         if robot:
-            fixture, robot_op = ROBOTS[robot][0], ROBOTS[robot][2]
+            fixture, robot_ops = ROBOTS[robot][0], ROBOTS[robot][2]
             task["actions"] = [op for op in task["actions"] if op not in ("grasp", "move", "release")]
-            task["actions"].insert(1, robot_op)
+            task["actions"][1:1] = robot_ops
             for op in ("grasp", "move", "release"):
                 task["action_schema"].pop(op)
-            task["action_schema"][robot_op] = {
-                "arm_target": {"joint_targets": "seven finite joint position targets in radians, Panda joints 1 through 7",
-                               "gripper_width_m": "finite parallel-finger opening width in meters, 0 through 0.08"},
-                "hand_target": {"actuator_targets": "20 finite position targets in this actuator order: " + ", ".join(HAND_ACTUATORS)
-                                + "; each within that actuator's ctrlrange in robot/shadow_hand.xml (radians; a coupled *J0 target is "
-                                  "the sum of its finger's J1 and J2 angles); interpolated linearly from the current targets over the ticks"},
-            }[robot_op] | {"ticks": "positive integer; default " + str(sim_config["default_ticks"])}
+            for robot_op in robot_ops:
+                task["action_schema"][robot_op] = {
+                    "arm_target": {"joint_targets": "seven finite joint position targets in radians, Panda joints 1 through 7",
+                                   **({"gripper_width_m": "finite parallel-finger opening width in meters, 0 through 0.08"} if robot in GRIPPER else {})},
+                    "hand_target": {"actuator_targets": "20 finite position targets in this actuator order: " + ", ".join(HAND_ACTUATORS)
+                                    + f"; each within that actuator's ctrlrange in robot/{fixture} (radians; a coupled *J0 target is "
+                                      "the sum of its finger's J1 and J2 angles); interpolated linearly from the current targets over the ticks"},
+                }[robot_op] | {"ticks": "positive integer; default " + str(sim_config["default_ticks"])}
             task["action_schema"]["load_reconstruction"]["robot"] = f"Include public robot/{fixture} using <include file=\"robot/{fixture}\"/>; preserve the supplied robot and copy robot/assets with it"
             task["public_robot_path"] = PUBLIC_ROBOT
             if backend is not None:
@@ -1963,8 +2100,11 @@ def _run(config, supervisor, *, prepared_output=False, backend=None):
                            "pad_normal_force_n 4x3 taxels over the palmar face of rh_palm (body y <= -4 mm), body z 96..-12 mm in 4 rows "
                            "(distal first) by body x -42..44 mm in 3 columns (increasing x), and total_normal_force_n over the whole palm "
                            "body; contact normal force in newtons summed per taxel; any contact on the body counts")
-                proprioception = ("joint_positions_rad[24] and joint_velocities_rad_s[24] in joint order " + ", ".join(HAND_JOINTS)
-                                  + ("; actuator_effort_nm[20] in hand_target actuator order" if effort else "") + "; robot sensors only")
+                names = joints(robot)
+                proprioception = (f"joint_positions_rad[{len(names)}] and joint_velocities_rad_s[{len(names)}] in joint order " + ", ".join(names)
+                                  + ({("hand_target",): "; actuator_effort_nm[20] in hand_target actuator order",
+                                      ("arm_target", "hand_target"): "; actuator_effort_nm[27]: Panda joints 1 through 7 (arm_target order), then "
+                                                                     "the hand_target actuator order"}[robot_ops] if effort else "") + "; robot sensors only")
             if sim_config["tactile"]:
                 task["observation_contract"]["tactile"] = tactile
                 task["observation_contract"]["modalities"]["tactile"] = True
@@ -2017,10 +2157,14 @@ def _run(config, supervisor, *, prepared_output=False, backend=None):
                             "({\"op\": ..., fields}), and read one JSON reply per line (the controller's reply, with base64 images)",
                 "ops": [op for op in task["actions"] if op in PHYSICAL + ("frames", "throw")],
                 "python": "from sim2sim.client import Channel; channel = Channel(); reply = channel.request('observe')"}
+        if not sim_config["resets"]:  # no-reset ablation: the agent has no reset action in either world
+            task["actions"].remove("reset")
+            del task["action_schema"]["reset"]
         if not sim_config["reference_interaction"]:  # no-action ablation: the reference world can only be watched
             blocked = [op for op in INTERACTIONS + FIXTURE_OPS if op in task["actions"]]
             task["worlds"]["reference"] = ("Observe-only: " + ", ".join(blocked) + " are unavailable in the reference world; "
-                                           "observe and reset work there, and every action works in the reconstruction world.")
+                                           + ("observe and reset work" if sim_config["resets"] else "observe works")
+                                           + " there, and every action works in the reconstruction world.")
             for op in blocked:
                 task["action_schema"][op] = {**task["action_schema"][op], "world": "reconstruction only"}
         with audit.reserve(len(json.dumps(task)) * 3 + 65536) as token:
@@ -2049,8 +2193,10 @@ def _run(config, supervisor, *, prepared_output=False, backend=None):
                 context["world"] = world
                 if not isinstance(op, str):
                     raise RuntimeFailure("Operation must be a string")
-                if op in INTERACTIONS and op not in ((ROBOTS[robot][2],) if robot else ("grasp", "move", "release")):
+                if op in INTERACTIONS and op not in (ROBOTS[robot][2] if robot else ("grasp", "move", "release")):
                     raise RuntimeFailure("Operation unavailable for configured robot")
+                if op == "reset" and not sim_config["resets"]:
+                    raise RuntimeFailure("reset is not available in this run")
                 if op in FIXTURE_OPS and (not fixture_table or world != "reference"):
                     raise RuntimeFailure("Unknown operation" if not fixture_table else f"{op} works only in the reference world")
                 if world == "reference" and op in INTERACTIONS + FIXTURE_OPS and not sim_config["reference_interaction"]:
@@ -2071,11 +2217,15 @@ def _run(config, supervisor, *, prepared_output=False, backend=None):
                 if realtime and op in ("observe", "release") and ticks:
                     raise RuntimeFailure("The real-time world advances on its own: ticks only set the duration of a timed action")
                 resolved = {k: request[k] for k in ("pixel", "displacement", "joint_targets", "gripper_width_m", "actuator_targets", "pos", "lookat",
-                                                    "protocol", "since", "limit") + ("grasp_index",) * two_grasps if k in request}
+                                                    "protocol", "since", "limit") + ("grasp_index",) * two_grasps + ("rotation",) * weld if k in request}
                 resolved.update(op=op, world=world, ticks=ticks)
                 if op == "load_reconstruction":
                     resolved.update(entrypoint=request.get("entrypoint", "scene.xml"), camera=request.get("camera", "fixed"))
-                token = reserve_for(request, world, ticks + (sim.fixture.settle_ticks if op == "reset_carriage" else 0))
+                if op == "frames":
+                    resolved.update(since=request.get("since", -1), limit=request.get("limit", 25))
+                    if type(resolved["since"]) is not int or type(resolved["limit"]) is not int or not 1 <= resolved["limit"] <= 100:
+                        raise RuntimeFailure("frames needs an integer since and a limit from 1 to 100")
+                token = reserve_for(request, world, ticks + (sim.fixture.settle_ticks if op == "reset_carriage" else 0), resolved.get("limit", 0))
                 context["token"] = token
                 private = cache.get(world) or {}
                 audit.record({"kind": "action_begin", "action_id": context["action_id"], "world": world,
@@ -2087,10 +2237,7 @@ def _run(config, supervisor, *, prepared_output=False, backend=None):
                     supervisor.check()
                     raise RuntimeFailure("Active wall-time budget exhausted")
                 if live and op == "frames":
-                    since, count = request.get("since", -1), request.get("limit", 25)
-                    if type(since) is not int or type(count) is not int or not 1 <= count <= 100:
-                        raise RuntimeFailure("frames needs an integer since and a limit from 1 to 100")
-                    entries = live.frames(since, count, min(time.monotonic() + 1, deadline, supervisor.deadline))
+                    entries = live.frames(resolved["since"], resolved["limit"], min(time.monotonic() + 1, deadline, supervisor.deadline))
                     response = {"ok": True, "world": world, "frames": [public_observation(live.render(entry), sim_config) for entry in entries]}
                 elif live and op in ("observe", "grasp", "move", "release", "reset", "arm_target", "hand_target", "camera", "throw"):
                     action = {k: v for k, v in resolved.items() if k not in ("world", "ticks")} | ({"ticks": ticks} if ticks else {})
@@ -2235,12 +2382,14 @@ def _run(config, supervisor, *, prepared_output=False, backend=None):
                     failures = 0
                     while not stopped:
                         attempt = time.monotonic()
+                        mark = live.mark() if live and provider_hold is not None else None
                         try:
                             inference = broker.call(request, min(deadline, supervisor.deadline) - time.monotonic())
                         except ProviderUnavailable as exc:
                             if provider_hold is None or provider_held >= float(provider_hold):
                                 raise
-                            provider_pause(str(exc), time.monotonic() - attempt, failures)
+                            # A held attempt is outside the run: the real-time world is rewound as if frozen for it.
+                            provider_pause(str(exc), time.monotonic() - attempt, failures, live.rewind(mark) if mark else {})
                             failures += 1
                             continue
                         except BudgetStop as exc:
@@ -2290,7 +2439,7 @@ def _run(config, supervisor, *, prepared_output=False, backend=None):
                     evaluation.setdefault("source_dir", str(Path(scene).resolve().parent))
                     evaluation.setdefault("source_entrypoint", Path(scene).resolve().relative_to(source_root).as_posix())
                     evaluation.setdefault("source_config", dict(sim_config))
-                    for key in ("camera", "timestep", "grasp_solref", "grasp_solimp"):
+                    for key in ("camera", "timestep", "grasp_solref", "grasp_solimp", "grasp_slip_m", "grasp", "grasp_slip_rad"):
                         if key in sim_config:
                             evaluation.setdefault(key, sim_config[key])
                     with frozen():
