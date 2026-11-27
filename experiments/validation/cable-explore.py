@@ -26,14 +26,13 @@ def longest_run(shown):
     return best
 
 
-def views(model, data, loop, other):
-    """(visible fraction, visible segment count, all segments visible) of the loop from the fixed camera and 24 orbit views,
-    by ray casting a 160 x 120 pixel grid (no OpenGL, so it runs anywhere): the first geom each pixel's ray hits, with and
-    without the other pieces' geoms (moved to geom group 5 and excluded)."""
-    centre = data.geom_xpos[loop + other].mean(0)
+def views(model, data, loop, other, centre):
+    """(visible fraction, visible segment count, all segments visible, longest contiguous run) of the loop from the fixed
+    camera and the 96 movable-camera poses cable-check.py samples around centre, by ray casting the 320 x 240 pixel grid (no
+    OpenGL, so it runs anywhere): the first geom each pixel's ray hits, with and without the other pieces' geoms."""
     cam = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_CAMERA, "fixed")
     tan = np.tan(np.deg2rad(model.cam_fovy[cam]) / 2)
-    u, v = np.meshgrid((np.arange(160) + .5) / 80 - 1, 1 - (np.arange(120) + .5) / 60)
+    u, v = np.meshgrid((np.arange(320) + .5) / 160 - 1, 1 - (np.arange(240) + .5) / 120)
     local = np.stack([u * tan * 4 / 3, v * tan, -np.ones_like(u)], -1).reshape(-1, 3)
     local /= np.linalg.norm(local, axis=1)[:, None]
 
@@ -42,11 +41,14 @@ def views(model, data, loop, other):
         ids, dist = np.full(len(directions), -1, np.int32), np.zeros(len(directions))
         mujoco.mj_multiRay(model, data, eye, directions.ravel(), groups, 1, -1, ids, dist, None, len(directions), 10.)
         return ids
+    rng = np.random.default_rng(g.SEED)  # the check's draws: three topology view directions, then the camera poses
+    rng.normal(size=(3, 3))
+    poses = rng.uniform(size=(96, 3))
     result = []
-    for k in range(25):
+    for k in range(97):
         if k:
-            elevation, azimuth = np.deg2rad(10 + 75 * ((k * .618) % 1)), 2 * np.pi * k / 24
-            eye = centre + .35 * np.array([np.cos(elevation) * np.cos(azimuth), np.cos(elevation) * np.sin(azimuth), np.sin(elevation)])
+            radius, elevation, azimuth = .2 + .5 * poses[k - 1, 0], np.deg2rad(5 + 80 * poses[k - 1, 1]), 2 * np.pi * poses[k - 1, 2]
+            eye = centre + radius * np.array([np.cos(elevation) * np.cos(azimuth), np.cos(elevation) * np.sin(azimuth), np.sin(elevation)])
             forward = (centre - eye) / np.linalg.norm(centre - eye)
             right = np.cross(forward, [0, 0, 1])
             right /= np.linalg.norm(right)
@@ -58,7 +60,7 @@ def views(model, data, loop, other):
         alone = seg(eye, axes, np.array([1, 1, 1, 1, 1, 0], np.uint8))
         model.geom_group[:] = groups
         seen = seg(eye, axes, None)
-        shown = [(seen == geom).sum() >= 2 for geom in loop]
+        shown = [(seen == geom).sum() >= 3 for geom in loop]
         result.append((float(np.isin(seen, loop).sum() / max(1, np.isin(alone, loop).sum())), int(sum(shown)), all(shown), longest_run(shown)))
     return result
 
@@ -82,7 +84,7 @@ def measure(name, text):
     loop = [k for k in range(model.ngeom) if model.geom(k).name.startswith("loop_")]
     other = [k for k in range(model.ngeom) if model.geom(k).name.startswith("cable_")]
     if loop:
-        seen = views(model, data, loop, other)
+        seen = views(model, data, loop, other, (core.max(0) + core.min(0)) / 2)
         out.update(loop_fixed=round(seen[0][0], 3), loop_max=round(max(v[0] for v in seen), 3), loop_mean=round(float(np.mean([v[0] for v in seen])), 3),
                    loop_max_segments=max(v[1] for v in seen), loop_segments=len(loop), whole_loop_views=sum(v[2] for v in seen),
                    loop_max_run=max(v[3] for v in seen),
