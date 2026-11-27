@@ -201,7 +201,7 @@ for name, spec_ in gen.LEVELS.items():
         outward = (end - centre) * [1, 1, 0] / np.linalg.norm((end - centre)[:2])
         for direction in (np.array([0, 0, 1.]), outward):
             if mujoco.mj_ray(model, data, end + (gen.RADIUS + 1e-3) * direction, direction, None, 1, -1, geomid) < 0:
-                exits.append([end + 1.5 * direction] * (direction[2] == 0))
+                exits.append([] if direction[2] else [end + 1.5 * direction])
                 break
         else:
             raise AssertionError("no clear closure from a free end: it lies under strands and inside the tangle")
