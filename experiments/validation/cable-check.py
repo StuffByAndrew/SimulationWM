@@ -33,6 +33,7 @@ OUT.mkdir(parents=True, exist_ok=True)
 spec = importlib.util.spec_from_file_location("cable_scenes", "experiments/validation/cable-scenes.py")
 gen = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(gen)
+CLAMP = 6  # segments (10 cm) between the twisting end weld and the clamping weld
 VIEWS, MEAN_LIMIT, RUN_LIMIT = 96, .6, .5  # sampled camera poses; mean visible loop fraction; longest contiguous visible loop run
 CONFIG = {"width": 320, "height": 240, "depth": True, "camera": "fixed", "wrench": True, "movable_camera": True, "grasp": "weld"}
 summary = {}
@@ -217,25 +218,25 @@ for name, spec_ in gen.LEVELS.items():
     report["two_grasps"] = {"grasped": sim.observe()["grasped"], "held_bodies": [model.body(int(model.eq_obj1id[g[0]])).name for g in sim._grasps],
                             "force_z_n": [w["force"][2] for w in wrench]}
     assert report["two_grasps"]["grasped"] == [True, True] and all(w["active"] and w["force"][2] < -.005 for w in wrench), report["two_grasps"]
-    # Weld twist: grasp 1 clamps the cable 12 segments in from free end a, grasp 0 holds the end; both lift, then grasp 0 turns
-    # about the end segment's axis. The axial torque on the handle must oppose the twist and grow with it (twist stiffness GJ).
+    # Weld twist: grasp 1 clamps the cable CLAMP segments in from free end a, grasp 0 holds the end; both lift and settle, then
+    # grasp 0 turns about the end segment's axis in quarter radians. The change of axial torque on the handle from its settled
+    # value must oppose the twist and match GJ x angle / clamped length within a factor of 2 at every step (twist stiffness GJ).
     sim.action({"op": "reset"}, render=False)
-    end, clamp = open_ids[0], open_ids[12]
+    end, clamp = open_ids[0], open_ids[CLAMP]
     for index, body in enumerate((end, clamp)):
         sim._grasp_controller.attach(body, data.xipos[body].copy(), index)
         sim.action({"op": "move", "displacement": [0, 0, .08], "ticks": 200, "grasp_index": index}, render=False)
+    sim.action({"op": "observe", "ticks": 250}, render=False)
     axis = data.xmat[end].reshape(3, 3)[:, 0].copy()
-    twist = []
-    for step in range(2):
+    twist = [float(np.asarray(sim.observe()["wrench"][0]["torque"]) @ axis)]
+    for step in range(3):
         sim.action({"op": "move", "displacement": [0, 0, 0], "rotation": (.25 * axis).tolist(), "ticks": 125, "grasp_index": 0}, render=False)
         sim.action({"op": "observe", "ticks": 250}, render=False)
         twist.append(float(np.asarray(sim.observe()["wrench"][0]["torque"]) @ axis))
-    expected = truth[0]["twist_stiffness_n_m2"] * .25 / (12 * gen.SEG)  # GJ x angle / clamped length, per quarter radian
-    report["weld_twist"] = {"axial_torque_n_m": twist, "straight_cable_estimate_per_0.25_rad_n_m": expected,
-                            "ratio_to_estimate": [-t / expected / (k + 1) for k, t in enumerate(twist)], "grasped": sim.observe()["grasped"]}
-    # The welded stretch is not straight, so twist partly turns into bending: accept a factor of 4 either way, and ~linear growth.
-    assert report["weld_twist"]["grasped"] == [True, True] and all(.25 < r < 4 for r in report["weld_twist"]["ratio_to_estimate"]) \
-        and 1.3 < twist[1] / twist[0] < 3, report["weld_twist"]
+    expected = truth[0]["twist_stiffness_n_m2"] * .25 / (CLAMP * gen.SEG)  # GJ x angle / clamped length, per quarter radian
+    report["weld_twist"] = {"axial_torque_n_m": twist, "estimate_per_quarter_radian_n_m": expected, "grasped": sim.observe()["grasped"],
+                            "ratio_to_estimate": [(twist[0] - t) / expected / k for k, t in enumerate(twist) if k]}
+    assert report["weld_twist"]["grasped"] == [True, True] and all(.5 < r < 2 for r in report["weld_twist"]["ratio_to_estimate"]), report["weld_twist"]
     # Probes: each grasps its own end segment, and the source probe is deterministic.
     report["probes"] = []
     for probe in tomllib.loads((level / "manifest.toml").read_text())["probes"]:

@@ -317,12 +317,34 @@ def manifest(name, pieces):
             "# dynamics probes (scene submissions): lift each free end of the knotted cable by 0.2 m.\n" + probes)
 
 
+def face_camera(name, pieces):
+    """The pieces turned rigidly about the vertical axis through CENTER by the smallest multiple of 15 degrees at which both
+    free ends of the open cable are in plain sight of the fixed camera (rays to three points along each end segment hit it
+    first), and that angle. The table top is flat and the tangle far from its edges, so the turn changes no contact."""
+    for yaw in range(0, 360, 15):
+        turn = np.array([[np.cos(np.deg2rad(yaw)), -np.sin(np.deg2rad(yaw)), 0], [np.sin(np.deg2rad(yaw)), np.cos(np.deg2rad(yaw)), 0], [0, 0, 1]])
+        turned = [(prefix, closed, (CENTER + turn @ (start - CENTER), turn @ rotations)) for prefix, closed, (start, rotations) in pieces]
+        model = mujoco.MjModel.from_xml_string(scene(name, turned))
+        data = mujoco.MjData(model)
+        mujoco.mj_forward(model, data)
+        cam = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_CAMERA, "fixed")
+        ends = bodies(model, turned)[0][::len(turned[0][2][1]) - 1]
+        geom = np.array([-1], np.int32)
+        seen = [mujoco.mj_ray(model, data, data.cam_xpos[cam], (point - data.cam_xpos[cam]) / np.linalg.norm(point - data.cam_xpos[cam]),
+                              None, 1, -1, geom) > 0 and model.geom_bodyid[geom[0]] == body
+                for body in ends for point in data.xpos[body] + np.outer([.25, .5, .75], data.xmat[body].reshape(3, 3)[:, 0] * SEG)]
+        if all(seen):
+            return turned, yaw
+    raise AssertionError(f"{name}: no turn shows both free ends to the fixed camera")
+
+
 def outputs(log=lambda text: None, levels=LEVELS, draft=False):
     """{path: text} of the levels' scene.xml and manifest.toml (runs the settling physics). A draft skips the rest checks."""
     result = {}
     for name in levels:
         pieces = [(prefix, closed, initial_loop(length) if closed else initial(length)) for prefix, length, closed in LEVELS[name]]
         settled, report = settle(name, pieces, log)  # rest is asserted on the rebuilt scene (DRIFT)
+        settled, report["yaw_deg"] = face_camera(name, settled)
         text, rest = rebuild(name, settled, log, draft)
         log(f"{name}: {report} {rest}")
         result[ROOT / name / "scene.xml"] = text
