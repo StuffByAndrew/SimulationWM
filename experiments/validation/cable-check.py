@@ -44,7 +44,10 @@ def log(text):
 
 
 files = gen.outputs(log)
-assert all(path.read_text() == text for path, text in files.items()), "environment files differ from a fresh cable-scenes.py run"
+differ = [path for path, text in files.items() if path.read_text() != text]
+for path in differ:
+    (OUT / f"fresh-{path.parent.name}-{path.name}").write_text(files[path])
+assert not differ, f"environment files differ from a fresh cable-scenes.py run (fresh copies in {OUT}): {differ}"
 summary["files_equal_fresh_generation"] = True
 
 

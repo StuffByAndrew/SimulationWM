@@ -323,7 +323,8 @@ def face_camera(name, pieces):
     first), and that angle. The table top is flat and the tangle far from its edges, so the turn changes no contact."""
     for yaw in range(0, 360, 15):
         turn = np.array([[np.cos(np.deg2rad(yaw)), -np.sin(np.deg2rad(yaw)), 0], [np.sin(np.deg2rad(yaw)), np.cos(np.deg2rad(yaw)), 0], [0, 0, 1]])
-        turned = [(prefix, closed, (CENTER + turn @ (start - CENTER), turn @ rotations)) for prefix, closed, (start, rotations) in pieces]
+        turned = [(prefix, closed, (CENTER + turn @ (start - CENTER), turn @ rotations)) for prefix, closed, (start, rotations) in pieces] \
+            if yaw else pieces  # no turn: the exact settled state (the rebuilds are chaotic in its last bits)
         model = mujoco.MjModel.from_xml_string(scene(name, turned))
         data = mujoco.MjData(model)
         mujoco.mj_forward(model, data)
