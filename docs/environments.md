@@ -664,18 +664,34 @@ values in the generator; deterministic, Slurm):
   table, settled, turned about the vertical so both free ends face the fixed camera (C1 15°, C2 45°), and rebuilt at the
   settled poses until the rebuilt scene moves < 1 mm in 1 s. Seed 1 of a 12-run seed sweep (Slurm `63753133`) passed the
   traceability criterion with the widest margin and both levels at rest.
-- **Traceability (designer, 2026-11-25).** C2's loop must not be traceable: in every view (the fixed camera and 96 sampled
-  movable-camera poses) the longest run of visible loop segments contiguous along the closed loop is at most half the loop,
-  the mean visible fraction of its projected area is at most 0.6, and no view shows the whole closed path.
+- **Traceability (designer, 2026-11-25; user, 2026-11-27).** C2's loop must not be traceable: in every view (the fixed
+  camera and 96 sampled movable-camera poses) the longest run of visible loop segments contiguous along the closed loop is at
+  most 60% of the loop (21 of 36), the mean visible fraction of its projected area is at most 0.6, and no view shows the whole
+  closed path. User, 2026-11-27: limit relaxed from 50% to 60% after seed 1 missed by 1–2 segments in 2 of 97 steep views.
+- **Twist reference (user, 2026-11-27).** Two welds 10 cm apart on the open cable, the end weld turned in quarter radians: the
+  change of axial torque must be GJ·θ/L within a factor of 2. Asserted on C1 only: C2's free ends lie under strands (both
+  close the cable outward, not straight up), so its reading drags strands; it is recorded, and both levels' material is
+  asserted equal.
 
 Manifest: `[cable] pieces` (segment body-name prefixes; truth comes from the scene) and two `[[probes]]` lifting each free end
 of the open cable 0.2 m. Graspable bodies: every segment (automatic).
 
-Status (2026-11-26): **not launchable.** Check `64016456` (seed 1, 0.6 m loop): C1 passed every premise (rest 0.76 mm over
-2 s, both ends visible, knot determinant 3, two pixel welds hold both end segments, weld twist 0.906 / 0.901 / 0.893 of
-GJ·θ/L per quarter radian over a 10 cm span, probes hit their end segments, metric: exact answer zero error, malformed answer
-a gap, MJCF submission Chamfer 0 with 1 scene piece). C2 failed traceability in 2 of 97 views (longest contiguous visible
-run 19 and 20 of 36 > 18; mean visible 0.42; no whole-path view) and its weld-twist reading is −0.33 (both its ends lie
-under strands). The designer's fallback, a 0.4 m loop with a 1.2 m cable (sweep `64021954`, seeds 1–12, all 97 views):
-no seed passes; the longest contiguous run is 14–24 of 24 (limit 12) in every seed, mean visible 0.25–0.68, rest drift
-0.7–9 mm/s, and the twist reference varies with where the end lies (C1 ratios from −0.67 to 0.91 across seeds).
+Check (2026-11-27, Slurm sapphire `64247810`, passed; outputs, previews, per-piece colour renders `<level>-pieces.png` and
+per-view numbers in `experiments/validation/cable-check/`): files equal a fresh generator run (deterministic); both levels
+compile with hinges at zero and no keyframe.
+
+| | C1 `cable_knot_single` | C2 `cable_tangle_pair` |
+| --- | --- | --- |
+| Tangle (without the free ends) | 14.4 × 13.9 × 4.2 cm | 9.3 × 8.4 × 4.8 cm |
+| Rest: max drift over 2 s | 0.76 mm | 1.10 mm |
+| Free-end pixels, fixed camera | 37, 34 | 20, 39 |
+| Knot determinant (closure) | 3 (up) | 3 (outward, then up); loop 1, linking number 0 |
+| Two pixel welds hold | `cable_s0`, `cable_s95` | `cable_s0`, `cable_s59` |
+| Weld twist Δτ / (GJ·θ/L), 3 steps | 0.910, 0.906, 0.898 (asserted) | −0.328, −0.331, −0.336 (recorded) |
+| Loop comes off (lift loop, drag end a 1.2 m) | – | clearance 1.05 m |
+| Loop traceability, 97 views | – | mean visible 0.42, max 0.56; longest contiguous run 20/36 (max); fixed view 0.37, run 3; no whole-path view |
+| End-lift probes hit | `cable_s0`, `cable_s95` | `cable_s0`, `cable_s59` |
+| Metric | exact answer 0 error; prior: count right, ln errors 0.47–3.0; malformed: gap; MJCF submission Chamfer 0, 1 scene piece | exact 0 error; one-cable answer and prior: count wrong; MJCF submission Chamfer 0, 2 scene pieces |
+
+History: check `64016456` (2026-11-26) failed C2 traceability at the 50% limit (runs 19 and 20 of 36 in 2 of 97 views) and
+the C2 twist assertion; the 0.4 m / 1.2 m fallback (sweep `64021954`, seeds 1–12) passed no seed (runs 14–24 of 24).

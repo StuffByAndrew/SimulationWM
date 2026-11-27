@@ -17,7 +17,8 @@ PYTHONPATH=src python experiments/validation/cable-scenes.py
 
 Chosen (2026-11-26): EI 1e-5 N m² (= GJ), friction 2.0 on a 0.4 table, elliptic cones (impratio 100), stirring seed 1 of the
 seed sweep (Slurm 63753133): C1 14.5 x 13.9 x 4.4 cm, C2 8.5 x 9.1 x 5.8 cm, both creep < 1 mm in 1 s; C2's loop passes the
-traceability criterion (mean visible 0.42, longest contiguous visible run 11 of 36 segments, no whole-path view)."""
+traceability criterion over the check's 97 views (mean visible 0.42, longest contiguous visible run 20 of 36 against the user's
+60% limit of 2026-11-27, no whole-path view). Both levels are turned about the vertical so their free ends face the camera."""
 from pathlib import Path
 import sys
 import time
