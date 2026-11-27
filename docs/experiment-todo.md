@@ -51,11 +51,24 @@ failures and are discarded (user rule); the experiment log records each one and 
 - [ ] **Not built:** the H4 trace classifier and the dashboard structure summary for gear-train (builder deferred).
 - [ ] **Hydrogen configs** of waves 23 and 24 exist and were not launched (Neon is the default).
 
-## Cable tangles (user, 2026-11-24): designed, to build and queue
-- [ ] Build and queue per [level-designs/cable-tangle-20261124.md](level-designs/cable-tangle-20261124.md): C1 one knotted
-  cable vs C2 cable + hidden unlinked closed loop (both show two ends); new two-point-grasp capability; {base, 2 grasps,
-  + MJCF} × {C1, C2} = 6 runs, point grasp + wrench, RGB-D movable camera, Neon, n=1, 4 h. Settings are user-approved;
-  do not re-ask.
+## Cable tangles, wave 30 (user, 2026-11-24; built 2026-11-27): ready to launch
+- [ ] Launch `experiments/configs/wave30-20261124/` (6 runs, n = 1): {base: 1 weld grasp + parameters.json, two: 2 weld grasps +
+  parameters.json, mjcf: 1 weld grasp + scene.xml + parameters.json} × {C1 `cable_knot_single`, C2 `cable_tangle_pair`}.
+  - gemini-4-neon, 14400 s `wall_only`, hold 129600, `provider_hold_seconds` 129600, no checkpoint hold, accounting-only caps,
+    pool `gemini-20261124-cable` (wave name "Wave 30"). Weld grasp with wrench (force + torque), RGB-D, movable camera,
+    sequence tool, lock-step, reference interaction, resets; metric `cable` (+ `chamfer`, `dynamics` in mjcf).
+  - Image: `experiments/images/trusted-image-isolated-cable.json` (build `64254611`: agent `7ae9f6ebf599`, evaluator
+    `ac1ee12a5de3` with `cable.py`). No baseline reruns: wave 30 has its own base conditions.
+  - Validation: cable-check `64247810` passed both levels; OCI `64256750` 13 passed, 1 skipped (tools image), including
+    `CableOCITests` (two welds grip and twist the cable through the strict controller; the evaluator scores the exact answer
+    with zero error); non-OCI suite `64258996` 359 passed (the 1 failure, `test_tools`, is the worktree's missing segmentation weights);
+    `--prepare-only` smoke `64260387` prepared. Launch with `SIM2SIM_TRUSTED_IMAGE_RECORD` set to the cable record.
+  - Weakened premises (user, 2026-11-27): C2's traceability limit is 60% of the loop (seed 1 has a 20/36 run in one steep
+    view); the weld-twist reference is asserted on C1 only (C2's free ends lie under strands). Material is very soft
+    (EI = GJ 1e-5 N m²) and grippy (μ 2.0) so the tangle stays heaped and at rest.
+  - Watch in the first runs: whether agents find and grip the ends (both visible to the fixed camera), the weld twist and the
+    wrench torques they read, piece counts in the submission history (`cable.piece_count_correct`, `pieces_correct`), and
+    evaluation time of the mjcf runs (96-segment chamfer and two end-lift probes; timeout 600 s).
 
 ## Wave 16 tunnel levels (user, 2026-11-08): standing review rules
 - [ ] When the runs end or hold, review each automatically (audit progress notes, submitted models, `force_profile`):

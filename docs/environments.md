@@ -693,5 +693,13 @@ compile with hinges at zero and no keyframe.
 | End-lift probes hit | `cable_s0`, `cable_s95` | `cable_s0`, `cable_s59` |
 | Metric | exact answer 0 error; prior: count right, ln errors 0.47–3.0; malformed: gap; MJCF submission Chamfer 0, 1 scene piece | exact 0 error; one-cable answer and prior: count wrong; MJCF submission Chamfer 0, 2 scene pieces |
 
+Image and integration: `experiments/images/trusted-image-isolated-cable.json` (build `64254611` on test: agent
+`7ae9f6ebf599`, evaluator `ac1ee12a5de3` adding `cable.py`; no forbidden hits). OCI suite with it, job `64256750`: 13 passed,
+1 skipped (tools image), including `CableOCITests`: through the strict controller two pixel-aimed welds grip both free ends of
+C2's cable, lift them and twist one (the wrench reports force and torque for each weld), and the evaluator container scores
+the submitted exact parameters.json with zero error. Non-OCI suite `64258996`: 359 passed, 25 skipped, 1 failed
+(`test_tools` volume hashes: the segmentation vendor weights are absent from the worktree, unrelated). Smoke: `--prepare-only`
+of `w30-cable-pair-two` (job `64260387`, prepared); the dashboard lists `cable_knot_single` and `cable_tangle_pair`.
+
 History: check `64016456` (2026-11-26) failed C2 traceability at the 50% limit (runs 19 and 20 of 36 in 2 of 97 views) and
 the C2 twist assertion; the 0.4 m / 1.2 m fallback (sweep `64021954`, seeds 1–12) passed no seed (runs 14–24 of 24).
