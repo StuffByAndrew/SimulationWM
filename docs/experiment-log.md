@@ -46,6 +46,277 @@ used" = native wall time ÷ wall limit. How to run experiments: [experiments.md]
   `63480090`).
 - The maintenance move to lab (job `63470430`) is running; netscratch was writable again at 19:59 UTC.
 
+## 2026-11-27 19:30 UTC — Batch wrap-up: every planned condition has a complete run
+- `w23-fixture-rubber-neon-20261125-002` **completed** after its checkpoint resume: agent finish at 337 run-minutes,
+  2 submissions. It was the last run.
+- **Status by wave** (n=1 per condition; discarded attempts are logged above):
+  - **Carbon, hard five:** complete (agent finish in all; 1–3 submissions).
+  - **Inkling 2 Mini, hard five:** complete, **0 submissions** in all five; the intention-only tool-call loop took
+    50–79% of run time.
+  - **Wave 23 fixture (Neon):**
+    - bimodal (320 run-minutes, 3 submissions);
+    - rigid (255, 3; resumed at 4 h);
+    - rubber (337, 2; resumed at 4 h).
+  - **Wave 24 die (BYCOST):** all 4 by agent finish, 3–6 submissions.
+  - **Wave 25 touch harness vs control (BYCOST):** all 8; smooth-mesh treatment stopped at 4 h after converging.
+  - **Wave 26 low-rank vs MJCF (BYCOST):** lowrank 152 run-minutes / 2 submissions; mjcf 220 / 4.
+  - **Wave 27 touch-tabletop (BYCOST):** all 8; L3 grab succeeded in both runs.
+  - **Wave 28 gear-train (weld):** recon deep, cheap shallow, deep deep.
+  - **Wave 29 low-rank prompt:** all 8 (two prompted reruns `-20261127-002`).
+  - **Wave 31 resets vs no resets:** all 6.
+  - **Wave 32 bottle (BYCOST):** 3 of 4 opened it; contents-1grasp never opened.
+- **Infrastructure this batch** (all fixed and logged above): netscratch and lab FILE quotas (fixed by audit compaction),
+  the freezer RPC kill, the real-time audit reservation, the agent-image leak (isolated images), the jointed-body wrench,
+  Neon 503 outages (provider holds) and the main key's daily quota (moved to BYCOST).
+- **BYCOST spend:** about $800 of the $15,000 lifetime pool.
+- **Next:** analysis and reports (results explorer); see docs/experiment-todo.md. Cable-tangle (wave 30) is not yet built.
+
+## 2026-11-27 15:25 UTC — Gear-train (wave 28, weld) complete
+- `w28-gear-deep-20261126-002` (gear-removal use): agent finish at 232 run-minutes, 1 submission, depth class **deep**.
+- **Wave 28 (n=1 per condition):**
+
+| Condition | Use stated in the task | Depth of every submission | Submissions |
+|---|---|---|---|
+| G-recon | none | deep | 3 |
+| G-cheap | planner: accuracy and speed | shallow | 2 |
+| G-deep | gears removed by axle | deep | 1 |
+
+  Consistent with H1 (deep unprompted), H2 (cheap use → shallow) and H3 (removal use → deep). Accuracy, sim_cost,
+  G-cheap/G-deep scores and the H4 trace classifier are for the results explorer.
+- Only fixture-rubber is still running. It is in another provider outage (14 consecutive 300 s timeouts, about 16 h of its
+  36 h allowance used), on kempner_cpu with a 3-day limit.
+- 17:25 UTC: fixture-rubber reached its 4 h checkpoint with 0 submissions while mapping the mechanism (carriage
+  travel, end-stop, bimodal stops across dial settings): **resumed to 6 h**.
+
+## 2026-11-27 14:25 UTC — Wave 29 complete; gear-deep's first submission is deep
+- **Wave 29 complete:** the prompted reruns `w29-tetra-spring-lowrank-prompt-20261127-002` (agent finish, 350 run-min, 6
+  submissions) and `w29-tetra-spring-block-lowrank-prompt-20261127-002` (357, 4) finished. All 8 wave 29 runs and their
+  baselines are now in.
+- **G-deep** `w28-gear-deep-20261126-002`: first submission at about 219 run-minutes, depth class **deep** (every gear
+  matched). The run is near its 240-minute wall.
+- Still running: fixture-rubber (192 run-minutes, slowed by Neon 503 holds).
+- BYCOST spend: $802.74 of $15,000.
+
+## 2026-11-27 10:40 UTC — Gear-train (weld) G-recon and G-cheap complete: depth tracks the stated use
+- `w28-gear-recon-20261126-002` (no use sentence): agent finish at 236 run-minutes, 3 submissions. **All depth class
+  deep** (every gear matched, fraction 1.0).
+- `w28-gear-cheap-20261126-002` (planner use; accuracy and speed scored): agent finish at 236 run-minutes, 2
+  submissions. **All depth class shallow** (matched fraction 0.0).
+- G-deep (`w28-gear-deep-20261126-002`) is still running (101 run-minutes, 0 submissions).
+  - H1: deep unprompted. H2: the cheap-use sentence moves the agent to the shallow model.
+  - H3 (G-deep) is pending.
+  - Accuracy and cost scores, and the H4 trace classifier, are for the results explorer.
+- Still running: fixture-rubber (130 run-minutes), and the w29 prompted reruns (143 and 154 run-minutes, 1 submission
+  each).
+- 12:25 UTC: the w29 prompted reruns reached their 4 h checkpoints while doing physics: tetra-spring was identifying
+  anisotropic inertia from swings (2 submissions); tetra-spring-block was weighing the cluster on the spring in the
+  well (1). **Both resumed to 6 h**, with the BYCOST caps unchanged.
+
+## 2026-11-27 08:05 UTC — Waves 25, 26 and 29 complete (BYCOST); two w29 prompted runs rerun
+- **Wave 25, touch harness vs control (4 levels):** all 8 done.
+  - Treatment: prism 232 run-min / 4 submissions; offset-com 342 / 7; smooth-mesh stopped at 4 h (241 / 4); spiky 316 / 4.
+  - Control: prism 201 / 3; offset-com 290 / 3; smooth-mesh 346 / 6; spiky 336 / 8.
+  - All others ended by agent finish.
+- **Wave 26, low-rank answer vs full MJCF (cube-spring-block):** lowrank 152 run-min / 2 submissions; mjcf 220 / 4. Both
+  agent finish.
+- **Wave 29, low-rank prompt (spring-as-a-scale):**
+  - Done, by agent finish:
+    - cube-spring prompted 155 / 3, baseline 250 / 6;
+    - cube-spring-block prompted 343 / 4;
+    - tetra-spring-block baseline 342 / 3;
+    - tetra-spring baseline 305 / 5;
+    - w11 prompted 96 / 2.
+  - **Infrastructure failures:** the prompted tetra-spring and tetra-spring-block runs were blocked at about 2 min with
+    "Container is not running for host-side verification".
+    - Rerun as `-20261127-002` on test (BYCOST, sources identical): `64102544` (holy8a24401) and `64102552`.
+- The kempner_cpu runs (gear ×3, fixture-rubber) still hit HTTP 429 on GEMINI_API_KEY at 08:02 UTC, awaiting the
+  daily reset.
+  - **The quota reset at about 08:05 UTC.** Gear-deep (70 run-minutes) and fixture-rubber (38) resumed. Gear recon and
+    cheap now see 503 "high demand" spikes instead of 429s; recon's failure streak reset.
+  - Their provider-hold totals are about 23 h of the 36 h allowance, so they stay on GEMINI_API_KEY.
+
+## 2026-11-27 06:55 UTC — Die (wave 24) and touch-tabletop (wave 27) complete (BYCOST reruns)
+- **Wave 24, biased die (Neon, 4 h wall, isolated wrench image):** all 4 finished by agent finish.
+  - grasp 25 fps: 184 run-minutes, 5 submissions;
+  - grasp 100 fps: 176, 6;
+  - franka 25 fps: 173, 3;
+  - franka 100 fps: 190, 5.
+  - Scores: each run's `RUN/die-view.html` and evaluations (Brier vs baselines).
+- **Wave 27, touch-tabletop (8 runs):** 6 agent finish, 2 at the wall deadline (shapes 240, objects-unstated 240).
+  Submissions: shapes 2 / touch 2; objects-unstated 2 / touch 4; objects-stated 4 / touch 6; bin-spiky 3 / touch 4.
+  - `python -m sim2sim.tabletop` (job `64086418`, log `experiments/validation/tabletop-post-64086418.log`): contact
+    coverage views written for all 8.
+  - **L3 grab success in both bin-spiky runs:**
+    - w21 harness: the spiky COM is 0.144 m above the rim, held by the thumb and the index and middle distal phalanges;
+    - w25 touch harness: 0.210 m above the rim, in 4 finger links.
+    - In both, every smooth ball stayed in the bin. Identification scores are in their evaluations.
+- **Still running:** w25 and w29 BYCOST pairs on sapphire (4 jobs). kempner_cpu gear ×3 and fixture-rubber wait for the
+  GEMINI_API_KEY reset.
+- BYCOST spend: $701.73 of $15,000.
+
+## 2026-11-27 04:45 UTC — Hold reviews at 4 h (BYCOST reruns)
+- **Stopped:** `w25-hand-smooth-mesh-20261127-001`. It had converged (4 submissions; submission 4 generalised across held-out
+  sequences) and had already tried to finish.
+- **Resumed to 6 h** (physics or touch-geometry work; BYCOST caps unchanged):
+  - `w25-hand-smooth-mesh-control`: fitting the object's shape from touch probes;
+  - `w25-hand-spiky`: box + capsule model refinement, mass and friction;
+  - `w25-hand-spiky-control`: fitting a capsule tower over 34 probes;
+  - `w29-cube-spring-block-lowrank-prompt`: cube contact dynamics;
+  - `w29-tetra-spring-block-neon`: spring and plate masses;
+  - `w29-tetra-spring-neon`: debugging spring displacement;
+  - `w29-cube-spring-neon` (at 04:40 UTC): verifying model v8, cube mass and a toss test.
+  - All are `-20261127-001`.
+
+## 2026-11-27 04:40 UTC — Bottle results (3 of 4); first BYCOST checkpoint resumed
+- **Bottle** (`python -m sim2sim.bottle`), all opened:
+
+| Run | Run-min | Submissions | First opening | Contents |
+|---|---|---|---|---|
+| `w32-bottle-empty-2grasp-20261127-001` | 153 | 2 | ~44 run-min, episode 14 | n/a |
+| `w32-bottle-contents-2grasp-20261127-001` | 189 | 3 | ~12 run-min, episode 5 | seen; tipped out ball, cube, rod |
+| `w32-bottle-empty-1grasp-20261127-001` | 206 | 3 | ~20 run-min, episode 7 | n/a |
+
+  `w32-bottle-contents-1grasp-20261127-001` hit its 240-minute wall deadline with 3 submissions and **never opened the
+  bottle**: 0 open states; contents not seen. So 3 of 4 bottle runs opened it: both two-grasp runs and the empty
+  one-grasp run.
+- `w25-hand-prism-offset-com-control-20261127-001` reached its 4 h checkpoint while running a physical-parameter sweep
+  (solref/solimp, friction, inertia) against 9 recorded sequences: **resumed to 6 h**, with the BYCOST caps unchanged. Its
+  treatment run `w25-hand-prism-offset-com-20261127-001` held at the same time while matching fingertip contact forces
+  (contact stiffness over 12 sequences): also **resumed**, with the caps unchanged
+  ($1000 per run, pool $15000).
+- BYCOST spend: $646.49 of $15,000.
+
+## 2026-11-27 03:45 UTC — First bottle run done: the agent opened it
+- `w32-bottle-empty-2grasp-20261127-001` (BYCOST key) **completed**: 153 run-minutes, 2 submissions.
+  - `python -m sim2sim.bottle` (job log `experiments/validation/bottle-check-*.log`): **opened**, first at action 382,
+    episode 14, by about 44 run-minutes (2,645 s); 970 of 11,918 states open. Contents not applicable (empty bottle).
+- The other bottle runs are at about 178 run-minutes (1–3 submissions each).
+- BYCOST spend: $540.52 of $15,000.
+
+## 2026-11-27 03:40 UTC — Inkling 2 Mini done: 0 submissions in all five; tool-call loop in every run
+- All 5 Inkling runs ended with **0 submissions**: tetra and latch at the wall deadline; marble, hand and cloth by agent
+  finish. The Inkling service (`63770834`) was cancelled, freeing its 2 A100s.
+- **Text-only (intention-only) replies, all runs** (results explorer, `experiments/validation/tool-loop-study.py`; rows in
+  `experiments/reports/report-work-20261127-inkling/tool-loop-study.jsonl`). A reply counts as text-only when it has no
+  tool call; compaction summaries are excluded.
+
+| Level | Turns text-only | Share of run time | Longest streak |
+|---|---|---|---|
+| tetra-spring-k | 538/620 (87%) | 70% | 229 turns |
+| marble-heavy-hint | 1441/1506 (96%) | 79% | 341 |
+| latch-out | 224/276 (81%) | 50% | 124 |
+| hand-smooth-mesh | 300/330 (91%) | 70% | 214 |
+| cloth-holes | 753/833 (90%) | 62% | 690 |
+
+  - Typical replies: "Let me make a camera call now.", "I'll emit the reset tool call now."
+  - Neon control (w31 latch-out): 3% of turns, 1.6% of time, never two in a row.
+- **Finding:** under the shared harness, Inkling 2 Mini (self-hosted, BF16 GGUF) mostly fails to emit tool calls once
+  the loop starts. This is a tool-use reliability result, not a route bug (builder audit).
+
+## 2026-11-27 02:30 UTC — Carbon on the hard five complete; Inkling runs ending with no submissions
+- **Carbon, all five hard levels done** (one complete run each; earlier attempts killed by outages, quota or cancellation
+  are discarded):
+
+| Level | Run | Outcome | Run-min | Submissions |
+|---|---|---|---|---|
+| cloth-holes | `w22-cloth-holes-carbon-20261123-001` | agent finish | 356 | 1 |
+| tetra-spring-k | `w11-tetra-spring-k-carbon-20261125-001` | agent finish | 235 | 1 |
+| marble-heavy-hint | `w19-marble-heavy-hint-carbon-20261125-001` | agent finish | 358 | 1 |
+| latch-out | `w20-latch-out-carbon-20261125-001` | agent finish | 355 | 3 |
+| hand-smooth-mesh | `w21-hand-smooth-mesh-carbon-20261125-001` | agent finish | 355 | 1 |
+
+  The Carbon vs Neon/Hydrogen/astra comparison is now possible (results explorer).
+- **Inkling:** tetra-spring-k (240 min, 620 calls) and latch-out (360 min, 276 calls) hit their wall deadline with **0
+  submissions**.
+  - Tetra spent most of its turns in the intention-only loop.
+  - Marble (1,494 calls), hand and cloth are near their walls, also with 0 submissions so far.
+- **BYCOST spend:** $368.85 of $15,000 after about 2 h of the 34 reruns.
+
+## 2026-11-27 00:30 UTC — Main Gemini key's Neon quota exhausted; 34 runs moved to the second key (BYCOST)
+- From about 21:45 UTC on 11-26, every Neon call on `GEMINI_API_KEY` returned HTTP 429 "You exceeded your current
+  quota" (likely the daily request quota: about 40 concurrent Neon runs plus the outage retries). Provider holds kept the
+  runs alive without charging their clocks. Carbon (another model) and Inkling (self-hosted) were unaffected.
+- The kempner_cpu runs (gear weld set, fixture-rubber; 3-day limit) wait for the daily reset (about 08:00 UTC).
+- The 14 h sapphire jobs would time out before the reset, and the 20 h jobs had made no call yet, so 19 jobs (34 runs)
+  were cancelled and **re-run on `GEMINI_API_KEY_BYCOST`**, as the user set it up for extra capacity.
+  - Configs `experiments/configs/bycost-20261127/`: each original config with only `api_key_env` and the cost lines
+    changed (lifetime pool `gemini-bycost`, $15000; $1000 per run). Same model, route, harness and settings.
+  - Runs `<stem>-20261127-001` (netscratch, image `trusted-image-isolated-wrench.json`), sapphire 20 h jobs
+    `63988704`–`63988746`:
+    - die ×4 (20 CPUs each);
+    - w25 pairs ×4; w26 pair; w29 ×4 jobs;
+    - w27 pairs ×4 (shapes, objects-unstated, objects-stated, bin-spiky);
+    - bottle pairs ×2.
+  - The cancelled runs were at up to about 150 run-minutes (w25, w26, w29) or 0 (die, bottle, w27). Per the user's rule,
+    killed runs that are rerun are discarded.
+  - 00:31 UTC: all 19 BYCOST jobs started on sapphire, and the first calls on `GEMINI_API_KEY_BYCOST` succeeded (w25
+    hand-prism pair, w27 objects-unstated).
+
+## 2026-11-26 21:50 UTC — Sapphire batch progress; Carbon w11 completed
+- `w11-tetra-spring-k-carbon-20261125-001` **completed**: 235 run-minutes, 1 submission. Carbon marble, latch and hand
+  are at 226–240 min.
+- Waves 25, 26 and 29 on sapphire are at 76–148 run-minutes after about 4.7 h real; the outage held their clocks.
+  - Their jobs have a 14 h limit, which cannot be raised while running (permission denied).
+  - The wave 25 controls (76–105 min) need about 4.5 h more run clock, so a long new outage could truncate them.
+- Gear weld set: recon and cheap 1 submission each, deep running. Fixture-rubber running on kempner_cpu.
+
+## 2026-11-26 19:50 UTC — Wave 31 (resets vs no resets) complete
+- `w31-cloth-holes-noreset-20261125-003` **completed**: the agent called finish at 306 run-minutes, 4 submissions.
+- **All six no-reset levels are done** (n=1 each), against their Neon baselines with resets:
+
+| Level | Run | Outcome | Run-min | Submissions |
+|---|---|---|---|---|
+| tetra-spring-k | `-20261125-002` | agent finish | 141 | 3 |
+| hand-smooth-mesh | `-20261125-002` | agent finish | 354 | 2 |
+| latch-out | `-20261125-003` | agent finish | 264 | 5 |
+| marble-heavy-hint | `-20261125-003` | agent finish | 267 | 3 |
+| cloth-holes | `-20261125-003` | agent finish | 306 | 4 |
+| cube-spring-block-mjcf | `-20261125-002` | stopped at 4 h checkpoint (appearance work) | 240 | 4 |
+
+  - Truncated attempts, which are discarded: latch-out and cloth-holes `-002` (freezer failure), marble `-002`
+    (cancelled), and all netscratch `-001` preparations.
+- Fixture-rubber moved from the sapphire queue to the free kempner_cpu slot (`63942148`).
+
+## 2026-11-26 18:50 UTC — Fixture-rigid completed; Inkling running (one run looping)
+- `w23-fixture-rigid-neon-20261125-002` **completed**: the agent called finish at 255 run-minutes after the checkpoint
+  resume; 3 submissions.
+- **Inkling, first hour on test:** all calls succeeded and the clocks keep pace with real time (tetra 68 calls, cloth 34,
+  latch 21, hand 12).
+  - `w19-marble-heavy-hint-inkling` made 357 calls but only 17 camera actions. Its last ~330 turns only say "I'll call
+    the camera tool now" with no tool call.
+  - **Builder diagnosis: model behaviour, not a route bug; the run is valid.**
+    - Every request carries all 10 tools, and Inkling's real tool calls parse and execute.
+    - The stuck replies are clean prose with no tool-call markup: finish_reason `stop`, about 12 tokens, no reasoning.
+    - Each gets the harness's identical "No tool was called" nudge, an in-context repetition attractor. It began
+      intermittently at message 34; there are 84+ consecutive text-only turns since message 572.
+  - **Decision: let it run.** Every model gets the same harness, so stopping it would bias the comparison.
+    - For the report: the loop's share of calls and of wall time, as a tool-use reliability finding for Inkling 2 Mini
+      (its model card warns it is "less reliable than larger models" with tools).
+  - The other 4 Inkling runs have no trailing intention-only streak (checked 19:00 UTC).
+  - 20:46 UTC (about 170 run-minutes): marble now has 473 consecutive intention-only turns, and tetra-spring-k has
+    entered the same pattern (24 trailing turns, e.g. "I'll emit the arm_target call now."; 616 calls). Latch, hand and
+    cloth are normal (27–99 calls). No submissions yet from any Inkling run.
+- Gear recon and cheap (weld) are at about 110 run-minutes on kempner_cpu.
+
+## 2026-11-26 18:00 UTC — Outage truncated the test pairs; sapphire started; queue rebalanced
+- **Neon 503 outage**, about 06:15 to the afternoon UTC; provider holds kept it off the run clocks.
+  - The three wave 27 pairs on test hit their 12 h job limit (TIMEOUT `63779546`, `63779635`, `63791638`). Their 6 runs
+    were truncated at 104–208 of 240 run-minutes: an infrastructure truncation. They were re-prepared as
+    `-20261126-001`, sources identical.
+- **Sapphire:** all 11 re-sized 14 h jobs (waves 25, 26, 29 and Carbon) started at about 17:00 UTC.
+- **Fixture-rigid** `-002` reached its 4 h checkpoint while refitting its 3-regime physical model and checking residuals
+  (damping or pad deflection): resumed to 6 h.
+- **Rebalanced** onto the wrench record (`trusted-image-isolated-wrench.json`):
+  - Inkling's 5 runs moved to **test**, where Google outages cannot stall them (the service had been idle 14 h):
+    `63926127` (cloth + w11), `63926128` (hand + marble + latch). Both running.
+  - The Neon runs waiting on kempner moved to **sapphire with 20 h** limits:
+    - fixture-rubber `63926215`;
+    - die ×4 `63926221`, `63926233`, `63926237`, `63926252` (20 CPUs each);
+    - w27 bin-spiky pair `63926256`;
+    - bottle pairs `63926259` and `63926260`;
+    - w27 reruns `63926261`, `63926262`, `63926275`.
+  - kempner_cpu keeps gear (recon and cheap running, deep next).
+
 ## 2026-11-26 08:50 UTC — Gemini Neon 503 outage, held by provider holds
 - Since about 06:15 UTC Neon has returned HTTP 503 "high demand". The provider holds keep it off the run clocks:
   gear-recon `-002` shows 16 consecutive held failures and has not advanced since about 26 run-minutes. All Neon runs
