@@ -65,6 +65,31 @@ def views(model, data, loop, other, centre):
     return result
 
 
+CLAMP = 6  # segments (10 cm) between the twisting end weld and the clamping weld
+
+
+def twist(sim, cable, stiffness):
+    """Weld twist reference on a Simulation (grasp = "weld", point_grasps = 2): weld 1 clamps the cable CLAMP segments in from
+    its free end, weld 0 holds the end; both lift 8 cm and settle, then weld 0 turns about the end segment's axis in three
+    quarter radians. Returns the axial torques (settled first) and each step's change, as a multiple of GJ x angle / span."""
+    data = sim._data
+    sim.action({"op": "reset"}, render=False)
+    end, clamp = cable[0], cable[CLAMP]
+    for index, body in enumerate((end, clamp)):
+        sim._grasp_controller.attach(body, data.xipos[body].copy(), index)
+        sim.action({"op": "move", "displacement": [0, 0, .08], "ticks": 200, "grasp_index": index}, render=False)
+    sim.action({"op": "observe", "ticks": 250}, render=False)
+    axis = data.xmat[end].reshape(3, 3)[:, 0].copy()
+    torques = [float(np.asarray(sim.observe()["wrench"][0]["torque"]) @ axis)]
+    for _ in range(3):
+        sim.action({"op": "move", "displacement": [0, 0, 0], "rotation": (.25 * axis).tolist(), "ticks": 125, "grasp_index": 0}, render=False)
+        sim.action({"op": "observe", "ticks": 250}, render=False)
+        torques.append(float(np.asarray(sim.observe()["wrench"][0]["torque"]) @ axis))
+    expected = stiffness * .25 / (CLAMP * g.SEG)
+    return {"axial_torque_n_m": torques, "estimate_per_quarter_radian_n_m": expected, "grasped": sim.observe()["grasped"],
+            "ratio_to_estimate": [(torques[0] - t) / expected / k for k, t in enumerate(torques) if k]}
+
+
 def measure(name, text):
     model = mujoco.MjModel.from_xml_string(text)
     data = mujoco.MjData(model)
@@ -81,10 +106,21 @@ def measure(name, text):
     out["creep_1s_m"] = round(float(np.linalg.norm(data.xipos - start, axis=1).max()), 4)
     mujoco.mj_resetData(model, data)
     mujoco.mj_forward(model, data)
+    geom, centre = np.array([-1], np.int32), (core.max(0) + core.min(0)) / 2
+    out["ends_up_clear"] = [bool(mujoco.mj_ray(model, data, data.xpos[b] + [0, 0, g.RADIUS + .01], np.array([0, 0, 1.]), None, 1, -1, geom) < 0)
+                            for b in (cable[0], cable[-1])]
+    import tempfile
+    from sim2sim.simulation import Simulation
+    with tempfile.NamedTemporaryFile("w", suffix=".xml") as handle:
+        handle.write(text)
+        handle.flush()
+        sim = Simulation(handle.name, {"width": 64, "height": 48, "rgb": False, "calibration": False, "wrench": True, "grasp": "weld", "point_grasps": 2})
+        out["twist"] = twist(sim, cable, g.EI)
+        sim.close()
     loop = [k for k in range(model.ngeom) if model.geom(k).name.startswith("loop_")]
     other = [k for k in range(model.ngeom) if model.geom(k).name.startswith("cable_")]
     if loop:
-        seen = views(model, data, loop, other, (core.max(0) + core.min(0)) / 2)
+        seen = views(model, data, loop, other, centre)
         out.update(loop_fixed=round(seen[0][0], 3), loop_max=round(max(v[0] for v in seen), 3), loop_mean=round(float(np.mean([v[0] for v in seen])), 3),
                    loop_max_segments=max(v[1] for v in seen), loop_segments=len(loop), whole_loop_views=sum(v[2] for v in seen),
                    loop_max_run=max(v[3] for v in seen),
@@ -92,20 +128,26 @@ def measure(name, text):
     return out
 
 
-if sys.argv[1:] == ["--measure"]:
-    for name in g.LEVELS:
-        print(json.dumps(measure(name, (g.ROOT / name / "scene.xml").read_text())), flush=True)
-    sys.exit(0)
-overrides = dict(arg.split("=", 1) for arg in sys.argv[1:])
-for key, value in overrides.items():
-    assert hasattr(g, key), key
-    setattr(g, key, value if key == "CONE" else float(value) if "." in value or "e" in value else int(value))
-if "EI" in overrides and "C" not in overrides:
-    g.C = .05 * g.EI
-g.CENTER = g.LOOP_CENTRE = np.array([0., 0., g.TOP + g.BALL])  # derived constants follow overridden BALL and LOOP_LENGTH
-g.LEVELS["cable_tangle_pair"] = (("cable", 1.6 - g.LOOP_LENGTH, False), ("loop", g.LOOP_LENGTH, True))
-for name, levels in g.LEVELS.items():
-    pieces = [(p, c, g.initial_loop(l) if c else g.initial(l)) for p, l, c in levels]
-    settled, report = g.settle(name, pieces, lambda text: None)
-    text, rest = g.rebuild(name, settled, lambda text: None, draft=True)
-    print(json.dumps({**overrides, **measure(name, text), **rest, "step_ms": round(report["step_ms"], 2)}), flush=True)
+if __name__ == "__main__":
+    if sys.argv[1:] == ["--measure"]:
+        for name in g.LEVELS:
+            print(json.dumps(measure(name, (g.ROOT / name / "scene.xml").read_text())), flush=True)
+        sys.exit(0)
+    overrides = dict(arg.split("=", 1) for arg in sys.argv[1:])
+    for key, value in overrides.items():
+        assert hasattr(g, key), key
+        setattr(g, key, value if key == "CONE" else float(value) if "." in value or "e" in value else int(value))
+    if "EI" in overrides and "C" not in overrides:
+        g.C = .05 * g.EI
+    g.CENTER = g.LOOP_CENTRE = np.array([0., 0., g.TOP + g.BALL])  # derived constants follow overridden BALL and LOOP_LENGTH
+    g.LEVELS["cable_tangle_pair"] = (("cable", 1.6 - g.LOOP_LENGTH, False), ("loop", g.LOOP_LENGTH, True))
+    for name, levels in g.LEVELS.items():
+        pieces = [(p, c, g.initial_loop(l) if c else g.initial(l)) for p, l, c in levels]
+        settled, report = g.settle(name, pieces, lambda text: None)
+        try:
+            settled, yaw = g.face_camera(name, settled)
+        except AssertionError:
+            print(json.dumps({**overrides, "level": name, "ends_visible": False}), flush=True)
+            continue
+        text, rest = g.rebuild(name, settled, lambda text: None, draft=True)
+        print(json.dumps({**overrides, **measure(name, text), **rest, "yaw_deg": yaw, "step_ms": round(report["step_ms"], 2)}), flush=True)
