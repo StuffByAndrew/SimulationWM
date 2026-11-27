@@ -192,12 +192,22 @@ for name, spec_ in gen.LEVELS.items():
     observation = sim.observe(full=True)
     save_png(observation, f"{name}-fixed.png")
     piece_colours(sim, OUT / f"{name}-pieces.png")
-    # Topology: the open cable closed by a path far above its ends (both clear straight up), the loop as is.
+    # Topology: the open cable closed far away: from each end straight up if that is clear, else first 1.5 m horizontally away
+    # from the tangle (clear) and then up; the loop as is. A closure that crossed a strand could thread it.
     geomid = np.array([-1], dtype=np.int32)
     ends = nodes(sim, open_prefix, False)[[0, -1]]
-    report["end_up_clear"] = [mujoco.mj_ray(model, data, end + [0, 0, gen.RADIUS + 1e-3], np.array([0, 0, 1.]), None, 1, -1, geomid) < 0 for end in ends]
-    assert all(report["end_up_clear"]), "a strand lies above a free end: the closure would thread it"
-    closed_cable = np.vstack([nodes(sim, open_prefix, False), ends[1] + [0, 0, 3], ends[0] + [0, 0, 3]])
+    exits = []
+    for end in ends:
+        outward = (end - centre) * [1, 1, 0] / np.linalg.norm((end - centre)[:2])
+        for direction in (np.array([0, 0, 1.]), outward):
+            if mujoco.mj_ray(model, data, end + (gen.RADIUS + 1e-3) * direction, direction, None, 1, -1, geomid) < 0:
+                exits.append([end + 1.5 * direction] * (direction[2] == 0))
+                break
+        else:
+            raise AssertionError("no clear closure from a free end: it lies under strands and inside the tangle")
+    report["end_closure"] = ["up" if not e else "outward, then up" for e in exits]
+    closed_cable = np.vstack([nodes(sim, open_prefix, False), *exits[1], (exits[1] or [ends[1]])[0] + [0, 0, 3],
+                              (exits[0] or [ends[0]])[0] + [0, 0, 3], *exits[0][::-1]])
     curves = [closed_cable] + [nodes(sim, p, True) for p in TABLE["pieces"][1:]]
     rng = np.random.default_rng(gen.SEED)
     report["topology"] = []
