@@ -4,9 +4,11 @@ Premises (docs/level-designs/cable-tangle-20261124.md): the files equal a fresh 
 deterministic); both scenes compile, rest and show exactly two free ends (both visible to the fixed camera); every piece has
 the same material, colour and diameter; the knot is an overhand knot (knot determinant 3 of the cable closed far above its
 ends) and C2's loop is an unknot not linked with it (linking number 0) that physically comes off when lifted while the cable
-is dragged away by an end; C2's loop is untraceable from the fixed camera and sampled movable-camera poses (longest contiguous visible run <= half
-the loop in every view, mean visible fraction <= 0.6, no view showing the whole closed path);
-two pixel grasps grip the cable at once; the end-lift probes grasp their own end segment, deterministically; and the cable
+is dragged away by an end; C2's loop is untraceable from the fixed camera and sampled movable-camera poses (longest contiguous visible run <= 60% of
+the loop in every view, mean visible fraction <= 0.6, no view showing the whole closed path; user, 2026-11-27: limit relaxed
+from 50% to 60% after seed 1 missed by 1-2 segments in 2 of 97 steep views); two pixel welds grip the two free ends at once;
+the weld twist reference matches GJ x angle / span on C1 (C2's free ends lie under strands, so its reading is recorded only;
+user, 2026-11-27; both levels have the same material, asserted); the end-lift probes grasp their own end segment, deterministically; and the cable
 metric gives zero error for the truth, the expected errors for the typical-cable prior and a one-cable answer, a gap for a
 malformed answer, and zero Chamfer/probe error with the right scene piece count for the source scene submitted as MJCF.
 Writes OUTDIR/summary.json and per-level previews (fixed view, per-piece colours) and the hidden-loop camera samples."""
@@ -36,7 +38,7 @@ spec.loader.exec_module(gen)
 spec = importlib.util.spec_from_file_location("cable_explore", "experiments/validation/cable-explore.py")
 explore = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(explore)
-VIEWS, MEAN_LIMIT, RUN_LIMIT = 96, .6, .5  # sampled camera poses; mean visible loop fraction; longest contiguous visible loop run
+VIEWS, MEAN_LIMIT, RUN_LIMIT = 96, .6, .6  # sampled camera poses; mean visible loop fraction; longest contiguous visible loop run
 CONFIG = {"width": 320, "height": 240, "depth": True, "camera": "fixed", "wrench": True, "movable_camera": True, "grasp": "weld"}
 summary = {}
 
@@ -237,7 +239,8 @@ for name, spec_ in gen.LEVELS.items():
     # Weld twist reference (cable-explore.twist): the change of axial torque on the twisting end weld per quarter radian must be
     # GJ x angle / clamped span within a factor of 2 at every step.
     report["weld_twist"] = explore.twist(sim, open_ids, truth[0]["twist_stiffness_n_m2"])
-    assert report["weld_twist"]["grasped"] == [True, True] and all(.5 < r < 2 for r in report["weld_twist"]["ratio_to_estimate"]), report["weld_twist"]
+    assert report["weld_twist"]["grasped"] == [True, True] and (len(TABLE["pieces"]) > 1  # C1 only (user, 2026-11-27)
+                                                                or all(.5 < r < 2 for r in report["weld_twist"]["ratio_to_estimate"])), report["weld_twist"]
     # Probes: each grasps its own end segment, and the source probe is deterministic.
     report["probes"] = []
     for probe in tomllib.loads((level / "manifest.toml").read_text())["probes"]:
