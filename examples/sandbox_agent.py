@@ -95,6 +95,93 @@ PARAMETERS = {
     "resubmit when the predictor improves": "resubmit when the estimates improve"}
 
 
+# Optional harness components (one command-line switch each, all off by default, so a run without switches is the plain
+# harness above). Each adds its own line to the system prompt under "Harness aids".
+AIDS = {
+    "replay": "- After every load_reconstruction, the harness automatically replays your most recent reference-world episodes (the physical "
+              "actions you ran there since a reset or the session start) against the loaded candidate in the reconstruction world, then "
+              "reloads your candidate, and reports per-episode residuals of the non-image observations (and of the final depth image when "
+              "depth is offered) together with a comparison against your best earlier candidate. Replays use reconstruction-world "
+              "physics and wall time.",
+    "ledger": "- The `ledger` tool keeps your hypotheses and anomalies in /workspace/LEDGER.json, and a short summary of it is appended to "
+              "every turn. Keep at least three competing hypotheses about the behavior that matters most, including at least one that "
+              "posits structure you have not directly observed, and record the experiment that would tell them apart. Record every "
+              "observation your current model does not reproduce as an anomaly. When you add a parameter to absorb a discrepancy, test "
+              "whether it stays constant under a different condition. finish is refused while any anomaly is open: resolve it, or mark "
+              "it unresolvable with the reason.",
+    "skeptic": "- After every submit, and when you try to finish early, an independent reviewer with a fresh context reads the task, your "
+               "submitted project files and the list of physical actions you have run in the reference world, and names the experiments "
+               "it thinks most likely to reveal a discrepancy. Its review is appended to the tool result.",
+    "coverage": "- A short summary of the interactions you have run in the reference world (displacement ranges, speeds, waits, releases, "
+                "resets, actuator target ranges and repeated episodes) is appended to every turn.",
+}
+SKEPTIC = """You are a skeptical reviewer of a physics reconstruction. An agent is reconstructing an unknown simulated scene as a MuJoCo MJCF project by experimenting through a controller; hidden tests compare its submission with the true scene from unobserved viewpoints and under interactions it has not tried. You see the task and action contract, the agent's submitted project files, and the list of physical actions it has run in the reference world (the true scene). You cannot run anything.
+Reply in at most 350 words, as three numbered parts:
+1. The three experiments most likely to reveal a difference between this project and the true scene, each as concrete controller actions with the contract's ops, fields and units, and what difference to look for.
+2. Regimes the action list never exercised (directions, ranges, speeds, timescales, repetitions, releases or contacts).
+3. Parts of the project that look like fitted fudges absorbing an unexplained discrepancy, and the test that would expose each.
+Do not praise the work and do not summarize the project."""
+LEDGER_TOOL = ("Add or update an entry of your hypothesis and anomaly ledger (/workspace/LEDGER.json). Omit id to add a new entry (text "
+               "required); give an existing id to update its fields. Returns the whole ledger.",
+               {"kind": {"type": "string", "enum": ["hypothesis", "anomaly"]}, "id": {"type": "string"},
+                "text": {"type": "string"}, "status": {"type": "string", "enum": ["open", "supported", "refuted", "resolved", "unresolvable"]},
+                "evidence": {"type": "string"}}, ["kind"])
+REPLAY_EPISODES, REPLAY_TICKS, REPLAY_SECONDS = 6, 15000, 150  # per load_reconstruction
+NOT_MEASURED = ("width", "height", "time", "ticks", "total_ticks", "frame", "episode", "calibration", "wrist_calibration")
+
+
+def numeric_fields(observation):
+    """{path: value} of every numeric (and boolean) leaf of a public observation, without images, formats, clocks or calibration."""
+    out = {}
+
+    def walk(value, path):
+        if isinstance(value, (bool, int, float)):
+            out[path] = float(value)
+        elif isinstance(value, dict):
+            for key, item in value.items():
+                walk(item, path + "." + key)
+        elif isinstance(value, list):
+            for index, item in enumerate(value):
+                walk(item, "%s[%d]" % (path, index))
+    for key, value in observation.items():
+        if key not in NOT_MEASURED and key not in IMAGE_KEYS and not key.endswith("_format"):
+            walk(value, key)
+    return out
+
+
+def depth_mm(b64):
+    import io
+    import numpy as np
+    from PIL import Image
+    return np.asarray(Image.open(io.BytesIO(base64.b64decode(b64))), dtype=float)
+
+
+def compare_episode(reference, candidate):
+    """Per-channel residuals of two step lists of numeric_fields: {channel: (mean |d|, max |d|, reference scale)}, first divergent step."""
+    scale, sums = {}, {}
+    for ref, cand in zip(reference, candidate):
+        for path in ref.keys() & cand.keys():
+            channel = path.split(".")[0].split("[")[0]
+            scale[channel] = max(scale.get(channel, 0.0), abs(ref[path]))
+            total, count, peak = sums.get(channel, (0.0, 0, 0.0))
+            d = abs(ref[path] - cand[path])
+            sums[channel] = (total + d, count + 1, max(peak, d))
+    first = next((index for index, (ref, cand) in enumerate(zip(reference, candidate))
+                  if any(abs(ref[p] - cand[p]) > .1 * scale[p.split(".")[0].split("[")[0]] + 1e-6 for p in ref.keys() & cand.keys())), None)
+    return {channel: (total / count, peak, scale[channel]) for channel, (total, count, peak) in sums.items()}, first
+
+
+def short(value):
+    """Compact JSON of action arguments with floats rounded to 4 significant digits."""
+    if isinstance(value, float):
+        return float("%.4g" % value)
+    if isinstance(value, list):
+        return [short(item) for item in value]
+    if isinstance(value, dict):
+        return {key: short(item) for key, item in value.items()}
+    return value
+
+
 def prompts(task):
     """(system, compaction, finish guard) texts for a task."""
     kind = task["submission"].get("kind")
@@ -334,8 +421,10 @@ class ControllerChannel:
 
 class Agent:
     def __init__(self, client, workspace="/workspace", compact_tokens=100000, keep_turns=8, max_images=12,
-                 reserve_seconds=360, output_chars=16000, keep_image_files=400, bash_mode="timeout", now=time.time):
+                 reserve_seconds=360, output_chars=16000, keep_image_files=400, bash_mode="timeout", aids=(), now=time.time):
         self.client, self.task, self.now = client, client.task, now
+        assert set(aids) <= set(AIDS), aids
+        self.aids = set(aids)
         assert self.task["inference"]["enabled"], "The host inference broker is not configured"
         assert self.task.get("deadline_unix"), "The sandbox agent requires a hard wall-time deadline"
         budgets = self.task["budgets"]
@@ -351,8 +440,24 @@ class Agent:
         self.bash_mode, self.job = bash_mode, None
         if bash_mode == "pausable":
             assert ctypes.CDLL(None, use_errno=True).prctl(36, 1, 0, 0, 0) == 0, "PR_SET_CHILD_SUBREAPER failed"
-        self.tools = tool_schemas(self.task, PAUSABLE if bash_mode == "pausable" else LOCAL)
+        local = PAUSABLE if bash_mode == "pausable" else LOCAL
+        self.tools = tool_schemas(self.task, {**local, "ledger": LEDGER_TOOL} if "ledger" in self.aids else local)
         self.system, self.compact_text, self.guard = prompts(self.task)
+        if self.aids:
+            self.system += "\n\nHarness aids\n" + "\n".join(AIDS[aid] for aid in AIDS if aid in self.aids)
+        # Reference-world episodes (physical actions since the session start or a reset) for replay, coverage and the skeptic.
+        self.episodes, self.camera_pose = [{"id": 1, "start": 0.0, "camera": None, "steps": [], "ticks": 0, "depth": None}], {}
+        self.replays, self.loads, self.ledger = {}, 0, {"hypothesis": [], "anomaly": []}
+        self.started = now()
+        calibration = self.task["observation"].get("calibration")
+        if calibration and "camera" in self.task["actions"]:  # the fixed camera as a camera action (up is +z), restored before replays
+            pose = calibration["world_from_camera"]
+            position = [pose[i][3] for i in range(3)]
+            self.default_camera = {"pos": position, "lookat": [position[i] - pose[i][2] for i in range(3)]}
+        else:
+            self.default_camera = None
+        move = self.task["action_schema"].get("move")
+        self.default_ticks = move["ticks"] if isinstance(move, dict) and isinstance(move.get("ticks"), int) else 20
         self.schemas = {tool["name"]: tool["parameters"] for tool in self.tools}
         self.turns, self.summary, self.saved, self.images = [], None, [], 0
         self.turn, self.submissions, self.intercepted, self.channel_requests = 0, 0, None, 0
@@ -376,10 +481,10 @@ class Agent:
             head.append({"role": "user", "content": "Summary of earlier work (older turns were removed from context):\n" + self.summary})
         return head + [message for turn in self.turns for message in turn]
 
-    def infer(self, messages):
+    def infer(self, messages, tools=True):
         for attempt in range(4):
             try:
-                reply = self.client.inference(messages, tools=self.tools)
+                reply = self.client.inference(messages, tools=self.tools if tools else None)
             except RuntimeError as exc:
                 wait = 15 * 2 ** attempt
                 if attempt == 3 or self.left() - wait <= self.reserve:
@@ -409,6 +514,13 @@ class Agent:
                 if done:
                     return
                 turn.append({"role": "tool", "tool_call_id": call["id"], "content": parts + [text(self.stamp())]})
+            recitation = self.recitation()
+            if recitation:  # once per turn, at the end of the turn's last message
+                last = turn[-1]
+                if isinstance(last["content"], list):
+                    last["content"].append(text(recitation))
+                else:
+                    last["content"] += "\n" + recitation
             self.turns.append(turn)
             self.prune_images()
             usage = reply.get("usage")
@@ -476,6 +588,9 @@ class Agent:
                 return [text(self.sam3d(args))], False
             if name == "sequence":
                 return self.sequence(args), False
+            if name == "ledger":
+                return [text(self.ledger_edit(args))], False
+            extra = []
             if name in ("load_reconstruction", "submit"):
                 project = Path(args.get("project_dir", self.workspace / "project"))
                 self.project = project
@@ -483,11 +598,21 @@ class Agent:
                     digest = project_digest(project)
                     response = self.client.submit(project)
                     self.submissions, self.submitted = self.submissions + 1, digest
+                    if "replay" in self.aids:
+                        extra.append(text(self.replay_note(digest)))
+                    if "skeptic" in self.aids:
+                        extra.append(text(self.review(project)))
                 else:
-                    response = self.client.load_reconstruction(project, entrypoint=args.get("entrypoint", "scene.xml"), camera=args.get("camera", "fixed"))
+                    load = dict(entrypoint=args.get("entrypoint", "scene.xml"), camera=args.get("camera", "fixed"))
+                    response = self.client.load_reconstruction(project, **load)
+                    if "replay" in self.aids:
+                        report, response = self.replay(project, load, response)
+                        extra.append(text(report))
             else:
                 response = self.client.request(name, **args)
-            return self.render(response, args.get("world", "reconstruction" if name == "load_reconstruction" else "reference")), False
+                if name in SEQUENCE_OPS:
+                    self.record(args.get("world", "reference"), name, args, response)
+            return self.render(response, args.get("world", "reconstruction" if name == "load_reconstruction" else "reference")) + extra, False
         except (RuntimeError, ValueError, OSError) as exc:
             return [text("ERROR: %s" % exc)], False
 
@@ -495,13 +620,216 @@ class Agent:
         left = self.left()
         if self.submissions == 0:
             return [text("finish was not executed: no reconstruction has been submitted, and only submitted reconstructions are evaluated.")], False
+        unresolved = [entry for entry in self.ledger["anomaly"] if entry["status"] == "open"]
+        if "ledger" in self.aids and unresolved:
+            self.note("Refused finish: %d open ledger anomalies." % len(unresolved))
+            return [text("finish was not executed: these ledger anomalies are still open: %s. Resolve each one, or mark it unresolvable "
+                         "with the reason, before finishing." % "; ".join("%s %s" % (e["id"], e["text"][:200]) for e in unresolved))], False
         if left > max(900, .1 * self.budget) and self.intercepted in (None, self.turn):
             self.intercepted = self.turn
             self.note("Intercepted an early finish request with %s remaining." % clock(left))
-            return [text(self.guard % clock(left))], False
+            return [text(self.guard % clock(left))] + ([text(self.review(self.project))] if "skeptic" in self.aids else []), False
         self.note("Model ended the session with %s remaining." % clock(left))
         self.client.finish()
         return [], True
+
+    def ticks(self, op, args):
+        return args["ticks"] if isinstance(args.get("ticks"), int) else self.default_ticks if op in ("move", "hand_target", "arm_target") else 0
+
+    def record(self, world, op, args, response):
+        """Log a physical action that the controller executed (for the replay, coverage and skeptic aids only)."""
+        if not self.aids & {"replay", "coverage", "skeptic"}:
+            return
+        args = {key: value for key, value in args.items() if key != "world"}
+        if op == "camera":
+            self.camera_pose[world] = {"pos": args["pos"], "lookat": args["lookat"]}
+        if world != "reference":
+            return
+        if op == "reset":
+            self.episodes.append({"id": len(self.episodes) + 1, "start": self.now() - self.started, "camera": self.camera_pose.get("reference"),
+                                  "steps": [], "ticks": 0, "depth": None})
+            return
+        observation = response.get("observation") or {}
+        episode = self.episodes[-1]
+        episode["steps"].append({"op": op, "args": args, "observed": numeric_fields(observation)})
+        episode["ticks"] += self.ticks(op, args)
+        if isinstance(observation.get("depth"), str):
+            episode["depth"] = observation["depth"]
+
+    def recitation(self):
+        return "\n".join(([self.ledger_summary()] if "ledger" in self.aids else []) + ([self.coverage()] if "coverage" in self.aids else []))
+
+    def ledger_edit(self, args):
+        kind, entries = args["kind"], self.ledger[args["kind"]]
+        if "id" not in args:
+            if not args.get("text"):
+                raise ValueError("a new ledger entry needs text")
+            entries.append({"id": ("H" if kind == "hypothesis" else "A") + str(len(entries) + 1), "text": args["text"],
+                            "status": args.get("status", "open"), "evidence": args.get("evidence", ""), "since": self.now() - self.started})
+        else:
+            matches = [entry for entry in entries if entry["id"] == args["id"]]
+            if not matches:
+                raise ValueError("no %s has id %s" % (kind, args["id"]))
+            if args.get("status", matches[0]["status"]) != matches[0]["status"]:
+                matches[0]["since"] = self.now() - self.started
+            matches[0].update({key: args[key] for key in ("text", "status", "evidence") if key in args})
+        (self.workspace / "LEDGER.json").write_text(json.dumps(self.ledger, indent=1))
+        return json.dumps(self.ledger, separators=(",", ":"))
+
+    def ledger_summary(self):
+        hypotheses, anomalies = self.ledger["hypothesis"], self.ledger["anomaly"]
+        if not hypotheses and not anomalies:
+            return "Ledger: empty (no hypotheses or anomalies recorded yet)."
+        elapsed = self.now() - self.started
+        live = ["%s [%s] %s" % (e["id"], e["status"], e["text"][:100]) for e in hypotheses if e["status"] in ("open", "supported")]
+        unresolved = ["%s (open %d min) %s" % (e["id"], (elapsed - e["since"]) // 60, e["text"][:100]) for e in anomalies if e["status"] == "open"]
+        refuted = sum(e["status"] == "refuted" for e in hypotheses)
+        return ("Ledger: live hypotheses: %s; %d refuted. Open anomalies: %s." % ("; ".join(live) or "none", refuted, "; ".join(unresolved) or "none"))[:1500]
+
+    def coverage(self):
+        episodes = [episode for episode in self.episodes if episode["steps"]]
+        if not episodes:
+            return "Reference-world coverage: no physical action has been run in the reference world yet."
+        step_seconds = float(self.task.get("seconds_per_tick") or 0)
+        counts, low, high, fastest, rotations, waits, targets, views = {}, [float("inf")] * 3, [-float("inf")] * 3, 0.0, 0, [], {}, set()
+        signatures = [json.dumps([(step["op"], step["args"]) for step in episode["steps"]], sort_keys=True) for episode in episodes]
+        for episode in episodes:
+            held = {}
+            for step in episode["steps"]:
+                op, args = step["op"], step["args"]
+                counts[op] = counts.get(op, 0) + 1
+                if op == "grasp":
+                    held[args.get("grasp_index", 0)] = [0.0, 0.0, 0.0]
+                elif op == "move":
+                    total = held.setdefault(args.get("grasp_index", 0), [0.0, 0.0, 0.0])
+                    for axis in range(3):
+                        total[axis] += args["displacement"][axis]
+                        low[axis], high[axis] = min(low[axis], total[axis]), max(high[axis], total[axis])
+                    span = self.ticks(op, args) * step_seconds
+                    fastest = max(fastest, sum(d * d for d in args["displacement"]) ** .5 / span if span else 0.0)
+                    rotations += bool(args.get("rotation"))
+                elif op in ("observe", "release") and args.get("ticks"):
+                    waits.append(args["ticks"] * step_seconds)
+                elif op in ("hand_target", "arm_target"):
+                    values = args["actuator_targets" if op == "hand_target" else "joint_targets"]
+                    lows, highs = targets.setdefault(op, (list(values), list(values)))
+                    targets[op] = ([min(a, b) for a, b in zip(lows, values)], [max(a, b) for a, b in zip(highs, values)])
+                elif op == "camera":
+                    views.add(json.dumps(args, sort_keys=True))
+        lines = ["Reference-world coverage: %d episodes (longest %.1f s simulated), %d exact repeats of an earlier episode; actions %s."
+                 % (len(episodes), max(e["ticks"] for e in episodes) * step_seconds, len(signatures) - len(set(signatures)),
+                    ", ".join("%s %d" % item for item in sorted(counts.items())))]
+        if counts.get("move"):
+            lines.append("Grasp-point displacement since its grasp, per axis (m): %s; fastest move %.3f m/s; %d moves with rotation."
+                         % (", ".join("%s [%.3f, %.3f]" % ("xyz"[i], low[i], high[i]) for i in range(3) if low[i] <= high[i]), fastest, rotations))
+        if waits:
+            lines.append("%d observe/release waits, longest %.2f s." % (len(waits), max(waits)))
+        for op, (lows, highs) in sorted(targets.items()):
+            lines.append("%s target ranges per index: %s." % (op, " ".join("%.2f..%.2f" % pair for pair in zip(lows, highs))))
+        if views:
+            lines.append("%d distinct camera poses." % len(views))
+        return "\n".join(lines)
+
+    def replay(self, project, load, response):
+        """Replay recent reference episodes against the just-loaded candidate; returns (report, response to show)."""
+        if self.left() - self.reserve < 900:
+            return "Replay skipped: less than 15 minutes of wall time remain.", response
+        chosen, total = [], 0
+        for episode in reversed(self.episodes):
+            if len(chosen) == REPLAY_EPISODES or (chosen and total + episode["ticks"] > REPLAY_TICKS):
+                break
+            if any(step["op"] not in ("camera", "observe") for step in episode["steps"]):
+                chosen.append(episode)
+                total += episode["ticks"]
+        if not chosen:
+            return "Replay: no reference episode with a physical action has been recorded yet.", response
+        self.loads += 1
+        started, lines, scores, step_seconds = time.monotonic(), [], {}, float(self.task.get("seconds_per_tick") or 0)
+        movable = "camera" in self.task["actions"]
+        for episode in reversed(chosen):
+            if time.monotonic() - started > REPLAY_SECONDS:
+                lines.append("episode %d: not replayed (replay time limit reached)" % episode["id"])
+                continue
+            self.client.load_reconstruction(project, **load)
+            if movable and (episode["camera"] or self.default_camera):
+                self.client.request("camera", world="reconstruction", **(episode["camera"] or self.default_camera))
+            observed, used, stop, last = [], 0, None, {}
+            for index, step in enumerate(episode["steps"]):
+                if time.monotonic() - started > REPLAY_SECONDS or used >= REPLAY_TICKS:
+                    stop = "replay limit reached"
+                    break
+                try:
+                    last = self.client.request(step["op"], world="reconstruction", **step["args"])["observation"]
+                except RuntimeError as exc:
+                    stop = "step %d (%s) was rejected: %s" % (index, step["op"], str(exc)[:150])
+                    break
+                observed.append(numeric_fields(last))
+                used += self.ticks(step["op"], step["args"])
+            channels, first = compare_episode([step["observed"] for step in episode["steps"][:len(observed)]], observed)
+            relative = {channel: min(mean / (scale + 1e-9), 10.0) for channel, (mean, peak, scale) in channels.items()}
+            parts = ["%s mean |d| %.4g, max %.4g (reference max %.4g)" % (channel, *channels[channel])
+                     for channel in sorted(relative, key=relative.get, reverse=True)[:3]]
+            if stop is None and episode["depth"] and isinstance(last.get("depth"), str):
+                ref, cand = depth_mm(episode["depth"]), depth_mm(last["depth"])
+                valid = (ref > 0) & (cand > 0)
+                if valid.any():
+                    gap = float(abs(ref - cand)[valid].mean())
+                    relative["depth_end"] = min(gap / float(sorted(ref[valid].ravel())[valid.sum() // 2]), 10.0)
+                    parts.append("final depth mean |d| %.1f mm on %.0f%% of pixels (valid in only one image: %.0f%%)"
+                                 % (gap, 100 * valid.mean(), 100 * ((ref > 0) != (cand > 0)).mean()))
+            if stop is None and relative:
+                scores[episode["id"]] = sum(relative.values()) / len(relative)
+            lines.append("episode %d (from %s, %d/%d actions, %.1f s simulated): %s; %s%s" % (
+                episode["id"], clock(episode["start"]), len(observed), len(episode["steps"]), used * step_seconds, "; ".join(parts) or "no comparable channel",
+                "first divergence at step %d (%s)" % (first, episode["steps"][first]["op"]) if first is not None else "no divergence above 10% of the reference range",
+                "; stopped: " + stop if stop else ""))
+        response = self.client.load_reconstruction(project, **load)
+        if movable and (self.camera_pose.get("reconstruction") or self.default_camera):
+            response = self.client.request("camera", world="reconstruction", **(self.camera_pose.get("reconstruction") or self.default_camera))
+        self.replays[self.loads] = {"digest": project_digest(project), "scores": scores}
+        summary = "mean relative residual %.4g over %d complete episodes" % (sum(scores.values()) / len(scores), len(scores)) if scores else "no complete episode"
+        lines.insert(0, "Replay #%d of %d recorded reference episodes against this candidate (%s; %.0f s). Your candidate was reloaded afterwards%s."
+                     % (self.loads, len(chosen), summary, time.monotonic() - started, " and your reconstruction camera pose restored" if movable else ""))
+        earlier = [(sum(r["scores"][e] for e in common) / len(common), load, common) for load, r in self.replays.items() if load != self.loads
+                   for common in [sorted(r["scores"].keys() & scores.keys())] if common]
+        if earlier:
+            best, load, common = min(earlier)
+            now = sum(scores[e] for e in common) / len(common)
+            worse = [e for e in common if scores[e] > 1.1 * self.replays[load]["scores"][e]]
+            lines.append("Against your best earlier candidate on the same episodes (replay #%d): %.4g now vs %.4g then; worse by more than 10%% on "
+                         "episodes %s." % (load, now, best, ", ".join(map(str, worse)) or "none"))
+        return "\n".join(lines), response
+
+    def replay_note(self, digest):
+        matches = [(load, r) for load, r in self.replays.items() if r["digest"] == digest]
+        if not matches:
+            return "Replay: this submitted project was never replayed (load it with load_reconstruction to see its replay table)."
+        load, r = matches[-1]
+        return "Replay: this submitted project is the candidate of replay #%d (%s)." % (load, "mean relative residual %.4g over %d complete episodes" % (
+            sum(r["scores"].values()) / len(r["scores"]), len(r["scores"])) if r["scores"] else "no complete episode")
+
+    def review(self, project):
+        """One fresh-context reviewer call on the task, the project files and the reference action list (the skeptic aid)."""
+        files, room = [], 60000
+        for path in sorted(p for p in Path(project).rglob("*") if p.is_file() and p.suffix.lower() in (".xml", ".txt", ".json")):
+            content = path.read_text(errors="replace")[:room]
+            files.append("--- %s ---\n%s" % (path.relative_to(project), content))
+            room -= len(content)
+            if room <= 0:
+                break
+        actions = "\n".join("episode %d (from %s): %s" % (e["id"], clock(e["start"]), "; ".join(
+            json.dumps({"op": s["op"], **short(s["args"])}, separators=(",", ":")) for s in e["steps"])) for e in self.episodes if e["steps"])
+        if len(actions) > 40000:
+            actions = "[earlier actions omitted]\n" + actions[-40000:]
+        reply = self.infer([{"role": "system", "content": SKEPTIC}, {"role": "user", "content": [
+            self.task_message["content"][0], text("Submitted project files:\n" + ("\n".join(files) or "(none)")),
+            text("Physical actions run in the reference world, by episode (an episode starts at the session start or a reset):\n" + (actions or "(none)"))]}],
+            tools=False)
+        if reply.get("budget_stop"):
+            return "Independent review unavailable: the inference budget is exhausted."
+        review = reply["content"].strip() or "(the reviewer returned no text)"
+        self.note("Skeptic review: " + review)
+        return "Independent review (a fresh context that saw only the task, your project files and your reference-world action list):\n" + review
 
     def save_images(self, observation, world):
         """Move every image of observation into a file; return [(key, path)]."""
@@ -635,6 +963,7 @@ class Agent:
             except RuntimeError as exc:
                 error = "step %d (%s) was rejected: %s" % (index, step["op"], exc)
                 break
+            self.record(world, step["op"], {k: v for k, v in step.items() if k != "op"}, response)
             observation = {k: v for k, v in response["observation"].items() if k not in IMAGE_KEYS and not k.endswith(("_format", "calibration"))}
             records.append({"step": index, "op": step["op"], "observation": observation})
         path.write_text(json.dumps(records, separators=(",", ":")))
@@ -664,12 +993,14 @@ def main(argv=None, client=None):
     parser.add_argument("--bash-mode", choices=("timeout", "pausable"), default="timeout",
                         help="timeout: each bash command ends after timeout_seconds (at most 1800); pausable: no time limit, the "
                              "command's processes are paused between check-ins and while any other tool or model call runs")
+    for aid in AIDS:
+        parser.add_argument("--" + aid, action="store_true", help="optional harness aid: " + AIDS[aid][2:120] + "...")
     args = parser.parse_args(argv)
     assert args.compact_tokens > 0 and args.keep_turns > 0 and args.max_images > 1 and args.reserve_seconds > 0 and args.keep_image_files > 0
     check_boundary()
     Agent(client or Client(), workspace=args.workspace, compact_tokens=args.compact_tokens, keep_turns=args.keep_turns,
           max_images=args.max_images, reserve_seconds=args.reserve_seconds, output_chars=args.output_chars,
-          keep_image_files=args.keep_image_files, bash_mode=args.bash_mode).run()
+          keep_image_files=args.keep_image_files, bash_mode=args.bash_mode, aids=[aid for aid in AIDS if getattr(args, aid)]).run()
 
 
 if __name__ == "__main__":

@@ -396,3 +396,48 @@ def test_harness_weld_move_tool_offers_optional_rotation():
     weld = {tool["name"]: tool["parameters"] for tool in agent.tool_schemas(task)}
     assert weld["move"]["properties"]["rotation"] == agent.NUMBERS(3) and "rotation" not in weld["move"]["required"]
     assert {op: weld[op] for op in weld if op != "move"} == {op: connect[op] for op in connect if op != "move"}
+
+
+def test_harness_aids_are_separate_switches(tmp_path):
+    """Each aid changes only its own behavior; without switches the harness is unchanged."""
+    class Worlds(Controller):
+        def request(self, op, **kwargs):  # reference force 1 N per held move, the candidate 2 N: a residual the replay must report
+            reply = super().request(op, **kwargs)
+            if "observation" in reply:
+                reply["observation"]["wrench"] = {"force": [(1. if kwargs.get("world") == "reference" else 2.) * (op == "move"), 0., 0.]}
+            return reply
+    plain = agent.Agent(Worlds([], now=lambda: 1000.), workspace=tmp_path / "plain", now=lambda: 1000.)
+    assert plain.system == agent.SYSTEM and "ledger" not in plain.schemas and plain.recitation() == ""
+    plain.execute({"id": "a", "name": "move", "arguments": json.dumps({"world": "reference", "displacement": [0, 0, .01]})})
+    assert plain.episodes[0]["steps"] == []
+
+    controller = Worlds([[]], now=lambda: 1000.)
+    loop = agent.Agent(controller, workspace=tmp_path, aids=["replay", "ledger", "skeptic", "coverage"], now=lambda: 1000.)
+    assert all(agent.AIDS[aid] in loop.system for aid in agent.AIDS) and "ledger" in loop.schemas
+    call = lambda name, **args: loop.execute({"id": "c", "name": name, "arguments": json.dumps(args)})[0]
+    call("grasp", world="reference", pixel=[1, 1])
+    call("move", world="reference", displacement=[0, 0, .02], ticks=10)
+    call("reset", world="reference")
+    call("move", world="reference", displacement=[.01, 0, 0])
+    assert [len(e["steps"]) for e in loop.episodes] == [2, 1] and loop.episodes[0]["ticks"] == 10
+    assert "z [0.000, 0.020]" in loop.coverage() and "2 episodes" in loop.coverage()
+    (tmp_path / "project").mkdir()
+    (tmp_path / "project/scene.xml").write_text("<mujoco/>")
+    before = len(controller.requests)
+    report = call("load_reconstruction")[-1]["text"]
+    assert report.startswith("Replay #1 of 2 recorded reference episodes") and "wrench mean |d| 0.1667, max 1 (reference max 1)" in report
+    assert "first divergence at step 1 (move)" in report
+    sent = [r["op"] for r in controller.requests[before:] if r["op"] != "progress"]
+    assert sent == ["load_reconstruction", "load_reconstruction", "grasp", "move", "load_reconstruction", "move", "load_reconstruction"]
+    assert "worse by more than 10% on episodes none" in call("load_reconstruction")[-1]["text"]
+    assert call("ledger", kind="anomaly", text="force spike at 48 mm")[0]["text"].startswith('{"hypothesis":[],"anomaly":[{"id":"A1"')
+    assert "Open anomalies: A1 (open 0 min) force spike" in loop.recitation()
+    parts = call("submit")
+    assert "candidate of replay #2" in parts[-2]["text"] and parts[-1]["text"].startswith("Independent review")
+    review = [r for r in controller.requests if r["op"] == "inference"][-1]
+    assert review["messages"][0]["content"] == agent.SKEPTIC and "tools" not in review
+    assert '"op":"move"' in review["messages"][1]["content"][2]["text"]
+    assert "anomalies are still open: A1" in call("finish")[0]["text"]
+    call("ledger", kind="anomaly", id="A1", status="resolved", evidence="latch modelled")
+    assert "you have NOT validated" in call("finish")[0]["text"]
+    assert json.loads((tmp_path / "LEDGER.json").read_text())["anomaly"][0]["status"] == "resolved"
