@@ -51,6 +51,17 @@ used" = native wall time ÷ wall limit. How to run experiments: [experiments.md]
   - component use (replay tables, ledger entries, reviews; read from adapter notes and tool calls).
 - n=1 per cell. A component counts as promising only if it is better than control on most levels; per-level differences
   are within run-to-run spread.
+- **Smoke, all four aids, 25 min** (job `64405435`, root `/n/netscratch/qianqian_lab/Lab/aejxie/harness-aids-smoke`, never
+  reported): latch-out, cube-spring-block-mjcf and hand-smooth-mesh.
+  - All three ended without errors and with no tracebacks.
+  - The ledger tool was called 7, 3 and 3 times. The latch-out ledger refuted 2 hypotheses and added a hidden plunger
+    hypothesis.
+  - The audited requests show the ledger and coverage recitations in every turn. Coverage tracked 5 episodes and 245 moves.
+  - Real skeptic reviews ran after submit in 2 runs.
+  - **Replay was not exercised.** The only load in each run came within the last 15 minutes, where replay is skipped by
+    design.
+- **Replay smoke, 45 min** (job `64409616`; same 3 levels, `--replay` only) is running alongside batch A. If it shows a
+  replay bug, the 4 batch-A replay runs are cancelled and rerun on a fixed image.
 
 ## 2026-11-25 05:30 UTC — Inkling 2 Mini self-hosted: service validated, five hard-level configs planned (not launched)
 - **Service:** `scripts/inkling-service.slurm` (llama.cpp b12706 on 2× A100-40GB) serves the official checkpoint in BF16 at
