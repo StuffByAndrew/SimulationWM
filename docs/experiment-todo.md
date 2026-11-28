@@ -59,7 +59,7 @@ failures and are discarded (user rule); the experiment log records each one and 
 - [ ] **Wrench bug, earlier runs:** lever, spring, msd and gear runs before f550e3a showed agents garbage forces (scan
   `experiments/validation/wrench-scan-20261126/`). Flagging them in reports is the user's call; it was asked and is unanswered.
 - [ ] **Not built:** the H4 trace classifier and the dashboard structure summary for gear-train (builder deferred).
-- [ ] **Hydrogen configs** of waves 23 and 24 exist and were not launched (Neon is the default).
+- **Hydrogen: do not run** (user, 2026-11-28). The wave 23/24 Hydrogen configs stay unlaunched.
 
 ## Cable tangles (user, 2026-11-24): designed, to build and queue
 - [ ] Build and queue per [level-designs/cable-tangle-20261124.md](level-designs/cable-tangle-20261124.md): C1 one knotted
