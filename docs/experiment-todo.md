@@ -56,8 +56,11 @@ failures and are discarded (user rule); the experiment log records each one and 
   (rigid, rubber, bimodal); wave 32 bottle (3 of 4 opened). Several sets mix the two Gemini keys; only the key differs.
 - [ ] **Recordings:** runs from jobs submitted before a1a65b1 (2026-11-24 about 07:30 UTC) have no recording. Run
   `experiments/validation/run-video.py RUN_DIR` on a test node before reporting them.
-- [ ] **Wrench bug, earlier runs:** lever, spring, msd and gear runs before f550e3a showed agents garbage forces (scan
-  `experiments/validation/wrench-scan-20261126/`). Flagging them in reports is the user's call; it was asked and is unanswered.
+- [ ] **Wrench bug, earlier runs (user decision 2026-11-28):** flag the 35 runs in
+  `experiments/validation/wrench-affected-runs.json` in reports. Withdraw only the conclusions about those levels (damped
+  lever, spring lever, mass-spring(-damper), early gear-train). The wave 6–8 lever and spring with-wrench vs
+  without-wrench ablations are reported as invalid. Force-sensing conclusions from free-body levels (tunnels, blocks,
+  cloth, boxes) stand.
 - [ ] **Not built:** the H4 trace classifier and the dashboard structure summary for gear-train (builder deferred).
 - **Hydrogen: do not run** (user, 2026-11-28). The wave 23/24 Hydrogen configs stay unlaunched.
 

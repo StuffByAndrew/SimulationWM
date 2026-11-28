@@ -1,0 +1,448 @@
+{
+ "source": "experiments/validation/wrench-scan-20261126/wrench-scan.jsonl (results explorer job 63779902)",
+ "bug": "public wrench on point-grasped jointed bodies reported joint-blocked constraint rows (1e4-1e16 N); fixed in f550e3a (2026-11-26)",
+ "decision": "user 2026-11-28 (option 2, scoped): flag every listed run in reports; withdraw only the conclusions about these levels (damped lever, spring lever, mass-spring(-damper), early gear-train): in particular the wave 6-8 lever and spring with-wrench vs without-wrench ablations are reported as invalid. Force-sensing conclusions from other levels (free bodies: tunnels, blocks, cloth, boxes) stand. Other uses of the listed runs keep a caveat.",
+ "invalid_ablations": [
+  "wave 6-8 damped lever and spring lever: with wrench vs without wrench (w6/w7/w8 *-hard-base vs *-hard-nowrench, incl. replicates)"
+ ],
+ "runs": [
+  {
+   "run": "w5-spring-hard-noaction-20261103-001",
+   "model": "gpt-6-astra",
+   "over_1e3": {
+    "reconstruction": 13
+   },
+   "readings": {
+    "reconstruction": 22
+   },
+   "max_n": 28078.95406392822
+  },
+  {
+   "run": "w1-lever-base-20261102-001",
+   "model": "gpt-6-astra",
+   "over_1e3": {
+    "reference": 5
+   },
+   "readings": {
+    "reference": 7
+   },
+   "max_n": 40814.87374706598
+  },
+  {
+   "run": "w1-lever-base-20261102-002",
+   "model": "gpt-6-astra",
+   "over_1e3": {
+    "reference": 48,
+    "reconstruction": 6
+   },
+   "readings": {
+    "reference": 50,
+    "reconstruction": 8
+   },
+   "max_n": 247965.17935758954
+  },
+  {
+   "run": "w1-lever-base-20261102-003",
+   "model": "gpt-6-astra",
+   "over_1e3": {
+    "reference": 209,
+    "reconstruction": 185
+   },
+   "readings": {
+    "reference": 220,
+    "reconstruction": 195
+   },
+   "max_n": 132179.3595564212
+  },
+  {
+   "run": "w1-lever-hint-20261102-001",
+   "model": "gpt-6-astra",
+   "over_1e3": {
+    "reference": 36
+   },
+   "readings": {
+    "reference": 38
+   },
+   "max_n": 86307.77036750826
+  },
+  {
+   "run": "w1-lever-hint-20261102-002",
+   "model": "gpt-6-astra",
+   "over_1e3": {
+    "reference": 12,
+    "reconstruction": 6
+   },
+   "readings": {
+    "reference": 27,
+    "reconstruction": 21
+   },
+   "max_n": 43627.543820951054
+  },
+  {
+   "run": "w1-lever-hint-20261102-003",
+   "model": "gpt-6-astra",
+   "over_1e3": {
+    "reference": 169,
+    "reconstruction": 87
+   },
+   "readings": {
+    "reference": 288,
+    "reconstruction": 191
+   },
+   "max_n": 162933.604891784
+  },
+  {
+   "run": "w1-spring-base-20261102-001",
+   "model": "gpt-6-astra",
+   "over_1e3": {
+    "reference": 5,
+    "reconstruction": 0
+   },
+   "readings": {
+    "reference": 8,
+    "reconstruction": 2
+   },
+   "max_n": 8733.905920270246
+  },
+  {
+   "run": "w1-spring-base-20261102-002",
+   "model": "gpt-6-astra",
+   "over_1e3": {
+    "reference": 10,
+    "reconstruction": 0
+   },
+   "readings": {
+    "reference": 44,
+    "reconstruction": 23
+   },
+   "max_n": 26223.77382985476
+  },
+  {
+   "run": "w1-spring-base-20261102-003",
+   "model": "gpt-6-astra",
+   "over_1e3": {
+    "reference": 343,
+    "reconstruction": 287
+   },
+   "readings": {
+    "reference": 385,
+    "reconstruction": 365
+   },
+   "max_n": 69215.39066330512
+  },
+  {
+   "run": "w2-lever-hard-base-20261103-001",
+   "model": "gpt-6-astra",
+   "over_1e3": {
+    "reference": 179,
+    "reconstruction": 35
+   },
+   "readings": {
+    "reference": 192,
+    "reconstruction": 39
+   },
+   "max_n": 61386.842008780965
+  },
+  {
+   "run": "w2-lever-hard-base-20261103-002",
+   "model": "gpt-6-astra",
+   "over_1e3": {
+    "reference": 239,
+    "reconstruction": 211
+   },
+   "readings": {
+    "reference": 313,
+    "reconstruction": 285
+   },
+   "max_n": 221106.02277142074
+  },
+  {
+   "run": "w2-lever-hard-hint-20261103-001",
+   "model": "gpt-6-astra",
+   "over_1e3": {
+    "reference": 182,
+    "reconstruction": 177
+   },
+   "readings": {
+    "reference": 254,
+    "reconstruction": 252
+   },
+   "max_n": 82777.51380135177
+  },
+  {
+   "run": "w20-msd-damper-hidden-20261116-001",
+   "model": "gpt-6-astra",
+   "over_1e3": {
+    "reference": 74,
+    "reconstruction": 117
+   },
+   "readings": {
+    "reference": 460,
+    "reconstruction": 459
+   },
+   "max_n": 3804.520375604605
+  },
+  {
+   "run": "w20-msd-damper-visible-20261116-001",
+   "model": "gpt-6-astra",
+   "over_1e3": {
+    "reference": 165,
+    "reconstruction": 66
+   },
+   "readings": {
+    "reference": 537,
+    "reconstruction": 300
+   },
+   "max_n": 4301.163083464154
+  },
+  {
+   "run": "w20-msd-spring-hidden-20261116-001",
+   "model": "gpt-6-astra",
+   "over_1e3": {
+    "reference": 87,
+    "reconstruction": 99
+   },
+   "readings": {
+    "reference": 303,
+    "reconstruction": 319
+   },
+   "max_n": 6689.623865120272
+  },
+  {
+   "run": "w20-msd-spring-visible-20261116-001",
+   "model": "gpt-6-astra",
+   "over_1e3": {
+    "reference": 70,
+    "reconstruction": 0
+   },
+   "readings": {
+    "reference": 241,
+    "reconstruction": 46
+   },
+   "max_n": 4303.710831773554
+  },
+  {
+   "run": "w20-msd-spring-visible-20261116-002",
+   "model": "gpt-6-astra",
+   "over_1e3": {
+    "reference": 41,
+    "reconstruction": 40
+   },
+   "readings": {
+    "reference": 304,
+    "reconstruction": 315
+   },
+   "max_n": 3605.5517863484865
+  },
+  {
+   "run": "w20-msd-spring-visible-lit-20261116-001",
+   "model": "gpt-6-astra",
+   "over_1e3": {
+    "reference": 233,
+    "reconstruction": 142
+   },
+   "readings": {
+    "reference": 610,
+    "reconstruction": 436
+   },
+   "max_n": 5336.6772529518685
+  },
+  {
+   "run": "w20-msd-spring-visible-lit-r2-20261116-001",
+   "model": "gpt-6-astra",
+   "over_1e3": {
+    "reference": 51
+   },
+   "readings": {
+    "reference": 445
+   },
+   "max_n": 1268.6969346574672
+  },
+  {
+   "run": "w20-msd-spring-visible-lit-r2-20261118-001",
+   "model": "gpt-6-astra",
+   "over_1e3": {
+    "reference": 207,
+    "reconstruction": 130
+   },
+   "readings": {
+    "reference": 572,
+    "reconstruction": 396
+   },
+   "max_n": 9532.42830415706
+  },
+  {
+   "run": "w20-msd-spring-visible-r2-20261116-001",
+   "model": "gpt-6-astra",
+   "over_1e3": {
+    "reference": 63,
+    "reconstruction": 52
+   },
+   "readings": {
+    "reference": 677,
+    "reconstruction": 199
+   },
+   "max_n": 5000.000255836185
+  },
+  {
+   "run": "w28-gear-recon-20261126-001",
+   "model": "gemini-4-neon",
+   "over_1e3": {
+    "reference": 120
+   },
+   "readings": {
+    "reference": 131
+   },
+   "max_n": 3926125718347358.5
+  },
+  {
+   "run": "w3-spring-hard-base-20261103-001",
+   "model": "gpt-6-astra",
+   "over_1e3": {
+    "reference": 718,
+    "reconstruction": 716
+   },
+   "readings": {
+    "reference": 736,
+    "reconstruction": 736
+   },
+   "max_n": 44654.06237018327
+  },
+  {
+   "run": "w5-lever-hard-noaction-20261103-002",
+   "model": "gpt-6-astra",
+   "over_1e3": {
+    "reconstruction": 19
+   },
+   "readings": {
+    "reconstruction": 24
+   },
+   "max_n": 5445.282953939098
+  },
+  {
+   "run": "w6-spring-hard-base-20261104-001",
+   "model": "gpt-6-astra",
+   "over_1e3": {
+    "reference": 140,
+    "reconstruction": 58
+   },
+   "readings": {
+    "reference": 181,
+    "reconstruction": 81
+   },
+   "max_n": 53239.677639586844
+  },
+  {
+   "run": "w6-spring-hard-base-r2-20261104-001",
+   "model": "gpt-6-astra",
+   "over_1e3": {
+    "reference": 112,
+    "reconstruction": 123
+   },
+   "readings": {
+    "reference": 125,
+    "reconstruction": 140
+   },
+   "max_n": 46805.893047761354
+  },
+  {
+   "run": "w6-spring-hard-base-r3-20261106-001",
+   "model": "gpt-6-astra",
+   "over_1e3": {
+    "reference": 116,
+    "reconstruction": 111
+   },
+   "readings": {
+    "reference": 123,
+    "reconstruction": 122
+   },
+   "max_n": 70779.47274488035
+  },
+  {
+   "run": "w7-spring-hard-noaction-20261104-001",
+   "model": "gpt-6-astra",
+   "over_1e3": {
+    "reconstruction": 6
+   },
+   "readings": {
+    "reconstruction": 7
+   },
+   "max_n": 14639.442919957073
+  },
+  {
+   "run": "w7-spring-hard-noaction-mass-20261104-001",
+   "model": "gpt-6-astra",
+   "over_1e3": {
+    "reconstruction": 7
+   },
+   "readings": {
+    "reconstruction": 8
+   },
+   "max_n": 7841.698465793113
+  },
+  {
+   "run": "w8-lever-hard-base-20261104-001",
+   "model": "gpt-6-astra",
+   "over_1e3": {
+    "reference": 137,
+    "reconstruction": 105
+   },
+   "readings": {
+    "reference": 147,
+    "reconstruction": 114
+   },
+   "max_n": 213667.6210273045
+  },
+  {
+   "run": "w8-lever-hard-base-r2-20261104-001",
+   "model": "gpt-6-astra",
+   "over_1e3": {
+    "reference": 121,
+    "reconstruction": 126
+   },
+   "readings": {
+    "reference": 148,
+    "reconstruction": 153
+   },
+   "max_n": 136049.17361140045
+  },
+  {
+   "run": "w8-lever-hard-base-r3-20261106-001",
+   "model": "gpt-6-astra",
+   "over_1e3": {
+    "reference": 113,
+    "reconstruction": 101
+   },
+   "readings": {
+    "reference": 160,
+    "reconstruction": 129
+   },
+   "max_n": 222554.8491794769
+  },
+  {
+   "run": "w9-lever-hard-noaction-mass-hint-r3-20261106-001",
+   "model": "gpt-6-astra",
+   "over_1e3": {
+    "reconstruction": 6
+   },
+   "readings": {
+    "reconstruction": 7
+   },
+   "max_n": 34320.758177477226
+  },
+  {
+   "run": "w28-gear-deep-20261125-001",
+   "model": "gemini-4-neon",
+   "over_1e3": {
+    "reference": 655,
+    "reconstruction": 358
+   },
+   "readings": {
+    "reference": 657,
+    "reconstruction": 861
+   },
+   "max_n": 1.5845073236034702e+16
+  }
+ ],
+ "note": "No-interaction runs appear because their agents saw the same bad readings on jointed models in their own reconstruction world."
+}

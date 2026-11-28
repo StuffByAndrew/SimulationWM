@@ -188,6 +188,16 @@ used" = native wall time ÷ wall limit. How to run experiments: [experiments.md]
   `63480090`).
 - The maintenance move to lab (job `63470430`) is running; netscratch was writable again at 19:59 UTC.
 
+## 2026-11-28 — Decisions: no Hydrogen; wrench-bug runs flagged, conclusions withdrawn only for the affected levels
+- **Hydrogen:** do not run (user). The wave 23/24 Hydrogen configs stay unlaunched.
+- **Jointed-body wrench bug, runs before f550e3a** (user, option 2 scoped): the 35 runs in
+  `experiments/validation/wrench-affected-runs.json` (from the results explorer's scan) are flagged in reports.
+  - Withdraw only the conclusions about those levels: damped lever, spring lever, mass-spring(-damper) and the early
+    gear-train runs. The wave 6–8 lever and spring with-wrench vs without-wrench ablations are reported as invalid.
+  - Force-sensing conclusions from free-body levels (tunnels, blocks, cloth, boxes) stand.
+  - No-interaction runs appear in the list because their agents saw the bad readings on jointed models in their own
+    reconstruction world.
+
 ## 2026-11-27 19:30 UTC — Batch wrap-up: every planned condition has a complete run
 - `w23-fixture-rubber-neon-20261125-002` **completed** after its checkpoint resume: agent finish at 337 run-minutes,
   2 submissions. It was the last run.
