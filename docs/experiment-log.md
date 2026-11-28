@@ -99,6 +99,18 @@ used" = native wall time ÷ wall limit. How to run experiments: [experiments.md]
     evaluator `964c6d4e8c80`, the same evaluator as every other arm; inspection clean.
   - The 4 batch-A replay runs (`-001`) are discarded as infrastructure failures and rerun as `-002` on this record. The
     4 batch-B replay runs use it too.
+- **Second replay fix, local replay:**
+  - `w33-cube-spring-block-mjcf-replay-20261128-002` produced a real replay table: no extra evaluations, camera restored.
+    But controller actions take about 4 s each, so the 150 s cap covered only 37 of one episode's 57 actions. That gives
+    no complete episode, so no score and no comparison.
+  - Replay now runs in a local copy of the reconstruction world inside the sandbox: `Simulation` plus `public_observation`
+    with the task's `public_tool_config`, exactly as `tools/local_controller` does (exact-equality test). No controller
+    action, tick or evaluation.
+  - Tests: `tests/test_sandbox_agent.py` + `tests/test_local_controller.py` 21 passed (job `64420121`).
+  - The record `trusted-image-isolated-aids-replay.json` was rebuilt (job `64420127`): agent `9bc5f78daf96`, evaluator
+    `964c6d4e8c80` unchanged, inspection clean.
+  - The `-002` replay runs are discarded too. Batch-A replay reruns are `-003`; the batch-B replay runs stay `-001` on
+    the new record.
 
 ## 2026-11-25 05:30 UTC — Inkling 2 Mini self-hosted: service validated, five hard-level configs planned (not launched)
 - **Service:** `scripts/inkling-service.slurm` (llama.cpp b12706 on 2× A100-40GB) serves the official checkpoint in BF16 at

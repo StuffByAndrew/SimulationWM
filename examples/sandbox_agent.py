@@ -99,10 +99,9 @@ PARAMETERS = {
 # harness above). Each adds its own line to the system prompt under "Harness aids".
 AIDS = {
     "replay": "- After every load_reconstruction, the harness automatically replays your most recent reference-world episodes (the physical "
-              "actions you ran there since a reset or the session start) against the loaded candidate in the reconstruction world, then "
-              "resets the reconstruction world, and reports per-episode residuals of the non-image observations (and of the final depth image when "
-              "depth is offered) together with a comparison against your best earlier candidate. Replays use reconstruction-world "
-              "physics and wall time.",
+              "actions you ran there since a reset or the session start) against the loaded candidate in a local copy of the "
+              "reconstruction world inside your sandbox (the controller's worlds are untouched), and reports per-episode residuals of the non-image observations (and of the final depth image when "
+              "depth is offered) together with a comparison against your best earlier candidate. Replays take wall time.",
     "ledger": "- The `ledger` tool keeps your hypotheses and anomalies in /workspace/LEDGER.json, and a short summary of it is appended to "
               "every turn. Keep at least three competing hypotheses about the behavior that matters most, including at least one that "
               "posits structure you have not directly observed, and record the experiment that would tell them apart. Record every "
@@ -449,13 +448,6 @@ class Agent:
         self.episodes, self.camera_pose = [{"id": 1, "start": 0.0, "camera": None, "steps": [], "ticks": 0, "depth": None}], {}
         self.replays, self.loads, self.ledger = {}, 0, {"hypothesis": [], "anomaly": []}
         self.started = now()
-        calibration = self.task["observation"].get("calibration")
-        if calibration and "camera" in self.task["actions"]:  # the fixed camera as a camera action (up is +z), restored before replays
-            pose = calibration["world_from_camera"]
-            position = [pose[i][3] for i in range(3)]
-            self.default_camera = {"pos": position, "lookat": [position[i] - pose[i][2] for i in range(3)]}
-        else:
-            self.default_camera = None
         move = self.task["action_schema"].get("move")
         self.default_ticks = move["ticks"] if isinstance(move, dict) and isinstance(move.get("ticks"), int) else 20
         self.schemas = {tool["name"]: tool["parameters"] for tool in self.tools}
@@ -606,7 +598,7 @@ class Agent:
                     load = dict(entrypoint=args.get("entrypoint", "scene.xml"), camera=args.get("camera", "fixed"))
                     response = self.client.load_reconstruction(project, **load)
                     if "replay" in self.aids:
-                        report, response = self.replay(project, response)
+                        report, response = self.replay(project, load, response)
                         extra.append(text(report))
             else:
                 response = self.client.request(name, **args)
@@ -730,7 +722,7 @@ class Agent:
             lines.append("%d distinct camera poses." % len(views))
         return "\n".join(lines)
 
-    def replay(self, project, response):
+    def replay(self, project, load, response):
         """Replay recent reference episodes against the just-loaded candidate; returns (report, response to show)."""
         if self.left() - self.reserve < 900:
             return "Replay skipped: less than 15 minutes of wall time remain.", response
@@ -743,30 +735,35 @@ class Agent:
                 total += episode["ticks"]
         if not chosen:
             return "Replay: no reference episode with a physical action has been recorded yet.", response
-        # A reset restores the loaded candidate's initial state; reloading would trigger a researcher evaluation per load.
-        assert "reset" in self.task["actions"], "the replay aid needs reconstruction-world resets"
+        # Replays run in a local copy of the reconstruction world inside the sandbox (the simulation code and public settings
+        # the reconstruction world uses, as tools/local_controller does): no controller action, tick or researcher evaluation.
+        from sim2sim.candidate_worker import public_observation
+        from sim2sim.simulation import Simulation
+        config = dict(self.task["public_tool_config"], camera=load["camera"], rgb=False)  # rgb is never compared
         self.loads += 1
         started, lines, scores, step_seconds = time.monotonic(), [], {}, float(self.task.get("seconds_per_tick") or 0)
-        movable = "camera" in self.task["actions"]
         for episode in reversed(chosen):
             if time.monotonic() - started > REPLAY_SECONDS:
                 lines.append("episode %d: not replayed (replay time limit reached)" % episode["id"])
                 continue
-            self.client.request("reset", world="reconstruction")
-            if movable and (episode["camera"] or self.default_camera):
-                self.client.request("camera", world="reconstruction", **(episode["camera"] or self.default_camera))
+            world = Simulation(Path(project) / load["entrypoint"], config)
             observed, used, stop, last = [], 0, None, {}
-            for index, step in enumerate(episode["steps"]):
-                if time.monotonic() - started > REPLAY_SECONDS or used >= REPLAY_TICKS:
-                    stop = "replay limit reached"
-                    break
-                try:
-                    last = self.client.request(step["op"], world="reconstruction", **step["args"])["observation"]
-                except RuntimeError as exc:
-                    stop = "step %d (%s) was rejected: %s" % (index, step["op"], str(exc)[:150])
-                    break
-                observed.append(numeric_fields(last))
-                used += self.ticks(step["op"], step["args"])
+            try:
+                if episode["camera"]:  # the reference camera pose when the episode began (camera poses persist across resets)
+                    world.action({"op": "camera", **episode["camera"]})
+                for index, step in enumerate(episode["steps"]):
+                    if time.monotonic() - started > REPLAY_SECONDS or used >= REPLAY_TICKS:
+                        stop = "replay limit reached"
+                        break
+                    try:
+                        last = public_observation(world.action(dict(step["args"], op=step["op"])), config)
+                    except (ValueError, RuntimeError) as exc:
+                        stop = "step %d (%s) was rejected: %s" % (index, step["op"], str(exc)[:150])
+                        break
+                    observed.append(numeric_fields(last))
+                    used += self.ticks(step["op"], step["args"])
+            finally:
+                world.close()
             channels, first = compare_episode([step["observed"] for step in episode["steps"][:len(observed)]], observed)
             relative = {channel: min(mean / (scale + 1e-9), 10.0) for channel, (mean, peak, scale) in channels.items()}
             parts = ["%s mean |d| %.4g, max %.4g (reference max %.4g)" % (channel, *channels[channel])
@@ -785,13 +782,10 @@ class Agent:
                 episode["id"], clock(episode["start"]), len(observed), len(episode["steps"]), used * step_seconds, "; ".join(parts) or "no comparable channel",
                 "first divergence at step %d (%s)" % (first, episode["steps"][first]["op"]) if first is not None else "no divergence above 10% of the reference range",
                 "; stopped: " + stop if stop else ""))
-        response = self.client.request("reset", world="reconstruction")
-        if movable and (self.camera_pose.get("reconstruction") or self.default_camera):
-            response = self.client.request("camera", world="reconstruction", **(self.camera_pose.get("reconstruction") or self.default_camera))
         self.replays[self.loads] = {"digest": project_digest(project), "scores": scores}
         summary = "mean relative residual %.4g over %d complete episodes" % (sum(scores.values()) / len(scores), len(scores)) if scores else "no complete episode"
-        lines.insert(0, "Replay #%d of %d recorded reference episodes against this candidate (%s; %.0f s). The reconstruction world was reset afterwards%s."
-                     % (self.loads, len(chosen), summary, time.monotonic() - started, " and your reconstruction camera pose restored" if movable else ""))
+        lines.insert(0, "Replay #%d of %d recorded reference episodes against this candidate (%s; %.0f s), run in a local copy of the "
+                     "reconstruction world; the controller's reconstruction world is untouched." % (self.loads, len(chosen), summary, time.monotonic() - started))
         earlier = [(sum(r["scores"][e] for e in common) / len(common), load, common) for load, r in self.replays.items() if load != self.loads
                    for common in [sorted(r["scores"].keys() & scores.keys())] if common]
         if earlier:

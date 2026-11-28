@@ -412,23 +412,32 @@ def test_harness_aids_are_separate_switches(tmp_path):
     assert plain.episodes[0]["steps"] == []
 
     controller = Worlds([[]], now=lambda: 1000.)
+    # Replays run the agent's project in a local copy of the reconstruction world: a real scene and public settings.
+    controller.task["public_tool_config"] = {"width": 160, "height": 120, "wrench": True, "depth": True, "default_ticks": 20, "timestep": .002,
+                                             "grasp_solref": [.01, 1], "grasp_solimp": [.9, .95, .001, .5, 2]}
     loop = agent.Agent(controller, workspace=tmp_path, aids=["replay", "ledger", "skeptic", "coverage"], now=lambda: 1000.)
     assert all(agent.AIDS[aid] in loop.system for aid in agent.AIDS) and "ledger" in loop.schemas
+    scene = Path(__file__).resolve().parents[1] / "environments/blocks/scene.xml"
+    from sim2sim.simulation import Simulation
+    probe = Simulation(scene, dict(controller.task["public_tool_config"], camera="fixed"))
+    pixel = next([u, v] for v in range(0, 120, 4) for u in range(0, 160, 4) if probe._raycast([u, v]) is not None)  # a movable block
+    probe.close()
     call = lambda name, **args: loop.execute({"id": "c", "name": name, "arguments": json.dumps(args)})[0]
-    call("grasp", world="reference", pixel=[1, 1])
+    call("grasp", world="reference", pixel=pixel)
     call("move", world="reference", displacement=[0, 0, .02], ticks=10)
     call("reset", world="reference")
+    call("grasp", world="reference", pixel=pixel)
     call("move", world="reference", displacement=[.01, 0, 0])
-    assert [len(e["steps"]) for e in loop.episodes] == [2, 1] and loop.episodes[0]["ticks"] == 10
+    assert [len(e["steps"]) for e in loop.episodes] == [2, 2] and loop.episodes[0]["ticks"] == 10
     assert "z [0.000, 0.020]" in loop.coverage() and "2 episodes" in loop.coverage()
     (tmp_path / "project").mkdir()
-    (tmp_path / "project/scene.xml").write_text("<mujoco/>")
+    (tmp_path / "project/scene.xml").write_text(scene.read_text())
     before = len(controller.requests)
     report = call("load_reconstruction")[-1]["text"]
-    assert report.startswith("Replay #1 of 2 recorded reference episodes") and "wrench mean |d| 0.1667, max 1 (reference max 1)" in report
-    assert "first divergence at step 1 (move)" in report
+    assert report.startswith("Replay #1 of 2 recorded reference episodes") and "local copy of the reconstruction world" in report
+    assert "wrench mean |d|" in report and "complete episodes" in report and "stopped" not in report
     sent = [r["op"] for r in controller.requests[before:] if r["op"] != "progress"]
-    assert sent == ["load_reconstruction", "reset", "grasp", "move", "reset", "move", "reset"]  # one load: one researcher evaluation
+    assert sent == ["load_reconstruction"]  # replays never touch the controller: no ticks and one researcher evaluation per load
     assert "worse by more than 10% on episodes none" in call("load_reconstruction")[-1]["text"]
     assert call("ledger", kind="anomaly", text="force spike at 48 mm")[0]["text"].startswith('{"hypothesis":[],"anomaly":[{"id":"A1"')
     assert "Open anomalies: A1 (open 0 min) force spike" in loop.recitation()

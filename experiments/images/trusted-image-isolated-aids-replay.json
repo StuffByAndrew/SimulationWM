@@ -30,10 +30,10 @@
     },
     "agent": {
       "tag": "localhost/sim2sim-agent:latest",
-      "image_id": "316d65c4716c02177f5f85b06a584702ea753cf5a311825b22400b7e681ab91e",
-      "archive": "/n/holylabs/LABS/qianqian_lab/Lab/aejxie/sim2sim-images/sim2sim-agent-316d65c4716c.tar",
-      "archive_sha256": "718981be9d2705b2d8e78070ec57e5b616257c95b3b339178b33b69b188bb7a4",
-      "archive_bytes": 951705088,
+      "image_id": "9bc5f78daf9649873a221e398e10cf93bf9bacbce72d03f11fbcac6adbc082c8",
+      "archive": "/n/holylabs/LABS/qianqian_lab/Lab/aejxie/sim2sim-images/sim2sim-agent-9bc5f78daf96.tar",
+      "archive_sha256": "5432459c77b868fa57ccf0ddbae4fb56dce123e52aa3d44dce691bf332a1d007",
+      "archive_bytes": 951704576,
       "labels": {
         "io.buildah.version": "1.33.14",
         "sim2sim.image-role": "agent"
@@ -107,13 +107,13 @@
       }
     }
   },
-  "built_job": "64415202",
+  "built_job": "64420127",
   "node": "holy8a24101.rc.fas.harvard.edu",
-  "built_at_utc": "2026-11-28T09:56:10.009628+00:00",
+  "built_at_utc": "2026-11-28T10:41:34.206696+00:00",
   "containerfile": "Containerfile.aids",
   "containerfile_sha256": "2093ac0f2c773d8c6d5ac83680495de9c1445643d006c77d437bcd057c1c30b0",
   "base_record": "/n/home00/aejxie/sim2sim/.claude/worktrees/harness-analysis/experiments/images/trusted-image-isolated-aids.json",
   "base_agent_image_id": "fde12c858de4ff4e06de4d84802388c1af6a380c50574152e17d3432bd114417",
-  "git_head": "0981fd48c75a12c591b1da13a52f640d10461a6f",
+  "git_head": "f51a97ecae43abd6f5b72b2f2a1826ff34d84bf8",
   "note": "Working tree may be uncommitted; the image IDs are the trust anchors."
 }
