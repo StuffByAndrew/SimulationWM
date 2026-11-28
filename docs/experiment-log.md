@@ -60,8 +60,19 @@ used" = native wall time ÷ wall limit. How to run experiments: [experiments.md]
   - Real skeptic reviews ran after submit in 2 runs.
   - **Replay was not exercised.** The only load in each run came within the last 15 minutes, where replay is skipped by
     design.
-- **Replay smoke, 45 min** (job `64409616`; same 3 levels, `--replay` only) is running alongside batch A. If it shows a
-  replay bug, the 4 batch-A replay runs are cancelled and rerun on a fixed image.
+- **Replay bug, found live; replay arm moved to a new image:**
+  - The replay smoke (job `64409616`) was cancelled: its loads came too late to replay.
+  - In `w33-cloth-holes-replay-20261128-001`, replay reloaded the candidate before each episode. Every
+    `load_reconstruction` runs the researcher candidate-change evaluation (frozen clock, 608 s on cloth), so one replay
+    would take hours of real time.
+  - Fix (`0981fd4`): reset the reconstruction world between episodes instead. One agent load now means one evaluation,
+    as in every other arm.
+  - Tests: 17 passed (job `64415034`).
+  - **Replay record** `experiments/images/trusted-image-isolated-aids-replay.json` (job `64415202`). It is derived with
+    `Containerfile.aids` from the aids agent image, with only `sandbox_agent.py` replaced. Agent `316d65c4716c`,
+    evaluator `964c6d4e8c80`, the same evaluator as every other arm; inspection clean.
+  - The 4 batch-A replay runs (`-001`) are discarded as infrastructure failures and rerun as `-002` on this record. The
+    4 batch-B replay runs use it too.
 
 ## 2026-11-25 05:30 UTC — Inkling 2 Mini self-hosted: service validated, five hard-level configs planned (not launched)
 - **Service:** `scripts/inkling-service.slurm` (llama.cpp b12706 on 2× A100-40GB) serves the official checkpoint in BF16 at

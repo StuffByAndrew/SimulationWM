@@ -1,0 +1,119 @@
+{
+  "images": {
+    "evaluator": {
+      "tag": "localhost/sim2sim:latest",
+      "image_id": "964c6d4e8c802374f04c48d522ea9d939f9b3b527c0bee56acf47243f6cbf2e1",
+      "archive": "/n/holylabs/LABS/qianqian_lab/Lab/aejxie/sim2sim-images/sim2sim-evaluator-964c6d4e8c80.tar",
+      "archive_sha256": "aa075df890656174858a264da993db6ac5726b12209b83c43b6a5ef96dbb4f66",
+      "archive_bytes": 956489728,
+      "labels": {
+        "io.buildah.version": "1.33.14",
+        "sim2sim.image-role": "evaluator"
+      },
+      "inspection": {
+        "forbidden_hits": [],
+        "env_names": [
+          "GPG_KEY",
+          "HOME",
+          "HOSTNAME",
+          "LANG",
+          "MUJOCO_GL",
+          "PATH",
+          "PYTHONDONTWRITEBYTECODE",
+          "PYTHON_SHA256",
+          "PYTHON_VERSION",
+          "container"
+        ],
+        "root_read_only": true,
+        "uid": 65532
+      }
+    },
+    "agent": {
+      "tag": "localhost/sim2sim-agent:latest",
+      "image_id": "316d65c4716c02177f5f85b06a584702ea753cf5a311825b22400b7e681ab91e",
+      "archive": "/n/holylabs/LABS/qianqian_lab/Lab/aejxie/sim2sim-images/sim2sim-agent-316d65c4716c.tar",
+      "archive_sha256": "718981be9d2705b2d8e78070ec57e5b616257c95b3b339178b33b69b188bb7a4",
+      "archive_bytes": 951705088,
+      "labels": {
+        "io.buildah.version": "1.33.14",
+        "sim2sim.image-role": "agent"
+      },
+      "inspection": {
+        "forbidden_hits": [],
+        "env_names": [
+          "GPG_KEY",
+          "HOME",
+          "HOSTNAME",
+          "LANG",
+          "MUJOCO_GL",
+          "PATH",
+          "PYTHONDONTWRITEBYTECODE",
+          "PYTHON_SHA256",
+          "PYTHON_VERSION",
+          "container"
+        ],
+        "root_read_only": true,
+        "uid": 65532,
+        "agent_files": [
+          "sandbox_agent.py"
+        ],
+        "agent_modules": [
+          "__init__",
+          "candidate_worker",
+          "client",
+          "predictor",
+          "robots",
+          "simulation",
+          "submission"
+        ],
+        "excluded_modules": [
+          "audit",
+          "baselines",
+          "bottle",
+          "candidate_history",
+          "cli",
+          "cloth",
+          "compact",
+          "dashboard",
+          "dashboard_view",
+          "dev_rpc",
+          "dev_transport",
+          "dev_worker",
+          "devrunner",
+          "die",
+          "evaluation",
+          "experiments",
+          "fixture",
+          "fixture_view",
+          "force_profile",
+          "gear_train",
+          "inspector",
+          "inspector_worker",
+          "launcher",
+          "monitor",
+          "perturbation",
+          "plotting",
+          "primitive_metrics",
+          "realtime",
+          "replay",
+          "runtime",
+          "sam3d",
+          "tabletop",
+          "worker"
+        ],
+        "excluded_hits": [],
+        "scanned_files": 18771,
+        "unreadable_files": 12
+      }
+    }
+  },
+  "built_job": "64415202",
+  "node": "holy8a24101.rc.fas.harvard.edu",
+  "built_at_utc": "2026-11-28T09:56:10.009628+00:00",
+  "containerfile": "Containerfile.aids",
+  "containerfile_sha256": "2093ac0f2c773d8c6d5ac83680495de9c1445643d006c77d437bcd057c1c30b0",
+  "base_record": "/n/home00/aejxie/sim2sim/.claude/worktrees/harness-analysis/experiments/images/trusted-image-isolated-aids.json",
+  "base_agent_image_id": "fde12c858de4ff4e06de4d84802388c1af6a380c50574152e17d3432bd114417",
+  "git_head": "0981fd48c75a12c591b1da13a52f640d10461a6f",
+  "note": "Working tree may be uncommitted; the image IDs are the trust anchors."
+}
