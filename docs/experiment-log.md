@@ -132,6 +132,16 @@ used" = native wall time ÷ wall limit. How to run experiments: [experiments.md]
     `964c6d4e8c80` unchanged, inspection clean.
   - The `-002` replay runs are discarded too. Batch-A replay reruns are `-003`; the batch-B replay runs stay `-001` on
     the new record.
+- **Launched, runner, about 10:50 UTC:**
+  - `-002` jobs `64415691` and `64415694` were cancelled and their 4 runs deleted
+    (`~/sim2sim-maintenance/discard-killed-runs-20261128.log`).
+  - The batch-B replay jobs were held while the record was rebuilt, then released with their `afterany` dependency
+    intact. `podman-job.sh` reads the record file at job start, so they load agent `9bc5f78daf96`.
+  - The `-003` runs were prepared on sapphire (job `64420413`); sources are identical to each level's control.
+  - latch-out-replay-003: kempner_cpu `64420462`.
+  - hand-smooth-mesh, cloth-holes and cube-spring-block-mjcf replay-003: sapphire `64420467` (3 runs, 30 CPU / 72 GB, 14 h;
+    test was at its 5-job QoS).
+  - Both jobs loaded agent `9bc5f78daf96`.
 
 ## 2026-11-25 05:30 UTC — Inkling 2 Mini self-hosted: service validated, five hard-level configs planned (not launched)
 - **Service:** `scripts/inkling-service.slurm` (llama.cpp b12706 on 2× A100-40GB) serves the official checkpoint in BF16 at
