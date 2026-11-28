@@ -86,6 +86,27 @@ used" = native wall time ÷ wall limit. How to run experiments: [experiments.md]
   | marble-heavy-hint | `64410368`, `64410369`, `64410370` |
   | bottle-contents-1grasp | `64410371`, `64410375`, `64410378` |
   | hand-spiky | test `64410379`, `64410382` |
+- **Replay arm moved to the fixed image (about 10:00 UTC):** the 4 batch-A `-replay-20261128-001` runs were stopped.
+  - How each was stopped:
+    - latch-out: its job `64410324` was cancelled.
+    - cloth, cube and hand-smooth-mesh: only their controllers were stopped inside the shared jobs. The orphaned container
+      launchers were cleaned up, and the other arms kept running.
+  - The 4 run directories were then discarded per the killed-run rule (`~/sim2sim-maintenance/discard-killed-runs-20261128.log`).
+  - Batch-A reruns, `w33-<level>-replay-20261128-002`, on `trusted-image-isolated-aids-replay.json` (agent `316d65c4716c`;
+    evaluator unchanged). Prepare job `64415659`; sources identical to each level's control.
+    - latch-out: kempner_cpu `64415691`.
+    - hand-smooth-mesh, cloth-holes and cube-spring-block-mjcf: test `64415694`.
+    - Both started at once and loaded agent `316d65c4716c`.
+  - Batch B: the 4 pending jobs that held a replay run (`64410364`, `64410368`, `64410371`, `64410379`) were cancelled and
+    replaced, with the same `afterany` dependency on the 13 batch-A jobs (`experiments/validation/w33-replay-jobs-20261128.txt`).
+    - Non-replay runs, on the aids record:
+      - marble control `64415697`;
+      - bottle control `64415699`;
+      - hand-spiky control and ledger `64415701`.
+    - Replay `-001` runs, on the replay record:
+      - tetra `64415706`;
+      - marble and bottle `64415709`;
+      - hand-spiky `64415721`.
 - **Replay bug, found live; replay arm moved to a new image:**
   - The replay smoke (job `64409616`) was cancelled: its loads came too late to replay.
   - In `w33-cloth-holes-replay-20261128-001`, replay reloaded the candidate before each episode. Every
