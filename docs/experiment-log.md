@@ -6,6 +6,52 @@ details (batch JSON, reports) rather than copying them; never put private scores
 source values or parameter descriptions where an agent could read them. "Budget
 used" = native wall time ÷ wall limit. How to run experiments: [experiments.md](experiments.md).
 
+## 2026-11-28 — Wave 33 (harness aids, single factor) planned: two batches of 24, handed to the runners
+- **Question:** does each proposed harness component, tested alone, improve convergence or final accuracy? Source:
+  [harness-weaknesses-20261128.md](research/harness-weaknesses-20261128.md) (R1–R5). The user asked for components tested
+  separately: there is no bundled harness.
+- **Arms** (one `sandbox_agent.py` switch each, off by default; a run without switches is the old harness):
+  - `control`: none.
+  - `replay` (`--replay`): every reference-world episode (since start or reset) is recorded. After each `load_reconstruction`
+    the 6 most recent are replayed against the candidate in the reconstruction world (at most 15K ticks / 150 s), the
+    candidate is reloaded and the camera restored. The agent gets per-channel residuals, the first divergent step, the
+    final-depth error and a comparison against its best earlier candidate.
+  - `ledger` (`--ledger`): a hypothesis/anomaly ledger tool with a summary recited every turn. ≥3 rival hypotheses, one with
+    unobserved structure. `finish` is refused while an anomaly is open.
+  - `skeptic` (`--skeptic`): a fresh-context reviewer call (task, project files, reference action list; no notes) after each
+    submit and at an early finish.
+  - `coverage` (`--coverage`): a reference-interaction coverage summary recited every turn.
+  - `shortctx`: compaction at 50K instead of 100K tokens, keeping 2 turns instead of 8 (existing flags).
+- **Levels:**
+  - batch A: latch-out, hand-smooth-mesh, cloth-holes, cube-spring-block-mjcf.
+  - batch B: marble-heavy-hint, tetra-spring-k, bottle-contents-1grasp, hand-spiky (the w25 control config).
+  - 8 levels × 6 arms = 48 runs, `w33-<level>-<arm>`.
+  - Every run is its baseline Neon config with only the command changed. 4 h wall (the checkpoint hold removed),
+    provider hold 36 h.
+  - latch-out, hand-smooth-mesh, marble, tetra on `GEMINI_API_KEY` (pool `harness-aids-20261128`); the others on BYCOST.
+  - All arms of a level share the key.
+- **Configs:** `experiments/configs/wave33-20261128/batch-{a,b}/`, written by `experiments/configs/generate-harness-aids.py`.
+  - All 8 levels prepared from them (scratch check).
+  - Tests: `tests/test_sandbox_agent.py` 17 passed (job `64404344`).
+- **Image:** `experiments/images/trusted-image-isolated-aids.json` (build job `64404851`; agent `fde12c858de4`, evaluator `964c6d4e8c80`, inspection clean).
+- **Pre-registered primary outcome per level** (last submission, plus last-vs-best and at matched minutes/tokens):
+  - latch-out: `force_profile` error, with the latch present or absent.
+  - hand-smooth-mesh and hand-spiky: dynamics probe path error (and Chamfer).
+  - cloth-holes: drop Chamfer and lift-force error.
+  - cube-spring-block-mjcf: cube body mass and spring stiffness ratios.
+  - marble-heavy-hint: composite-COM path error over the 4 throws.
+  - tetra-spring-k: cluster COM and mass error.
+  - bottle-contents-1grasp: opened (`python -m sim2sim.bottle`) and contents seen.
+- **Secondary outcomes:**
+  - time to first submission;
+  - final/best ratio;
+  - plateau fraction;
+  - finish timing;
+  - text-only turns;
+  - component use (replay tables, ledger entries, reviews; read from adapter notes and tool calls).
+- n=1 per cell. A component counts as promising only if it is better than control on most levels; per-level differences
+  are within run-to-run spread.
+
 ## 2026-11-25 05:30 UTC — Inkling 2 Mini self-hosted: service validated, five hard-level configs planned (not launched)
 - **Service:** `scripts/inkling-service.slurm` (llama.cpp b12706 on 2× A100-40GB) serves the official checkpoint in BF16 at
   zero cost (see AGENTS.md).

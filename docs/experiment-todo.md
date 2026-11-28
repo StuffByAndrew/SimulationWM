@@ -36,6 +36,16 @@ Keep this list current: strike items when a log entry covers them.
   strict job compacts its runs at the end. Lab, netscratch and home are all usable again; probe the roots and check
   `my_storage.sh` (FILES%) before large batches.
 
+## Wave 33 harness aids (2026-11-28): two batches, single factor
+- [ ] Batch A (24 runs) then batch B (24 runs): `experiments/configs/wave33-20261128/batch-{a,b}/`, image record
+  `experiments/images/trusted-image-isolated-aids.json`, 4 h wall, Neon; see the 2026-11-28 log entry for the arms and the
+  pre-registered outcomes.
+- [ ] Report by component: for each arm vs control, the primary outcome per level, last vs best, time to first submission
+  and plateau fraction; plus component-use counts.
+- [ ] Not tested yet (from the harness study): forced tool call after a text-only turn (broker `tool_choice`), a raised
+  `max_output_tokens` for Carbon, auto-submit at the wall deadline, and the replay knife-edge (parameter perturbation)
+  check.
+
 ## 2026-11-23 to 27 batch: all runs finished; analysis to do
 Every condition has one complete run (n=1; no replicates by user rule). Killed or truncated attempts are infrastructure
 failures and are discarded (user rule); the experiment log records each one and its rerun.
