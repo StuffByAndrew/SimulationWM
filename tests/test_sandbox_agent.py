@@ -428,7 +428,7 @@ def test_harness_aids_are_separate_switches(tmp_path):
     assert report.startswith("Replay #1 of 2 recorded reference episodes") and "wrench mean |d| 0.1667, max 1 (reference max 1)" in report
     assert "first divergence at step 1 (move)" in report
     sent = [r["op"] for r in controller.requests[before:] if r["op"] != "progress"]
-    assert sent == ["load_reconstruction", "load_reconstruction", "grasp", "move", "load_reconstruction", "move", "load_reconstruction"]
+    assert sent == ["load_reconstruction", "reset", "grasp", "move", "reset", "move", "reset"]  # one load: one researcher evaluation
     assert "worse by more than 10% on episodes none" in call("load_reconstruction")[-1]["text"]
     assert call("ledger", kind="anomaly", text="force spike at 48 mm")[0]["text"].startswith('{"hypothesis":[],"anomaly":[{"id":"A1"')
     assert "Open anomalies: A1 (open 0 min) force spike" in loop.recitation()
