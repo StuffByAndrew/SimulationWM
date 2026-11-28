@@ -132,6 +132,11 @@ used" = native wall time ÷ wall limit. How to run experiments: [experiments.md]
     `964c6d4e8c80` unchanged, inspection clean.
   - The `-002` replay runs are discarded too. Batch-A replay reruns are `-003`; the batch-B replay runs stay `-001` on
     the new record.
+- **Local replay verified live** (`w33-cloth-holes-replay-20261128-003`): replay #1 ran in the sandbox's local copy, with
+  no controller action. It covered 58 of 60 actions of the latest episode: wrench mean |d| 0.039 N, first divergence at
+  step 3 (move). Cloth simulates slowly even locally, so the 150 s cap leaves cloth episodes partial. Partial episodes are
+  reported but not scored, so the replay-to-replay comparison may stay empty on cloth. Rigid levels replay faster. This
+  is a limit of the replay arm on cloth, to note in the report.
 - **Launched, runner, about 10:50 UTC:**
   - `-002` jobs `64415691` and `64415694` were cancelled and their 4 runs deleted
     (`~/sim2sim-maintenance/discard-killed-runs-20261128.log`).
