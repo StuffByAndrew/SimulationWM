@@ -5,7 +5,7 @@ plot_checkpoints = false
 task = "Reconstruct the observed scene and its physical behavior as a self-contained MuJoCo scene.xml project, using the permitted observations and interactions. Hidden tests evaluate your submissions from unobserved viewpoints and under interactions you have not tried, so run discriminating comparison experiments in both worlds, refine, and resubmit whenever your reconstruction improves. Call finish when you believe nothing about your reconstruction differs from the reference world. The object starts resting in the robot hand. If it falls out of the hand, use reset to restore that world's initial state."
 
 [experiment]
-name = "Wave 33 · hand-smooth-mesh · harness aid: skeptic · Wave 21 · shadow_hand/hand_smooth_mesh · Shadow hand, proprioception + fingertip/palm tactile, no images, sequence tool"
+name = "Wave 33 · hand-smooth-mesh · harness aid: skeptic"
 environment = "shadow_hand_hand_smooth_mesh"
 execution_mode = "strict_oci"
 model = "gemini-4-neon"

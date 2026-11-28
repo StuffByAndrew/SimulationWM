@@ -5,7 +5,7 @@ plot_checkpoints = false
 task = "Reconstruct the observed scene and its physical behavior as a self-contained MuJoCo scene.xml project, using the permitted observations and interactions. Hidden tests evaluate your submissions from unobserved viewpoints and under interactions you have not tried, so run discriminating comparison experiments in both worlds, refine, and resubmit whenever your reconstruction improves. Call finish when you believe nothing about your reconstruction differs from the reference world. The cube's mass is unknown; its inertial properties (mass, centre of mass and inertia) are important to identify. The spring between the two plates is an ideal linear spring (Hooke's law only, no damping). The purple block has a mass of exactly 0.0235 kg."
 
 [experiment]
-name = "Wave 33 · cube-spring-block-mjcf · harness aid: skeptic · Wave 26 · cube_spring_block · cube + ideal spring + block of stated mass; point grasp without force; full MJCF (w20 config)"
+name = "Wave 33 · cube-spring-block-mjcf · harness aid: skeptic"
 environment = "cube_spring_block"
 execution_mode = "strict_oci"
 model = "gemini-4-neon"

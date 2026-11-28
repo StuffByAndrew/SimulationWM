@@ -38,7 +38,8 @@ def variant(text, level, arm, key):
     for name, value in (("wall_seconds", "14400"), ("provider_hold_seconds", "129600"), *KEYS[key].items()):
         text = setting(text, name, value)
     label = "harness aid: " + (arm if arm != "control" else "none (control)")
-    text = re.sub(r'^name = "(.*)"$', lambda m: 'name = "Wave 33 · %s · %s · %s"' % (level, label, m.group(1)), text, count=1, flags=re.M)
+    text, n = re.subn(r'^name = ".*"$', 'name = "Wave 33 · %s · %s"' % (level, label), text, count=1, flags=re.M)
+    assert n == 1
     text = re.sub(r'^factor = "(.*)"$', lambda m: 'factor = "%s; %s"' % (m.group(1), label), text, count=1, flags=re.M)
     return text
 

@@ -5,7 +5,7 @@ plot_checkpoints = false
 task = "Reconstruct the observed scene and its physical behavior as a self-contained MuJoCo scene.xml project, using the permitted observations and interactions. Hidden tests evaluate your submissions from unobserved viewpoints and under interactions you have not tried, so run discriminating comparison experiments in both worlds, refine, and resubmit whenever your reconstruction improves. Call finish when you believe nothing about your reconstruction differs from the reference world."
 
 [experiment]
-name = "Wave 33 · cloth-holes · harness aid: ledger · Wave 22 · cloth_holes · cloth; point grasp with wrench, RGBD, movable camera, sequence tool"
+name = "Wave 33 · cloth-holes · harness aid: ledger"
 environment = "cloth_holes"
 execution_mode = "strict_oci"
 model = "gemini-4-neon"
