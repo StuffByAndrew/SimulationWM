@@ -60,6 +60,32 @@ used" = native wall time ÷ wall limit. How to run experiments: [experiments.md]
   - Real skeptic reviews ran after submit in 2 runs.
   - **Replay was not exercised.** The only load in each run came within the last 15 minutes, where replay is skipped by
     design.
+- **Launched 2026-11-28 09:21 UTC (runner):**
+  - Branch `worktree-harness-analysis` was fast-forwarded into main (5e7bc01).
+  - All 48 runs were prepared on netscratch (`/n/netscratch/qianqian_lab/Lab/aejxie/sim2sim-experiments`) as
+    `w33-<level>-<arm>-20261128-001` (prepare job `64410122`). Every arm's source is byte-identical to its level's control.
+  - Record `trusted-image-isolated-aids.json`: all 13 batch-A jobs loaded agent `fde12c858de4` and evaluator `964c6d4e8c80`.
+  - Storage at launch: lab 92% disk, 61% files; netscratch 89% disk, 75% files.
+- **Batch A, all 24 running at once** (`experiments/validation/w33-batch-a-jobs-20261128.txt`):
+
+  | level | partition and job shape | jobs |
+  |---|---|---|
+  | latch-out (control, replay, ledger, skeptic) | kempner_cpu, 1 run each, 8 CPU / 32 GB, 3 days | `64410319`, `64410324`, `64410327`, `64410332` |
+  | latch-out (coverage, shortctx) | sapphire pair, 40 CPU / 96 GB, 14 h | `64410335` |
+  | cloth-holes | sapphire pairs | `64410337`, `64410339`, `64410340` |
+  | cube-spring-block-mjcf | sapphire pairs | `64410342`, `64410344`, `64410345` |
+  | hand-smooth-mesh | test, 3 runs per job, 30 CPU / 72 GB, 12 h | `64410349`, `64410350` |
+
+  At 09:35 UTC 23 of 24 runs had model notes. latch-out-coverage's first call timed out and it was in a provider hold.
+- **Batch B queued:** same layout, `--dependency=afterany` on all 13 batch-A jobs
+  (`experiments/validation/w33-batch-b-jobs-20261128.txt`).
+
+  | level | jobs |
+  |---|---|
+  | tetra-spring-k | kempner_cpu `64410362`, `64410364`, `64410365`, `64410366`; sapphire `64410367` |
+  | marble-heavy-hint | `64410368`, `64410369`, `64410370` |
+  | bottle-contents-1grasp | `64410371`, `64410375`, `64410378` |
+  | hand-spiky | test `64410379`, `64410382` |
 - **Replay bug, found live; replay arm moved to a new image:**
   - The replay smoke (job `64409616`) was cancelled: its loads came too late to replay.
   - In `w33-cloth-holes-replay-20261128-001`, replay reloaded the candidate before each episode. Every
