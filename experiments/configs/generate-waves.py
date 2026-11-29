@@ -909,3 +909,12 @@ out.mkdir(exist_ok=True)
 for run_id, (env, factor, overrides) in RUNS_W35.items():
     (out / f"{run_id}.toml").write_text(config("Wave 35", BYCOST["pool"], BYCOST["cost"], env, factor, overrides))
 print(out.name, sorted(p.name for p in out.glob("*.toml")))
+
+# 2026-11-29 ~13:00 UTC: GEMINI_API_KEY's Neon quota ran out again (wave 33 and others share it; reset ~08:00 UTC next day,
+# after the test jobs' 12 h limit). Wave 31b re-runs on GEMINI_API_KEY_BYCOST: each config is its wave31b config with only the
+# key and cost lines replaced (bycost()).
+out = Path(__file__).parent / "bycost-20261129"
+out.mkdir(exist_ok=True)
+for p in sorted((Path(__file__).parent / "wave31b-20261129").glob("*.toml")):
+    (out / p.name).write_text(bycost(p.read_text()))
+print(out.name, len(list(out.glob("*.toml"))))

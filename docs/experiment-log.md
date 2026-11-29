@@ -6,6 +6,20 @@ details (batch JSON, reports) rather than copying them; never put private scores
 source values or parameter descriptions where an agent could read them. "Budget
 used" = native wall time ÷ wall limit. How to run experiments: [experiments.md](experiments.md).
 
+## 2026-11-29 — Wave 31b moved to the BYCOST key (rerun as -002)
+- **Why:** from about 13:00 UTC, GEMINI_API_KEY's Neon daily quota was exhausted again (HTTP 429 "exceeded your current
+  quota"). The key is shared with waves 33 and 34, and the quota resets at about 08:00 UTC the next day. All six wave 31b
+  -001 runs were stalled in provider holds.
+  - The hand pair had 265 of 360 run-minutes left and about 4 h of its 12 h test limit, so both would have been cut off
+    before the quota reset. The other four had 5–63 run-minutes.
+- **Action (14:07 UTC):** cancelled the six -001 jobs. The runs were uncited, so their directories were deleted under the
+  discard rule (log: ~/sim2sim-maintenance/discard-killed-runs-20261129.log).
+  - Reran them as `w31b-*-noreset-20261129-002` from `experiments/configs/bycost-20261129/`. These are the wave 31b
+    configs with only the key and cost lines changed (`bycost()`). Prepared sources are byte-identical to -001.
+  - Jobs: kempner_cpu 64702062 (tetra-spring), 64702063 (cube-spring), 64702066 (tetra-spring-block), 64702067 (bottle);
+    test 64702071 (hand-prism) and 64702074 (hand-spiky).
+  - All six were calling after 3 min.
+
 ## 2026-11-29 — Wave 34: real-time reference world vs lock-step (single factor), 4 runs launched
 - **Question (user):** when the scene keeps moving while the agent reasons, do agents adapt (write action sequences as code
   and read back the frame history) and how does it affect reconstruction quality? Exploratory: n=1 per level.
