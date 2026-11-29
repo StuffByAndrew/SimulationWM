@@ -64,6 +64,18 @@ failures and are discarded (user rule); the experiment log records each one and 
 - [ ] **Not built:** the H4 trace classifier and the dashboard structure summary for gear-train (builder deferred).
 - **Hydrogen: do not run** (user, 2026-11-28). The wave 23/24 Hydrogen configs stay unlaunched.
 
+## Basket throw (user, 2026-11-29): level built; configs wait for the phase infrastructure
+- [x] Level `panda_small/throw_basket`, detector `sim2sim.throw`, check `experiments/validation/throw-check.py` (job
+  `64645331` PASS): see docs/environments.md "Basket throw" and
+  [level-designs/throw-basket-20261129.md](level-designs/throw-basket-20261129.md) (conditions, draft task texts, evals card).
+- [ ] After the `[phases]` branch merges: wave configs A "skills" (`[simulation] reconstruction = false`) and B "world model"
+  (`task_reconstruction = true`) × seeds k = 1..3 (A-k and B-k share the private basket seed; pick seeds that map to three
+  distinct `[task_phase]` positions), explore 10800 s + task 5400 s (4.5 h wall), `task_resets = false`, Franka, lock-step,
+  RGB-D, movable camera, `sequence`, effort default, NEON, provider holds. B metrics `dynamics`, `chamfer`, `center_of_mass`,
+  `objects`. Then the post-run outcome CLI (`sim2sim.throw.outcome` on the helper's audited task-phase states and the run's
+  placed basket position), the trusted image if the phase infrastructure changed it, `--prepare-only` smoke and dashboard
+  listing, then hand to the runner.
+
 ## Cable tangles (user, 2026-11-24): designed, to build and queue
 - [ ] Build and queue per [level-designs/cable-tangle-20261124.md](level-designs/cable-tangle-20261124.md): C1 one knotted
   cable vs C2 cable + hidden unlinked closed loop (both show two ends); new two-point-grasp capability; {base, 2 grasps,

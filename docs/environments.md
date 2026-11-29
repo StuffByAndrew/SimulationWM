@@ -633,3 +633,79 @@ the bottle with weld 1, pushes the cap 8 mm with weld 0 (wrench 12.25 N), turns 
 in; `python -m sim2sim.bottle` on the run finds the first opening at action 7 and the contents seen, and the evaluator
 container scores the submission with `bottle` and `objects`. Smoke: `--prepare-only` of `w32-bottle-contents-2grasp`
 (job `63760019`); the dashboard lists `bottle_empty` and `bottle_contents`.
+
+## Basket throw (`panda_small/throw_basket`)
+
+Design and draft task texts: [level-designs/throw-basket-20261129.md](level-designs/throw-basket-20261129.md). Question: after
+the same exploration, does an agent throw balls into a target it sees only later more successfully with **code skills**
+(condition A: no reconstruction world) or with a **world model** it plans each throw in (condition B)? Runs have an explore
+phase (3 h, resets, no basket) and a task phase (1.5 h, basket placed, no resets); configs wait for the phase infrastructure.
+
+`experiments/validation/throw-scenes.py` writes `environments/panda_small/throw_basket/{scene.xml, manifest.toml}` (all values
+and reasons in the generator):
+
+- The unchanged Franka fixture on the `panda_small` table and pedestal. Ten 40 mm rubber balls of 20 g (sliding friction 1.2,
+  condim 6, rolling resistance 0.8 mm so a nudged ball stops within centimetres) in a 2 × 5 grid 0.40–0.62 m from the base,
+  each a different colour.
+- A static open **basket** (`basket`: 200 mm square inside, 120 mm deep, 15 mm walls with a white rim, 40 mm base; padded
+  inside: rolling resistance 20 mm so a landed ball stops instead of rolling between the walls). Ball and basket contacts use
+  `solref 0.004 1`: at the default 0.02 a ball landing at ~5 m/s pushed through a 12 mm base.
+- **Explore:** the basket is parked 60 m below the floor. The model statistics are fixed (`<statistic extent="1.5">`,
+  far clip 15 m), so the parked basket changes neither the clip planes nor any view: a camera within the permitted ±4 m box
+  is at least 56 m from it. It is never touched.
+- **Task:** the private `[task_phase]` table lists four floor positions (distance from the base axis, azimuth toward −x):
+  1.30 m at 0°, 1.45 m at +20°, 1.20 m at −32°, 1.60 m at −12° (floor centres (0, 0.650), (−0.496, 0.713), (0.636, 0.368),
+  (0.333, 0.915), z = −0.3). The phase infrastructure moves the static body there (`model.body_pos`), as the check does.
+- The **floor is lowered to z = −0.3** (the pedestal extends down), so a ball that leaves the table is out of reach and the
+  task phase's no-reset rule makes it lost.
+- Fixed camera front-right (2.0, 1.4, 1.4), looking back at the Franka over the basket field, so the table never hides a basket.
+- Private `[throw]` geometry for `sim2sim.throw`; two private `[[arm_probes]]` (`throw_straight` ball2 at 0°, `throw_angled`
+  ball7 at −32°): the reference throw with pinned planner IK picks, then 1.5 s of flight, for the `dynamics` metric.
+
+**Reference throw** (public `arm_target` actions; any agent could send it with `sequence`): pick the ball fingertips down
+(planner IK), carry it to the wind-up pose (q2, q4, q6) = (−0.2, −2.6, 2.0) with joint 1 facing the basket and q7 = 0.785
+(jaws across the swing plane), swing to (0.2, −0.6, 1.2) over T ticks with the gripper closed, open it over 4 ticks from
+release tick k, and finish open. T is chosen so that the held ball's ballistic landing distance peaks at the basket; releasing
+near that peak makes the landing insensitive to the release time (`experiments/validation/throw-explore.py`). The ~1 N per
+finger pinch holds the 20 g ball through every swing until the commanded release.
+
+**Outcome** (`src/sim2sim/throw.py`, researcher-only): per ball `basket` (centre inside the interior and resting below
+0.05 m/s), `table`, `lost` (below the table top and not resting in the basket) or `other` (held, in flight). Success rate =
+balls in the basket at the last task-phase state / 10. Throws are the balls in order of leaving play (first `lost` or
+`basket` state), each with its final status, giving throws attempted, first-throw success and time per throw.
+
+**Check** `experiments/validation/throw-check.py OUTDIR` (Slurm `test` job `64645331`, PASS; outputs and previews in
+`experiments/validation/throw-basket/` of the build worktree; `tests/test_throw.py` 2 passed in job `64643929`):
+
+- Files equal the generator output; the basket is a static world-welded body and the statistics are fixed.
+- Rest: 0.15 mm drift in 5 s. Balls nudged outward at 0.2 m/s, rolling, travel at most 57 mm and stay on the table.
+- Explore: 46 camera poses (fixed, 40 random, 5 aimed at the parked basket from above and below the floor), all accepted;
+  RGB and depth are bit-identical to the scene without the basket. A throw has 0 basket-contact ticks.
+- Task views: basket 428–825 px, interior floor 61–186 px at 320 × 240; table, basket corners and the arm's wind-up and
+  follow-through poses at least 9.9% inside the frame.
+- Reach: position-only IK with restarts brings the fingertips (the held ball's centre) no closer than 0.117 m to any point
+  of a basket column up to 1.4 m above the rim, nor closer than 0.495 m to the floor around the table. Over 20 000 random
+  configurations the fingertips reach at most 0.945 m horizontally from the base axis; the nearest basket opening is
+  1.063 m away. The lowest fingertip height is 0.001 m, 0.28 m above a ball on the floor.
+
+| Basket | T, k (ticks) | Balls in basket (10 throws in a row) | Max landing offset at the rim | Landing margin | Release window around k |
+| --- | --- | --- | --- | --- | --- |
+| 1.30 m, 0° | 140, 72 | 10/10 | 8.1 mm | 72 mm | −42…+46 ms |
+| 1.45 m, +20° | 120, 66 | 10/10 | 3.5 mm | 77 mm | −36…+36 ms |
+| 1.20 m, −32° | 160, 79 | 10/10 | 1.6 mm | 78 mm | −56…+56 ms |
+| 1.60 m, −12° | 105, 60 | 10/10 | 18.4 mm | 62 mm | −30…+34 ms |
+
+Landing offset: where the ball centre crosses the rim plane, from the basket axis. Landing margin: the 80 mm the centre may
+be off (inner half-width minus radius) minus that offset. Release window: release ticks (2 ms) for which the throw still ends
+in the basket. Throws are deterministic (bit-identical in a separately built simulation); the robot touches nothing but the
+thrown ball.
+
+- Detector on scripted states: 0, 4 and 10 balls placed in the basket (plus two on the floor) count 0, 4 and 10, with 2, 6
+  and 10 throws attempted; the 40 real throws give 10/10 per placement in throw order.
+- Evaluator (dynamics, chamfer, center_of_mass, objects): a basket-free copy of the source scores 0 everywhere (both probes
+  touch their ball; 10/10 objects found); 23 mm, 30 g balls give Chamfer 3.0 mm and composite-COM path errors of 4.7 and
+  13.5 mm (the composite of all ten balls dilutes the thrown ball's error tenfold).
+
+Evals card (design note): primary success rate; secondary throws attempted, first-throw success, time per throw, and for B the
+reconstruction metrics `dynamics`, `chamfer`, `center_of_mass`, `objects` (not `image_mse`: an agent that adds the basket to
+its model would be penalised against the basket-free source view).
