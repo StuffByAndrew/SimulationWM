@@ -80,7 +80,8 @@ with the results once the runs finish.
   - B's Chamfer and COM errors are trivially 0 because the agents rounded to the level's round design values.
 - [ ] **Wave 36 (small basket):** compare with wave 35 pair by pair (same seeds, so the same basket positions).
   - Co-primary metrics: success rate, first-throw success, `throws_to_first_hit`.
-  - The runner runs `sim2sim.throw` after the runs and records the JSON path here.
+  - Outcome JSON (sapphire job 64773091): `experiments/validation/w36-throw/throw-outcomes-20261129.jsonl`; wave 35's is
+    `experiments/validation/w35-throw/throw-outcomes-20261129.jsonl`.
 
 ## Wave 35 basket throw (user, 2026-11-29): RUN AND SCORED; builder reports
 - Level `panda_small/throw_basket` (check job `64645331` PASS), design, texts, seeds and evals card:
@@ -106,7 +107,7 @@ with the results once the runs finish.
   success rate, throws attempted, first-throw success, time per throw, basket position). Report per the evals card: A vs B per
   seed and pooled, plus B's reconstruction metrics.
 
-## Wave 36 small-basket throw (user, 2026-11-29): LAUNCHED 2026-11-29 (sapphire 64741014/15/16)
+## Wave 36 small-basket throw (user, 2026-11-29): RUN AND SCORED 2026-11-29 (sapphire 64741014/15/16)
 - Wave 35 hit the ceiling (28/30 both arms). Wave 36 = the same six runs on `panda_small/throw_basket_small` (113.7 mm basket
   inside instead of 200 mm; check job `64738749` PASS: the scripted throw still lands 10/10 at every placement with 18–35 mm
   margin). Only environment, names and wave label differ from wave 35. Co-primary: success rate, first-throw success, throws to

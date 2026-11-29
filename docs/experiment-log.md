@@ -6,6 +6,26 @@ details (batch JSON, reports) rather than copying them; never put private scores
 source values or parameter descriptions where an agent could read them. "Budget
 used" = native wall time ÷ wall limit. How to run experiments: [experiments.md](experiments.md).
 
+## 2026-11-29 — Waves 30 and 36, the 8 wave 33 reruns and w31b hand-spiky finished (all BYCOST)
+- **Wave 30 cable tangle:** all 6 completed with 2–3 submissions each (run clocks 220–234 min of 240). Scoring and
+  analysis go to the analysis agent.
+- **Wave 36 small-basket throw:** all 6 ended by `finish`.
+  - The A runs ("skills") made 0 submissions and the B runs ("model") 1 each. Run clocks: A 45–91 min, B 109–166 min.
+  - `sim2sim.throw` (sapphire 64773091): `experiments/validation/w36-throw/throw-outcomes-20261129.jsonl`. Every run's first
+    throw hit (`throws_to_first_hit` = 1).
+
+    | Seed | A in basket | A s/throw | B in basket | B s/throw |
+    |---|---|---|---|---|
+    | 1 | 10/10 | 2.48 | 8/10 | 2.42 |
+    | 2 | 10/10 | 2.76 | 10/10 | 3.37 |
+    | 3 | 7/10 | 3.76 | 8/10 | 2.87 |
+
+    Pooled: A 27/30 and B 26/30, against 28/30 for each in wave 35. n=1 per seed.
+- **Wave 33 reruns** (`-20261128-002`): all 8 completed with 2–5 submissions each.
+  - The dead -001 attempts were deleted (uncited; log ~/sim2sim-maintenance/discard-killed-runs-20261129.log).
+  - The marble control for wave 34 is `w33-marble-heavy-hint-control-20261128-002`.
+- **w31b-hand-spiky-noreset-20261129-002:** completed at 354 min with 12 submissions, which completes wave 31b.
+
 ## 2026-11-29 — Wave 30 cable tangle and wave 36 small-basket throw launched; 8 dead wave 33 runs rerun (all BYCOST)
 - **Wave 30 cable tangle** (6 runs, n=1; builder handoff b750d51; image record `trusted-image-isolated-cable-phases.json`,
   OCI 64737674 passed).
