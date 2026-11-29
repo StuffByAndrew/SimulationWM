@@ -836,6 +836,95 @@ class DieRealtimeOCITests(unittest.TestCase):
         self.assertIsNone(json.loads((output / "termination.json").read_text())["realtime_world"]["error"])
 
 
+# Runs as the agent in a real-time run with realtime_reply = "finish" and realtime_reconstruction = true: the harness keeps
+# the world field and adds its one sentence, the reconstruction world is lock-step, and a real-time move replies after its
+# last tick. The project is the level's own scene text, so the host-computed pixel hits the red block in both worlds.
+BOTH_WORLDS_AGENT = r'''
+import json, sys, time
+from pathlib import Path
+sys.path[:0] = ["/opt/agent"]
+import sandbox_agent
+from sim2sim.client import Client
+SCENE, PIXEL = __DATA__
+client = Client()
+task = client.task
+assert task["worlds"]["available"] == ["reference", "reconstruction"] and task["public_tool_config"]["realtime_reply"] == "finish"
+tools = {tool["name"]: tool["parameters"] for tool in sandbox_agent.tool_schemas(task)}
+assert all("world" in tools[op]["required"] for op in ("observe", "move", "sequence")) and "world" not in tools["frames"]["properties"]
+assert sandbox_agent.REALTIME_RECONSTRUCTION in sandbox_agent.prompts(task)[0]
+project = Path("/workspace/project")
+project.mkdir()
+(project / "scene.xml").write_text(SCENE)
+client.load_reconstruction(project)
+settled = client.observe(500, world="reconstruction")
+time.sleep(.5)
+still = client.observe(world="reconstruction")
+grasp = client.grasp(PIXEL, world="reconstruction")
+moved = client.move([0, 0, .1], 100, world="reconstruction")
+released = client.release(10, world="reconstruction")
+reference = client.grasp(PIXEL)
+sent = time.monotonic()
+lifted = client.move([0, 0, .1], 300)
+elapsed = time.monotonic() - sent
+dropped = client.release()
+try:
+    client.request("frames", world="reconstruction")
+    frames_rejected = False
+except RuntimeError:
+    frames_rejected = True
+frames = client.request("frames", since=lifted["frame"] - 1, limit=3)["frames"]
+client.progress(json.dumps({"reconstruction": [o["total_ticks"] for o in (settled, still, grasp, moved, released)],
+                            "grasped": [o["grasped"] for o in (grasp, moved, released, reference, lifted, dropped)], "elapsed": elapsed,
+                            "frames": [f["frame"] for f in frames], "lifted_frame": lifted["frame"], "frames_rejected": frames_rejected}), origin="agent")
+client.finish()
+'''
+
+
+@unittest.skipUnless(os.environ.get("SIM2SIM_OCI_TEST") == "1", "requires explicit rootless OCI integration opt-in")
+class RealtimeReconstructionOCITests(unittest.TestCase):
+    def test_finish_replies_beside_a_lockstep_reconstruction_world(self):
+        from sim2sim.audit import read_audit
+        from sim2sim.runtime import run
+        from sim2sim.simulation import Simulation
+        import numpy as np
+        root = Path(__file__).resolve().parents[1]
+        scene = root / "environments/blocks/scene.xml"
+        simulation = {"camera": "fixed", "width": 160, "height": 120, "rgb": True, "calibration": True}
+        sim = Simulation(scene, simulation)
+        sim.action({"op": "observe", "ticks": 500}, render=False)  # where the red block rests
+        calibration = sim.calibration()
+        pose, k = np.array(calibration["world_from_camera"]), np.array(calibration["intrinsics"])
+        c = pose[:3, :3].T @ (sim._data.xpos[sim._model.body("block_red").id] - pose[:3, 3])
+        pixel = [round(float(k[0, 2] + k[0, 0] * c[0] / -c[2])), round(float(k[1, 2] - k[1, 1] * c[1] / -c[2]))]
+        sim.close()
+        output = root / "experiments/validation/realtime-reconstruction-oci" / ("oci-" + os.environ.get("SLURM_JOB_ID", "local") + "-" + uuid.uuid4().hex[:8])
+        config = {"source": {"scene": str(scene)}, "tools": {"sequence": True},
+                  "sandbox": {"process_limit_backend": BACKEND, "image": IMAGE, "evaluator_image": EVALUATOR_IMAGE,
+                              "command": ["python", "-c", BOTH_WORLDS_AGENT.replace("__DATA__", repr((scene.read_text(), pixel)))],
+                              "memory": "1g", "cpus": 1, "pids": 64},
+                  "output_dir": str(output), "record_video": False, "budget": {"wall_only": True, "wall_seconds": 600},
+                  "simulation": {**simulation, "realtime": True, "frame_rate": 25, "realtime_reply": "finish", "realtime_reconstruction": True},
+                  "evaluation": {"source_dir": str(scene.parent), "camera": "fixed", "width": 80, "height": 60, "timeout_seconds": 120}}
+        try:
+            result = run(config)
+        except Exception:
+            for log in output.rglob("*.log"):
+                print(str(log.relative_to(output)) + ":\n" + log.read_text(errors="replace"))
+            raise
+        self.assertEqual(result["status"], "finished", (output / "termination.json").read_text())
+        report = json.loads([json.loads(line) for line in (output / "progress.jsonl").read_text().splitlines() if '"origin": "agent"' in line][-1]["text"])
+        print("realtime reconstruction: " + json.dumps(report))
+        self.assertEqual(report["reconstruction"], [500, 500, 500, 600, 610])
+        self.assertEqual(report["grasped"], [True, True, False, True, True, False])
+        self.assertTrue(report["frames_rejected"] and report["frames"][0] == report["lifted_frame"])
+        self.assertGreaterEqual(report["elapsed"], 300 * .002)  # the reply arrives only after the move's 300 ticks
+        events = [event for _, event in read_audit(output)]
+        applied = [e["state"]["total_ticks"] for e in events if e.get("kind") == "applied"]
+        finished = [e["state"]["total_ticks"] for e in events if e.get("kind") == "finished"]
+        self.assertEqual(finished, [applied[1] + 300])
+        self.assertIsNone(json.loads((output / "termination.json").read_text())["realtime_world"]["error"])
+
+
 # Runs as the agent on the childproof bottle level with two weld grasps (environments/bottle_contents): both grasps take
 # grasp_index and the harness requires it; it holds the bottle with grasp 1, pushes the cap past its preload with grasp 0,
 # turns it a quarter turn, lifts it off, sets it aside and looks into the open bottle, then submits a crude closed model.
