@@ -102,7 +102,7 @@ Success (balls in basket / 10), paired by basket placement; every run ended by `
   once one open-loop throw program works it repeats; both arms threw all ten balls with one program (2–5 s of sim time each).
 - B did plan in its model: in the task phase every reference `arm_target` was first run in the reconstruction world (100/100,
   500/500, 99/99). A explored 29–54 min (≤2 resets) vs B 65–98 min; total wall A 43–84 min, B 107–142 min; inference calls
-  A 63–136, B 88–169. Same outcome at about half the time for A.
+  A 64–136, B 88–169. Same outcome at about half the time for A.
 - B's Chamfer and COM errors are exactly 0: agents measured the ball grid and rounded to the level's round design values
   (0.12 m pitch, 20 mm radius, 20 g; submitted names and formatting differ, no leak). Geometry metrics are uninformative here.
 - To separate the arms a next version needs throws that do not transfer by repetition: per-throw variation the agent must
