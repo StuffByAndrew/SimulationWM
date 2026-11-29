@@ -100,7 +100,7 @@ def _evaluation(run, i):
 
 
 def estimates(run, source, m, default):
-    if run.startswith(("w23", "w24", "w27", "w28", "w32")) or run == LOWRANK["low-rank answer"]:
+    if B.family(run).startswith(("w23", "w24", "w27", "w28", "w32")) or run == LOWRANK["low-rank answer"]:
         return {}  # their scores are the evaluator's (extra_metrics)
     names = [b["name"] for b in source["bodies"]]
     if "spring_base" in names and "-msd-" not in run:
@@ -116,26 +116,26 @@ def extra_metrics(run, i, hist):
     """Batch evaluator families by run; everything else as the cumulative report scores it (B.extra_metrics, incl. its family mapping)."""
     if hist["status"] == "failed":
         return {}
-    if not run.startswith(("w23", "w24", "w26-cube-spring-block-lowrank", "w27", "w28", "w32")):
+    if not B.family(run).startswith(("w23", "w24", "w26-cube-spring-block-lowrank", "w27", "w28", "w32")):
         return B.extra_metrics(run, i, hist)
     ev = _evaluation(run, i)
     assert ev["version"] == hist["version"], (run, i)
     sc = ev["scores"]
-    if run.startswith("w23"):
+    if B.family(run).startswith("w23"):
         f = sc["fixture"]
         assert f["status"] == "ok", (run, i, f["status"])
         p, t = f["prediction"], f["targets"]
         return {"fix_crps_mm": p["crps_mm"], "fix_skill": p["crps_skill_vs_pooled"], "fix_hit_target": t["target"]["measured_hit_fraction"],
                 "fix_hit_narrow": t["narrow_target"]["measured_hit_fraction"]}
-    if run.startswith("w24"):
+    if B.family(run).startswith("w24"):
         d = sc["die"]
         return {"die_brier": d["brier"], "die_acc": d["accuracy"]}
-    if run.startswith("w26"):
+    if B.family(run).startswith("w26"):
         a, t = sc["lowrank"]["answer"], sc["lowrank"]["truth"]
         inertia = np.linalg.norm(np.asarray(a["inertia"]) - np.asarray(t["inertia"])) / np.linalg.norm(np.asarray(t["inertia"]))
         return {"r:mass:cube": a["mass"] / t["mass"], "r:stiffness": a["stiffness"] / t["stiffness"], "com_mm": 1000 * float(np.linalg.norm(np.subtract(a["com"], t["com"]))),
                 "inertia_rel": float(inertia)}
-    if run.startswith("w27"):
+    if B.family(run).startswith("w27"):
         o, out = sc["objects"], {}
         if o["status"] == "ok":
             per = o["per_object"]
@@ -148,7 +148,7 @@ def extra_metrics(run, i, hist):
         if "identification" in sc and sc["identification"].get("status") == "ok":
             out |= {"ident_correct": float(sc["identification"]["correct"]), "ident_err_mm": 1000 * sc["identification"]["distance_error_m"]}
         return out
-    if run.startswith("w28"):
+    if B.family(run).startswith("w28"):
         g = sc["gear_train"]
         return {"gear_probe_rad": g["accuracy"]["probe_error_rad"], "gear_cost_rel": g["sim_cost"]["candidate"]["relative_to_shallow"],
                 "gear_matched": g["structure"]["matched_fraction"]}
