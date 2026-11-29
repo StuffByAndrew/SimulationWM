@@ -824,3 +824,18 @@ for source in ([f"wave25-20261123/w25-{l}{s}.toml" for l in ("hand-prism", "hand
                + [f"wave32-20261125/{p.name}" for p in sorted((Path(__file__).parent / "wave32-20261125").glob("*.toml"))]):
     (out / Path(source).name).write_text(bycost((Path(__file__).parent / source).read_text()))
 print(out.name, len(list(out.glob("*.toml"))))
+
+# Wave 31b (user, 2026-11-29: a few more reset ablation levels): six more levels whose completed Neon baselines reset often
+# (2026-11-27: w29 tetra-spring 72 reset ops, cube-spring 72, tetra-spring-block 131; w25 hand-prism control 107, hand-spiky
+# control 218; w32 bottle-empty-1grasp 94). Each no-reset config is its baseline's definition with the option noreset
+# ([simulation] resets = false) and, for the hand, the task's reset clause removed (as in wave 31).
+RESET_B = {f"w31b-{name[4:].replace('-neon', '').replace('-control', '')}-noreset": (env, factor + "; no resets",
+               {**o, "noreset": True, "task": o.get("task", TASK).replace(HAND_RESET, " The object starts resting in the robot hand.")})
+           for name, (env, factor, o) in [*((f"w29-{t}-spring{b}-neon", RUNS29[f"w29-{t}-spring{b}-neon"]) for t, b in SCALES[:3]),
+                                          *((f"w25-{l}-control", RUNS27[f"w25-{l}-control"]) for l in ("hand-prism", "hand-spiky")),
+                                          ("w32-bottle-empty-1grasp", RUNS_W32["w32-bottle-empty-1grasp"])]}
+out = Path(__file__).parent / "wave31b-20261129"
+out.mkdir(exist_ok=True)
+for run_id, (env, factor, overrides) in RESET_B.items():
+    (out / f"{run_id}.toml").write_text(config("Wave 31b", "gemini-20261129", 1e6, env, factor, overrides))
+print(out.name, sorted(p.name for p in out.glob("*.toml")))
