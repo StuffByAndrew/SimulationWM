@@ -242,6 +242,8 @@ used" = native wall time ÷ wall limit. How to run experiments: [experiments.md]
   again). Another session's wave 33 (harness ablations; 14 Neon runs in 9 jobs on the same key) shares that quota.
   Waiting for the reset at about 08:00 UTC; the test jobs have 12 h limits. The four kempner_cpu runs wait for slots.
   - The quota reset at 08:00 UTC; both hand runs made their first successful calls at 08:04 UTC.
+- 12:40 UTC: `w31b-hand-prism-noreset` reached its 4 h checkpoint (1 submission) while mapping the object's geometry with
+  a 20-point touch scan: resumed to 6 h. `w31b-tetra-spring-noreset` started on kempner_cpu at about 12:00 UTC.
 
 ## 2026-11-28 — Decisions: no Hydrogen; wrench-bug runs flagged, conclusions withdrawn only for the affected levels
 - **Hydrogen:** do not run (user). The wave 23/24 Hydrogen configs stay unlaunched.
