@@ -924,7 +924,11 @@ print(out.name, sorted(p.name for p in out.glob("*.toml")))
 # key and cost lines replaced (bycost()).
 out = Path(__file__).parent / "bycost-20261129"
 out.mkdir(exist_ok=True)
-for p in sorted((Path(__file__).parent / "wave31b-20261129").glob("*.toml")):
+# 2026-11-29 ~18:50 UTC: wave 30 cable tangle (builder handoff) launched on the same key while the main key is still at quota.
+for p in sorted([*(Path(__file__).parent / "wave31b-20261129").glob("*.toml"), *(Path(__file__).parent / "wave30-20261124").glob("*.toml"),
+                    # wave 33 runs that sat in the main key's 429 hold until their Slurm limit (16 min of run clock), rerun as -002
+                    *(Path(__file__).parent / "wave33-20261128/batch-b").glob("w33-marble-heavy-hint-*.toml"),
+                    *(Path(__file__).parent / "wave33-20261128/batch-b").glob("w33-tetra-spring-k-shortctx.toml"), Path(__file__).parent / "wave33-20261128/batch-b/w33-tetra-spring-k-coverage.toml"]):
     (out / p.name).write_text(bycost(p.read_text()))
 print(out.name, len(list(out.glob("*.toml"))))
 # Wave 30 (user, 2026-11-24; docs/level-designs/cable-tangle-20261124.md): cable tangles (experiments/validation/cable-scenes.py).
