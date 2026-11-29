@@ -83,6 +83,31 @@ used" = native wall time ÷ wall limit. How to run experiments: [experiments.md]
   audits: share of physical actions sent through `sequence`, `frames` requests, actions per inference call, reasoning
   time between actions, and whether agents notice the world moving while they think.
 
+## 2026-11-29 — Wave 33 complete and scored: no harness aid improves results consistently (n=1)
+- All 48 runs completed. The highest attempt per cell was scored with the existing pipeline:
+  - spec `experiments/validation/report-spec-20261129-w33.py`;
+  - figure config `ablation-configs/harness-aids.json`;
+  - tables script `experiments/validation/harness-aids-summary.py`;
+  - Slurm (sapphire) jobs `64773280` (extract), `64774412` (bottle, EGL) and `64775264` (build).
+  - Outputs: `experiments/reports/results-w33-20261129/` (`harness-aids.png`, `harness-aids-summary.json`, `data.js`).
+- Results and caveats: [harness-aids-results-20261129.md](research/harness-aids-results-20261129.md).
+- Better / same / worse than control at the last submission, over the 7 scoreable levels:
+  - replay 3/1/3;
+  - ledger 3/0/4;
+  - skeptic 1/0/6;
+  - coverage 3/1/3;
+  - shortctx 1/2/4.
+- Replay and coverage were never worse on latch-out, cloth, marble and tetra (both better on latch-out, cloth and marble).
+- Skeptic: two catastrophic late regressions after reviews (latch-out last/best ×467, cloth ×2.6).
+- Uninformative levels:
+  - the cube, where the control was at the ceiling (stiffness ×1.001);
+  - the bottle, where no arm opened it.
+- The hand path metric is bimodal (held or dropped). The control held on both hand levels; most aids dropped.
+- Component use:
+  - the ledger's finish refusal never fired;
+  - the tetra replay run got no replay table;
+  - cloth replays were partial.
+
 ## 2026-11-28 — Wave 33 (harness aids, single factor) planned: two batches of 24, handed to the runners
 - **Question:** does each proposed harness component, tested alone, improve convergence or final accuracy? Source:
   [harness-weaknesses-20261128.md](research/harness-weaknesses-20261128.md) (R1–R5). The user asked for components tested
