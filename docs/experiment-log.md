@@ -222,6 +222,10 @@ used" = native wall time ÷ wall limit. How to run experiments: [experiments.md]
 - **Jobs** (image `trusted-image-isolated-wrench.json`):
   - kempner_cpu `64628275`, `64628279`, `64628281`, `64628283` (waiting for slots: other sessions' jobs hold kempner);
   - test `64628286` (hand-prism) and `64628378` (hand-spiky), on separate nodes.
+- 07:00 UTC: both hand runs started but are held at 0 run-minutes on HTTP 429 (`GEMINI_API_KEY` daily quota exhausted
+  again). Another session's wave 33 (harness ablations; 14 Neon runs in 9 jobs on the same key) shares that quota.
+  Waiting for the reset at about 08:00 UTC; the test jobs have 12 h limits. The four kempner_cpu runs wait for slots.
+  - The quota reset at 08:00 UTC; both hand runs made their first successful calls at 08:04 UTC.
 
 ## 2026-11-28 — Decisions: no Hydrogen; wrench-bug runs flagged, conclusions withdrawn only for the affected levels
 - **Hydrogen:** do not run (user). The wave 23/24 Hydrogen configs stay unlaunched.
