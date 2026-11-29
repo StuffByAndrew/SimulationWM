@@ -88,12 +88,12 @@ failures and are discarded (user rule); the experiment log records each one and 
   success rate, throws attempted, first-throw success, time per throw, basket position). Report per the evals card: A vs B per
   seed and pooled, plus B's reconstruction metrics.
 
-## Wave 36 small-basket throw (user, 2026-11-29): READY TO LAUNCH (runner)
+## Wave 36 small-basket throw (user, 2026-11-29): LAUNCHED 2026-11-29 (sapphire 64741014/15/16)
 - Wave 35 hit the ceiling (28/30 both arms). Wave 36 = the same six runs on `panda_small/throw_basket_small` (113.7 mm basket
   inside instead of 200 mm; check job `64738749` PASS: the scripted throw still lands 10/10 at every placement with 18–35 mm
   margin). Only environment, names and wave label differ from wave 35. Co-primary: success rate, first-throw success, throws to
   the first hit. See the design note's "Small basket" section and docs/environments.md.
-- [ ] **Launch** (image record `experiments/images/trusted-image-isolated-cable-phases.json`, built at 6c637df; check its OCI
+- [x] **Launch** (image record `experiments/images/trusted-image-isolated-cable-phases.json`, built at 6c637df; check its OCI
   job `64737674` first). Run IDs `w36-throw-{skills,model}-k-20261129-001`, k = 1..3, each pair in one allocation:
 
   ```sh
@@ -105,8 +105,8 @@ failures and are discarded (user rule); the experiment log records each one and 
 - [ ] **Outcome:** `sbatch -p sapphire -c 2 --mem 8G -t 1:00:00 --wrap 'PYTHONPATH=src .venv/bin/python -m sim2sim.throw
   $SIM2SIM_EXPERIMENTS_ROOT/runs/w36-throw-*-20261129-001'` (now also prints `throws_to_first_hit`). Report vs wave 35 per pair.
 
-## Cable tangles, wave 30 (user, 2026-11-24; built 2026-11-27): ready to launch
-- [ ] Launch `experiments/configs/wave30-20261124/` (6 runs, n = 1): {base: 1 weld grasp + parameters.json, two: 2 weld grasps +
+## Cable tangles, wave 30 (user, 2026-11-24; built 2026-11-27): LAUNCHED 2026-11-29 on BYCOST (see log)
+- [x] Launched (BYCOST variants in `experiments/configs/bycost-20261129/`) `experiments/configs/wave30-20261124/` (6 runs, n = 1): {base: 1 weld grasp + parameters.json, two: 2 weld grasps +
   parameters.json, mjcf: 1 weld grasp + scene.xml + parameters.json} × {C1 `cable_knot_single`, C2 `cable_tangle_pair`}.
   - gemini-4-neon, 14400 s `wall_only`, hold 129600, `provider_hold_seconds` 129600, no checkpoint hold, accounting-only caps,
     pool `gemini-20261124-cable` (wave name "Wave 30"). Weld grasp with wrench (force + torque), RGB-D, movable camera,

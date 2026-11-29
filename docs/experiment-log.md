@@ -6,6 +6,28 @@ details (batch JSON, reports) rather than copying them; never put private scores
 source values or parameter descriptions where an agent could read them. "Budget
 used" = native wall time ÷ wall limit. How to run experiments: [experiments.md](experiments.md).
 
+## 2026-11-29 — Wave 30 cable tangle and wave 36 small-basket throw launched; 8 dead wave 33 runs rerun (all BYCOST)
+- **Wave 30 cable tangle** (6 runs, n=1; builder handoff b750d51; image record `trusted-image-isolated-cable-phases.json`,
+  OCI 64737674 passed).
+  - Runs `w30-cable-{knot,pair}-{base,two,mjcf}-20261129-001` use BYCOST variants of the wave30 configs. Only the key and
+    cost lines differ; the main key is still at its Neon daily quota.
+  - Jobs: kempner_cpu 64739098 (knot-base), 64739100 (knot-two), 64739105 (knot-mjcf), 64739121 (pair-base); test 64739123
+    (pair-two + pair-mjcf).
+- **Wave 36 small-basket throw** (6 runs; builder handoff 6515038). Same as wave 35 except the level: `throw_basket_small`,
+  inner width 113.7 mm vs 200 mm.
+  - Same seeds and texts, and BYCOST as designed. Same image record as wave 30.
+  - Pairs `w36-throw-{skills,model}-k-20261129-001` on sapphire 64741014/15/16.
+- **Wave 33 reruns.** Eight wave 33 runs had sat in the main key's HTTP 429 provider hold from 2026-11-28 about 18:10 UTC
+  until their Slurm limits. They were stuck at 10–19 min of run clock, with status.json left at "running".
+  - Affected: all six marble-heavy-hint arms, plus tetra-spring-k coverage and shortctx. The builder noticed it via the
+    wave 34 marble comparison.
+  - Rerun as `-20261128-002` with BYCOST variants (`bycost-20261129/w33-*`), on the original image records (aids; aids-replay
+    for the replay arm). Prepared sources are identical to -001 apart from the unrelated, newly added `throw_basket` scene.
+  - Jobs: test 64739336 (marble control + coverage), 64739341 (ledger + shortctx), 64739343 (skeptic + tetra coverage);
+    sapphire 64739344 (tetra shortctx), 64739347 (marble replay).
+  - The -001 attempts are infrastructure failures; discard them once the -002 runs complete.
+  - Wave 34's marble real-time run compares against `w33-marble-heavy-hint-control-20261128-002`.
+
 ## 2026-11-29 — Wave 35 basket throw finished; wave 31b (BYCOST -002) 5 of 6 finished
 - **Wave 35** (sapphire 64653103/04/05, BYCOST, phases image): all six runs ended by agent `finish`.
   - Every task phase was started by `begin_task`, not by the explore deadline.
