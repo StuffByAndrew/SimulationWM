@@ -209,6 +209,22 @@ used" = native wall time ÷ wall limit. How to run experiments: [experiments.md]
   `63480090`).
 - The maintenance move to lab (job `63470430`) is running; netscratch was writable again at 19:59 UTC.
 
+## 2026-11-29 — Wave 35 (two-phase basket throw, builder) launched: skills vs world model, n=3
+- **Merged** builder branch `worktree-agent-a873b0bc2546edb50` (fast-forward to 277d6fe). It adds real-time options,
+  the wave 34 configs, two-phase runs (`[phases]`, op `begin_task`), `environments/panda_small/throw_basket`,
+  `src/sim2sim/throw.py` and the wave 35 configs. Configs regenerate clean.
+- **Design (user, via builder):**
+  - Franka throws 10 balls into a basket that appears, at a seeded spot out of reach, only in the task phase.
+  - Explore 3 h (resets allowed), then task 1.5 h (no resets); 4.5 h wall.
+  - A "skills": no reconstruction world. B "world model": reconstruction world in both phases.
+  - n = 3 per condition by design. Pair k shares the basket seed: 1.30 m 0°, 1.45 m +20°, 1.60 m −12°.
+- **Settings:** gemini-4-neon on `GEMINI_API_KEY_BYCOST` (pool gemini-bycost), image
+  `trusted-image-isolated-phases.json` (agent `0ded81389ff4`, evaluator `ca561e44df46`; OCI 64646865 passed).
+- **Runs** `w35-throw-{skills,model}-{1,2,3}-20261129-001` (netscratch; pair sources identical). Sapphire 20 h jobs, one
+  per pair; IDs in `experiments/validation/jobs-20261123.txt`.
+- **After the runs:** `PYTHONPATH=src .venv/bin/python -m sim2sim.throw RUNS…` (success_rate = balls in the basket / 10).
+  Send the outcome JSON to the builder.
+
 ## 2026-11-29 — Wave 31b queued: six more reset ablation levels
 - **User:** add a few more reset ablation levels.
 - Six levels, distinct from wave 31, each with a completed Neon baseline (with resets) that reset heavily:
