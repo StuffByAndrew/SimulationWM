@@ -1,11 +1,11 @@
 """Researcher figure for a controlled ablation: the same hidden scene under two conditions (e.g. point grasp + wrench vs Franka arm, resets vs
-no resets, touch harness vs control). One row per scene: each condition's first recorded reference-camera frame (verified audit) with its
+no resets, touch harness vs control; or several arms against a control). One row per scene: each condition's first recorded reference-camera frame (verified audit) with its
 settings from the private config, then one panel per tracked metric: each run's per-submission value against run-clock minutes (step until the
 next submission, to the run's end); repetitions dashed in their condition's colour. Per-submission metrics come from built report data
 (build-results-report.py data.js). Prints per run when it first got within tolerance, and per row each condition's primary error at its last
 submission, at matched run-clock minutes and at matched cumulative tokens (the smallest run total in the row).
 Usage (Slurm): .venv/bin/python experiments/validation/ablation-pairs-plot.py CONFIG.json OUT.png
-CONFIG: {"title", "data": [data.js...], "conditions": [{"id", "name", "color"}, ...], "families": {name: [[key, label, tol, scale]]},
+CONFIG: {"title", "data": [data.js...], "conditions": [{"id", "name", "color"}, ...], optional "frames" (first-frame panels, default one per condition), "families": {name: [[key, label, tol, scale]]},
          "rows": [[title, family, {condition id: [runs]}]]}; scale is "ratio" (estimate ÷ true, line at 1), "log", "log1" (log, line at 1 =
          no-mechanism error) or "zero" (linear from 0)."""
 import json
@@ -93,9 +93,10 @@ def main(config, out):
             assert R.get(k, v)["subs"] == v["subs"], (p, k)  # a run in two data files must agree
             R[k] = v
     conds, rows = C["conditions"], C["rows"]
-    fig, grid = plt.subplots(len(rows), 2 + 4, figsize=(26, 3.6 * len(rows)), squeeze=False, gridspec_kw=dict(width_ratios=[1.25, 1.25, 1, 1, 1, 1]))
+    nf = C.get("frames", len(conds))  # first-frame panels: one per condition by default (two-condition configs), or the first nf conditions
+    fig, grid = plt.subplots(len(rows), nf + 4, figsize=(26 - 3.25 * (2 - nf), 3.6 * len(rows)), squeeze=False, gridspec_kw=dict(width_ratios=[1.25] * nf + [1] * 4))
     for cells, (title, fam, sides) in zip(grid, rows):
-        for i, (ax, cond) in enumerate(zip(cells[:2], conds)):
+        for i, (ax, cond) in enumerate(zip(cells[:nf], conds)):
             run = sides[cond["id"]][0]
             ax.imshow(first_view(run, Path(out).parent / "first-frames"))
             ax.set_xticks([]), ax.set_yticks([])
@@ -108,7 +109,7 @@ def main(config, out):
         end = max(R[r]["wall_min"] for r in runs)
         budget = (min(R[r]["wall_min"] for r in runs), min(R[r]["final_mtok"] for r in runs))
         metrics = C["families"][fam]
-        for ax, (key, label, tol, scale) in zip(cells[2:], metrics):
+        for ax, (key, label, tol, scale) in zip(cells[nf:], metrics):
             for cond in conds:
                 for i, r in enumerate(sides[cond["id"]]):
                     pts = series(R[r], key)
@@ -136,7 +137,7 @@ def main(config, out):
             ax.tick_params(labelsize=8, colors=MUTED)
             for s in ax.spines.values():
                 s.set_color(GRID)
-        for ax in cells[2 + len(metrics):]:
+        for ax in cells[nf + len(metrics):]:
             ax.axis("off")
         key = metrics[0][0]  # primary metric: each condition's mean error at its last submission and at the row's matched budgets
         for cond in conds:
@@ -146,7 +147,7 @@ def main(config, out):
                   f"last={mean([err(key, next((v for *_, v in reversed(p) if v is not None), None)) for p in pts])}",
                   f"at_{budget[0]:.0f}min={mean([err(key, last_by(p, 0, budget[0])) for p in pts])}",
                   f"at_{budget[1]:.1f}Mtok={mean([err(key, last_by(p, 1, budget[1])) for p in pts])}", sep="\t")
-    for ax in grid[-1][2:]:
+    for ax in grid[-1][nf:]:
         ax.set_xlabel("run-clock minutes", fontsize=9, color=MUTED)
     handles = [plt.Line2D([], [], color=c["color"], lw=2, marker="o", mec="white") for c in conds]
     height = fig.get_size_inches()[1]  # title and legend a fixed distance (inches) from the top, whatever the row count

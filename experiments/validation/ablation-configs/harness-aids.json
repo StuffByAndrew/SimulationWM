@@ -1,0 +1,37 @@
+{
+ "title": "Wave 33 harness aids: the same level and config under six arms that differ only in the sandbox agent's command (Gemini 4 Neon, 4 h, strict runs, one run per cell). Left: the control run's first camera frame and settings. Each dot is a scored submission; the line holds its value until the next one.\nDotted line: truth (ratios) or no-mechanism error (1). Spring rows: submitted bodies heavier than 10x the hidden movable mass (a table) are excluded from part masses and shown as their own mass. Marble (all arms) and tetra coverage/shortctx are reruns on the second API key.",
+ "data": ["/n/home00/aejxie/sim2sim/experiments/reports/results-w33-20261129/data.js"],
+ "frames": 1,
+ "conditions": [
+  {"id": "control", "name": "control", "color": "#257de0"},
+  {"id": "replay", "name": "replay", "color": "#f47230"},
+  {"id": "ledger", "name": "ledger", "color": "#00b894"},
+  {"id": "skeptic", "name": "skeptic", "color": "#f2a600"},
+  {"id": "coverage", "name": "coverage", "color": "#ee7fac"},
+  {"id": "shortctx", "name": "short context", "color": "#008a17"}
+ ],
+ "families": {
+  "latch": [["fp_rel", "force-profile error ÷ true force", 0.2, "log1"], ["chamfer_mm", "stick shape, Chamfer (mm)", 2.0, "log"]],
+  "hand": [["hand_traj_mm", "object path error, squeeze + tilt (mm)", 5.0, "log"], ["chamfer_mm", "object shape, Chamfer (mm)", 2.0, "log"],
+           ["com_mm", "object COM error (mm)", 5.0, "log"], ["r:mass", "object mass ÷ true", 0.1, "ratio"]],
+  "cloth": [["stiff_rel", "lift-force error ÷ true", 0.1, "log"], ["drop_chamfer_mm", "shape during 5 drops, Chamfer (mm)", null, "log"],
+            ["rest_chamfer_mm", "shape at rest, Chamfer (mm)", null, "log"]],
+  "cube": [["r:stiffness", "spring stiffness ÷ true", 0.1, "ratio"], ["r:mass:cube", "cube mass ÷ true (table bodies excluded)", 0.1, "ratio"],
+           ["r:mass:block", "block mass ÷ true", 0.1, "ratio"], ["abs:extra_mass", "excluded table-body mass (kg)", null, "zero"]],
+  "marble": [["traj_mm", "composite COM path error, 4 throws (mm)", 5.0, "log"], ["com_mm", "COM error (mm)", 5.0, "log"], ["r:mass", "total mass ÷ true", 0.1, "ratio"]],
+  "tetra": [["com_mm", "COM error, evaluator (mm; includes table bodies)", 5.0, "log"], ["abs:com_excl_mm", "COM error, table bodies excluded (mm)", 5.0, "log"], ["r:mass:cluster", "cluster mass ÷ true (table bodies excluded)", 0.1, "ratio"],
+            ["abs:extra_mass", "excluded table-body mass (kg)", null, "zero"]],
+  "bottle": [["bottle_agree", "probe outcome agreement (higher is better)", null, "zero"], ["bottle_engage_n", "engage-force error (N)", null, "zero"],
+             ["bottle_angle_deg", "opening-angle error (deg)", null, "zero"]]
+ },
+ "rows": [
+  ["Tunnel from outside:\npush-push latch", "latch", {"control": ["w33-latch-out-control-20261128-001"], "replay": ["w33-latch-out-replay-20261128-003"], "ledger": ["w33-latch-out-ledger-20261128-001"], "skeptic": ["w33-latch-out-skeptic-20261128-001"], "coverage": ["w33-latch-out-coverage-20261128-001"], "shortctx": ["w33-latch-out-shortctx-20261128-001"]}],
+  ["Shadow hand:\nsmooth convex shape", "hand", {"control": ["w33-hand-smooth-mesh-control-20261128-001"], "replay": ["w33-hand-smooth-mesh-replay-20261128-003"], "ledger": ["w33-hand-smooth-mesh-ledger-20261128-001"], "skeptic": ["w33-hand-smooth-mesh-skeptic-20261128-001"], "coverage": ["w33-hand-smooth-mesh-coverage-20261128-001"], "shortctx": ["w33-hand-smooth-mesh-shortctx-20261128-001"]}],
+  ["Cloth: holes and cuts", "cloth", {"control": ["w33-cloth-holes-control-20261128-001"], "replay": ["w33-cloth-holes-replay-20261128-003"], "ledger": ["w33-cloth-holes-ledger-20261128-001"], "skeptic": ["w33-cloth-holes-skeptic-20261128-001"], "coverage": ["w33-cloth-holes-coverage-20261128-001"], "shortctx": ["w33-cloth-holes-shortctx-20261128-001"]}],
+  ["Cube on a spring,\nfull MJCF", "cube", {"control": ["w33-cube-spring-block-mjcf-control-20261128-001"], "replay": ["w33-cube-spring-block-mjcf-replay-20261128-003"], "ledger": ["w33-cube-spring-block-mjcf-ledger-20261128-001"], "skeptic": ["w33-cube-spring-block-mjcf-skeptic-20261128-001"], "coverage": ["w33-cube-spring-block-mjcf-coverage-20261128-001"], "shortctx": ["w33-cube-spring-block-mjcf-shortctx-20261128-001"]}],
+  ["Sealed box, heavy ball", "marble", {"control": ["w33-marble-heavy-hint-control-20261128-002"], "replay": ["w33-marble-heavy-hint-replay-20261128-002"], "ledger": ["w33-marble-heavy-hint-ledger-20261128-002"], "skeptic": ["w33-marble-heavy-hint-skeptic-20261128-002"], "coverage": ["w33-marble-heavy-hint-coverage-20261128-002"], "shortctx": ["w33-marble-heavy-hint-shortctx-20261128-002"]}],
+  ["Spring level,\nstiffness stated", "tetra", {"control": ["w33-tetra-spring-k-control-20261128-001"], "replay": ["w33-tetra-spring-k-replay-20261128-001"], "ledger": ["w33-tetra-spring-k-ledger-20261128-001"], "skeptic": ["w33-tetra-spring-k-skeptic-20261128-001"], "coverage": ["w33-tetra-spring-k-coverage-20261128-002"], "shortctx": ["w33-tetra-spring-k-shortctx-20261128-002"]}],
+  ["Child-proof bottle,\ncontents, 1 grasp", "bottle", {"control": ["w33-bottle-contents-1grasp-control-20261128-001"], "replay": ["w33-bottle-contents-1grasp-replay-20261128-001"], "ledger": ["w33-bottle-contents-1grasp-ledger-20261128-001"], "skeptic": ["w33-bottle-contents-1grasp-skeptic-20261128-001"], "coverage": ["w33-bottle-contents-1grasp-coverage-20261128-001"], "shortctx": ["w33-bottle-contents-1grasp-shortctx-20261128-001"]}],
+  ["Shadow hand: two cones", "hand", {"control": ["w33-hand-spiky-control-20261128-001"], "replay": ["w33-hand-spiky-replay-20261128-001"], "ledger": ["w33-hand-spiky-ledger-20261128-001"], "skeptic": ["w33-hand-spiky-skeptic-20261128-001"], "coverage": ["w33-hand-spiky-coverage-20261128-001"], "shortctx": ["w33-hand-spiky-shortctx-20261128-001"]}]
+ ]
+}
