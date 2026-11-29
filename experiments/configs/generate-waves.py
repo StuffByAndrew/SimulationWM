@@ -918,3 +918,43 @@ out.mkdir(exist_ok=True)
 for p in sorted((Path(__file__).parent / "wave31b-20261129").glob("*.toml")):
     (out / p.name).write_text(bycost(p.read_text()))
 print(out.name, len(list(out.glob("*.toml"))))
+# Wave 30 (user, 2026-11-24; docs/level-designs/cable-tangle-20261124.md): cable tangles (experiments/validation/cable-scenes.py).
+# C1 one knotted 1.6 m cable vs C2 a knotted 1.0 m cable + a hidden, unlinked 0.6 m closed loop; both show two free ends. The
+# answer is parameters.json (pieces, open/closed, length, diameter, mass, bending stiffness, friction, damping), metric `cable`.
+# Single factors vs base: two simultaneous grasps ([simulation] point_grasps = 2), or a scene.xml in the same ZIP (+ Chamfer,
+# end-lift probes, the scene's own piece count). Weld grasp (grasp = "weld": translate and turn, force + torque wrench), RGB-D,
+# movable camera, sequence tool; Neon, n = 1, 4 h
+# wall, no checkpoint hold, provider holds, accounting-only caps, a new pool.
+TASK_CABLE = ("The table holds a tangle of cable. Using the permitted observations and interactions, find out how many separate pieces of "
+              "cable there are and, for each piece, whether it is a closed loop, its length, diameter, mass, bending stiffness, twist "
+              "stiffness, surface friction coefficient and damping. Submit a ZIP containing parameters.json at its root: a JSON object {\"pieces\": [...]} "
+              "with one object per piece holding exactly these keys: \"closed_loop\": true or false; \"length_m\": its length in m; "
+              "\"diameter_m\": its diameter in m; \"mass_kg\": its mass in kg; \"bending_stiffness_n_m2\": its bending stiffness EI in "
+              "N m^2; \"twist_stiffness_n_m2\": its twist (torsional) stiffness GJ in N m^2 (torque per unit rate of twist "
+              "along its length); \"friction\": the sliding friction coefficient of its surface; \"damping_n_m2_s\": its internal bending damping in "
+              "N m^2 s (bending moment per unit rate of change of curvature). Every value except closed_loop is a positive number. "
+              "Your grasp holds the cable rigidly at the gripped point, and move can also turn the grip (rotation), so you can bend "
+              "and twist the cable. "
+              "Hidden tests compare these values with the reference world's. Resubmit whenever your estimates improve, and call finish "
+              "when you believe they cannot be improved further.")
+CABLE_MJCF = (" Also include in the same ZIP a self-contained MuJoCo scene.xml of the cable pieces on the table in their initial "
+              "state; hidden tests also compare its shape and behaviour with the reference world's.")
+CABLE_CONSTRAINTS = ["Submit a ZIP whose parameters.json follows the format stated in the task."]
+CABLE = {**NEON, "weld": True, "wall": 14400, "hold": 129600, "audit": 17179869184, "depth": True, "movecam": True, "tools": ("sequence",),
+         "task": TASK_CABLE, "metrics": ["cable"], "extra": "", "entrypoint": "parameters.json", "candidate_changes": False,
+         "constraints": CABLE_CONSTRAINTS}
+CABLE_LEVELS = (("knot", "cable_knot_single", "C1 one knotted cable"), ("pair", "cable_tangle_pair", "C2 knotted cable + hidden closed loop"))
+ENVS["cable_knot_single"] = ENVS["cable_tangle_pair"] = (["cable"], "")
+RUNS_W30 = {f"w30-cable-{short}-{condition}": (level, f"{label}; {text}", {**CABLE, **o})
+          for short, level, label in CABLE_LEVELS for condition, text, o in (
+              ("base", "one point grasp, parameters.json", {}),
+              ("two", "two point grasps, parameters.json (vs base)", {"grasps": 2}),
+              ("mjcf", "one point grasp, scene.xml + parameters.json (vs base)",
+               {"task": TASK_CABLE + CABLE_MJCF, "metrics": ["cable", "chamfer", "dynamics"], "extra": RECON, "entrypoint": "scene.xml",
+                "candidate_changes": True, "eval_timeout": 600, "constraints": CONSTRAINTS[:1] + [CONSTRAINTS[1] + " Put parameters.json beside it."]}))}
+WAVES["wave30-20261124"] = ("Wave 30", "gemini-20261124-cable", 1e6, RUNS_W30)
+_out = Path(__file__).parent / "wave30-20261124"
+_out.mkdir(exist_ok=True)
+for _run, (_env, _factor, _o) in RUNS_W30.items():
+    (_out / f"{_run}.toml").write_text(config("Wave 30", "gemini-20261124-cable", 1e6, _env, _factor, _o))
+print(_out.name, sorted(p.name for p in _out.glob("*.toml")))

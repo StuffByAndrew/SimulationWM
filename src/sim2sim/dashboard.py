@@ -73,6 +73,7 @@ def _unit(name):
     if field.endswith('_mu') or '_mu_' in field: return 'friction coefficient'
     if 'damping' in field and name.startswith('hinges.'): return 'N·m·s/rad'
     if 'stiffness' in field and name.startswith('hinges.'): return 'N·m/rad'
+    if field.endswith('_log_error'): return '|ln ratio|'
     if field.endswith('_m') or field=='depth_error': return 'm'
     if field=='image_trajectory_error': return 'image/depth mixed units'
     if field in ('rgb_error','silhouette_error'): return 'ratio'

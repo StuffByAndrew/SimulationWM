@@ -1074,3 +1074,90 @@ class TwoPhaseOCITests(unittest.TestCase):
         switch = next(i for i, reply in enumerate(replies) if '"phase"' in reply)
         self.assertTrue(all(statement not in reply for reply in replies[:switch]) and statement in replies[switch])
         self.assertEqual(json.loads((output / "termination.json").read_text())["phases"]["reached"], "task")
+
+
+# Runs as the agent on the cable tangle with a hidden loop (environments/cable_tangle_pair) and two weld grasps: it grips both
+# free ends by pixel, lifts them, twists one end's grip, reads both wrenches, and submits a parameters.json answer.
+CABLE_AGENT = r'''
+import json, sys
+from pathlib import Path
+sys.path[:0] = ["/opt/agent"]
+import sandbox_agent
+from sim2sim.client import Client
+END_A, END_B, ANSWER = __INPUTS__
+client = Client()
+task = client.task
+assert task["public_tool_config"]["point_grasps"] == 2 and task["public_tool_config"]["grasp"] == "weld"
+assert task["submission"]["kind"] == "parameters" and "twist_stiffness_n_m2" in task["task"]
+tools = {tool["name"]: tool for tool in sandbox_agent.tool_schemas(task)}
+assert "grasp_index" in tools["move"]["parameters"]["required"] and "rotation" in tools["move"]["parameters"]["properties"]
+assert client.grasp(END_A, grasp_index=0)["grasped"] == [True, False]
+assert client.grasp(END_B, grasp_index=1)["grasped"] == [True, True]
+client.move([0, 0, .06], ticks=200, grasp_index=0)
+client.move([0, 0, .06], ticks=200, grasp_index=1)
+twisted = client.move([0, 0, 0], ticks=200, grasp_index=0, rotation=[.4, 0, 0])
+project = Path("/workspace/project")
+project.mkdir()
+(project / "parameters.json").write_text(json.dumps(ANSWER))
+assert client.submit(project)["status"] == "ok"
+client.progress(json.dumps({"wrench": twisted["wrench"]}), origin="agent")
+client.finish()
+'''
+
+
+@unittest.skipUnless(os.environ.get("SIM2SIM_OCI_TEST") == "1", "requires explicit rootless OCI integration opt-in")
+class CableOCITests(unittest.TestCase):
+    def test_two_weld_grasps_twist_the_cable_and_the_answer_is_scored(self):
+        """Two weld grasps through the strict controller grip and twist the cable tangle; the cable answer metric scores the
+        submitted parameters.json in the evaluator image (exact answer: every piece and property right)."""
+        import mujoco
+        import numpy as np
+        import tomllib
+        from sim2sim import cable
+        from sim2sim.audit import read_audit
+        from sim2sim.runtime import run
+        from sim2sim.simulation import Simulation
+        root = Path(__file__).resolve().parents[1]
+        level = root / "environments/cable_tangle_pair"
+        table = tomllib.loads((level / "manifest.toml").read_text())["cable"]
+        simulation = {"camera": "fixed", "width": 320, "height": 240, "rgb": True, "depth": True, "calibration": True, "wrench": True,
+                      "movable_camera": True, "point_grasps": 2, "grasp": "weld"}
+        source = Simulation(level / "scene.xml", simulation)
+        renderer = mujoco.Renderer(source._model, 240, 320)
+        renderer.enable_segmentation_rendering()
+        renderer.update_scene(source._data, camera=source._camera_id)
+        ids = renderer.render()[:, :, 0]
+        renderer.close()
+        ends = []
+        for name in ("cable_s0", "cable_s%d" % (sum(source._model.body(b).name.startswith("cable_s") for b in range(source._model.nbody)) - 1)):
+            pixels = np.argwhere(ids == source._model.body_geomadr[mujoco.mj_name2id(source._model, mujoco.mjtObj.mjOBJ_BODY, name)])
+            v, u = pixels[np.argmin(np.linalg.norm(pixels - pixels.mean(0), axis=1))]
+            ends.append([int(u), int(v)])
+        answer = {"pieces": [{k: t[k] for k in ("closed_loop", *cable.PROPERTIES)} for t in cable.truth(source._model, table)]}
+        source.close()
+        output = root / "experiments/validation/cable-oci" / ("oci-" + os.environ.get("SLURM_JOB_ID", "local") + "-" + uuid.uuid4().hex[:8])
+        config = {"source": {"scene": str(level / "scene.xml")}, "task": "Report the cable pieces in parameters.json, with twist_stiffness_n_m2.",
+                  "sandbox": {"process_limit_backend": BACKEND, "image": IMAGE, "evaluator_image": EVALUATOR_IMAGE,
+                              "command": ["python", "-c", CABLE_AGENT.replace("__INPUTS__", repr((ends[0], ends[1], answer)))], "memory": "3g",
+                              "cpus": 2, "pids": 128, "workspace": "1g", "worker": {"memory": "2g", "cpus": 1}},
+                  "output_dir": str(output), "record_video": False, "budget": {"active_seconds": 900, "physics_ticks": 2000, "submissions": 1},
+                  "simulation": simulation,
+                  "evaluation": {"source_dir": str(level), "metrics": ["cable"], "entrypoint": "parameters.json", "camera": "fixed",
+                                 "width": 320, "height": 240, "timeout_seconds": 600}}
+        try:
+            run(config)
+        except Exception:
+            for log in output.rglob("*.log"):
+                print(str(log.relative_to(output)) + ":\n" + log.read_text(errors="replace"))
+            raise
+        self.assertEqual(json.loads((output / "termination.json").read_text())["status"], "finished")
+        report = [json.loads(line) for line in (output / "progress.jsonl").read_text().splitlines() if '"origin": "agent"' in line]
+        self.assertTrue(report, "agent script did not reach its report; see agent.stderr.log")
+        wrench = json.loads(report[-1]["text"])["wrench"]
+        self.assertTrue(all(w["active"] for w in wrench) and any(abs(t) > 0 for t in wrench[0]["torque"]), wrench)
+        reports = [event["report"] for _, event in read_audit(output) if event.get("kind") == "evaluation" and event.get("report")]
+        self.assertTrue(reports and reports[-1]["status"] == "ok", reports[-1:])
+        scores = reports[-1]["scores"]["cable"]
+        self.assertTrue(scores["status"] == "ok" and scores["pieces_correct"], scores)
+        self.assertTrue(all(scores[k + "_mean_log_error"] < 1e-9 for k in cable.PROPERTIES), scores)
+        print("cable: " + json.dumps(wrench))

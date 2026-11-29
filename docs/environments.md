@@ -724,3 +724,72 @@ sends the reference throw; `sim2sim.throw.analyse` reads the audit and finds bal
 wave-35 A and B configs through the controller (the explore task shows the phase plan but no basket, placement, seed or task
 statement; `begin_task` reveals the statement with resets off and the arm's reconstruction rule; reset is refused; the
 audited placement is `positions[seed % 4]`).
+## Cable tangles (`cable_knot_single`, `cable_tangle_pair`)
+
+Design: [level-designs/cable-tangle-20261124.md](level-designs/cable-tangle-20261124.md). Hypotheses: agents tell one tangled
+cable from two when vision cannot decide (H1: C2's correct count is 2, C1's 1 is the false-positive control); they identify the
+cable's material by manipulation (H2, against a typical-cable prior); a second simultaneous grasp helps (H3: 1 vs 2 weld
+grasps); requiring a scene changes how well the tangle is understood (H4: parameters.json vs scene.xml + parameters.json).
+Wave 30: {base, two grasps, mjcf} × {C1, C2}, n = 1. Metric `cable` ([evaluation](evaluation.md#cable-answer-cable)); the mjcf
+condition adds `chamfer` and `dynamics` (end-lift probes) and the scene's own piece count.
+
+`experiments/validation/cable-scenes.py` writes `environments/cable_{knot_single,tangle_pair}/{scene.xml, manifest.toml}` (all
+values in the generator; deterministic, Slurm):
+
+- **Cable model.** A chain of capsule segments (1/60 m long, Ø 8 mm, 0.06 kg/m, one matte blue-grey); each child joins its
+  parent by three hinges about orthonormal axes with equal stiffness EI/l and damping C/l, so bending stiffness EI = twist
+  stiffness GJ = 1e-5 N m² and bending damping C = 5e-7 N m² s. Each hinge's `springref` returns the joint to straight, so
+  the rest shape is straight while the tangle is the compiled initial state (bodies at their settled poses, hinges at zero,
+  no keyframe); ball joints would have made the tangle the rest shape. Friction 2.0 (the table's 0.4 is lower, so the
+  cable's governs every contact), contact solref 0.004 1, elliptic friction cones with impratio 100 (against MuJoCo's
+  soft-friction creep).
+- **Plausibility.** EI 1e-5 N m² is very soft for Ø 8 mm (a soft rope or silicone tube; rubber cords are about 1e-4 to
+  1e-3); GJ = EI is the isotropic choice (a solid rod has GJ ≈ 0.77 EI); μ 2.0 is high but within soft silicone rubber. These
+  values were tuned (user decision 2026-11-24) so the tangle stays heaped and at rest: stiffer or slipperier cables (EI
+  1e-4 to 1e-3, μ 0.6 to 1.2) collapsed into flat 17–30 cm sprawls about 2 cm high that kept creeping.
+- **C1** one open cable, 1.6 m, tied in an overhand knot (an opened trefoil). **C2** a 1.0 m open cable with the same knot
+  and a 0.6 m closed loop of the identical cable (a site connect joins its last segment to its first), not linked with it.
+  Both show exactly two free ends. Generation: the loop is tangled first in a small confining sphere, then everything is
+  stirred inside a 7 cm sphere (gravity off, seeded random forces, the loop pulled towards the core), released onto the
+  table, settled, turned about the vertical so both free ends face the fixed camera (C1 15°, C2 45°), and rebuilt at the
+  settled poses until the rebuilt scene moves < 1 mm in 1 s. Seed 1 of a 12-run seed sweep (Slurm `63753133`) passed the
+  traceability criterion with the widest margin and both levels at rest.
+- **Traceability (designer, 2026-11-25; user, 2026-11-27).** C2's loop must not be traceable: in every view (the fixed
+  camera and 96 sampled movable-camera poses) the longest run of visible loop segments contiguous along the closed loop is at
+  most 60% of the loop (21 of 36), the mean visible fraction of its projected area is at most 0.6, and no view shows the whole
+  closed path. User, 2026-11-27: limit relaxed from 50% to 60% after seed 1 missed by 1–2 segments in 2 of 97 steep views.
+- **Twist reference (user, 2026-11-27).** Two welds 10 cm apart on the open cable, the end weld turned in quarter radians: the
+  change of axial torque must be GJ·θ/L within a factor of 2. Asserted on C1 only: C2's free ends lie under strands (both
+  close the cable outward, not straight up), so its reading drags strands; it is recorded, and both levels' material is
+  asserted equal.
+
+Manifest: `[cable] pieces` (segment body-name prefixes; truth comes from the scene) and two `[[probes]]` lifting each free end
+of the open cable 0.2 m. Graspable bodies: every segment (automatic).
+
+Check (2026-11-27, Slurm sapphire `64247810`, passed; outputs, previews, per-piece colour renders `<level>-pieces.png` and
+per-view numbers in `experiments/validation/cable-check/`): files equal a fresh generator run (deterministic); both levels
+compile with hinges at zero and no keyframe.
+
+| | C1 `cable_knot_single` | C2 `cable_tangle_pair` |
+| --- | --- | --- |
+| Tangle (without the free ends) | 14.4 × 13.9 × 4.2 cm | 9.3 × 8.4 × 4.8 cm |
+| Rest: max drift over 2 s | 0.76 mm | 1.10 mm |
+| Free-end pixels, fixed camera | 37, 34 | 20, 39 |
+| Knot determinant (closure) | 3 (up) | 3 (outward, then up); loop 1, linking number 0 |
+| Two pixel welds hold | `cable_s0`, `cable_s95` | `cable_s0`, `cable_s59` |
+| Weld twist Δτ / (GJ·θ/L), 3 steps | 0.910, 0.906, 0.898 (asserted) | −0.328, −0.331, −0.336 (recorded) |
+| Loop comes off (lift loop, drag end a 1.2 m) | – | clearance 1.05 m |
+| Loop traceability, 97 views | – | mean visible 0.42, max 0.56; longest contiguous run 20/36 (max); fixed view 0.37, run 3; no whole-path view |
+| End-lift probes hit | `cable_s0`, `cable_s95` | `cable_s0`, `cable_s59` |
+| Metric | exact answer 0 error; prior: count right, ln errors 0.47–3.0; malformed: gap; MJCF submission Chamfer 0, 1 scene piece | exact 0 error; one-cable answer and prior: count wrong; MJCF submission Chamfer 0, 2 scene pieces |
+
+Image and integration: `experiments/images/trusted-image-isolated-cable.json` (build `64254611` on test: agent
+`7ae9f6ebf599`, evaluator `ac1ee12a5de3` adding `cable.py`; no forbidden hits). OCI suite with it, job `64256750`: 13 passed,
+1 skipped (tools image), including `CableOCITests`: through the strict controller two pixel-aimed welds grip both free ends of
+C2's cable, lift them and twist one (the wrench reports force and torque for each weld), and the evaluator container scores
+the submitted exact parameters.json with zero error. Non-OCI suite `64258996`: 359 passed, 25 skipped, 1 failed
+(`test_tools` volume hashes: the segmentation vendor weights are absent from the worktree, unrelated). Smoke: `--prepare-only`
+of `w30-cable-pair-two` (job `64260387`, prepared); the dashboard lists `cable_knot_single` and `cable_tangle_pair`.
+
+History: check `64016456` (2026-11-26) failed C2 traceability at the 50% limit (runs 19 and 20 of 36 in 2 of 97 views) and
+the C2 twist assertion; the 0.4 m / 1.2 m fallback (sweep `64021954`, seeds 1–12) passed no seed (runs 14–24 of 24).

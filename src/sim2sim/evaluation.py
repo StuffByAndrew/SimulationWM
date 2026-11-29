@@ -587,7 +587,7 @@ def _evaluate_panda(source,candidate,config,selection,artifacts,source_path,cand
 SUPPORTED_METRICS = frozenset({'appearance', 'dynamics', 'parameters', 'reconstruction', 'hinges',
                               'chamfer', 'center_of_mass', 'density', 'friction', 'image_mse',
                                'expert', 'policy_transfer', 'force_profile', 'cloth', 'fixture', 'die', 'lowrank',
-                               'objects', 'identification', 'gear_train', 'bottle'})  # die: host-side, src/sim2sim/die.py; objects, identification: tabletop.py
+                               'objects', 'identification', 'gear_train', 'bottle', 'cable'})  # die: host-side, src/sim2sim/die.py; objects, identification: tabletop.py
 
 
 def selected_metrics(config):
@@ -619,7 +619,7 @@ def evaluate_submission(zip_bytes: bytes, config: dict) -> dict:
             metadata = tomllib.loads(manifest.read_text())
             for key in ('probes', 'correspondence', 'camera', 'graspable_bodies', 'reconstruction', 'hinge_correspondence', 'hinge_matching',
                         'object_bodies', 'object_geoms', 'arm_probes', 'expert_trajectories', 'transfer_tasks', 'force_profile', 'cloth', 'fixture',
-                        'lowrank', 'tabletop', 'gear_train', 'bottle'):
+                        'lowrank', 'tabletop', 'gear_train', 'bottle', 'cable'):
                 if key not in config and key in metadata:
                     config[key] = metadata[key]
         output = Path(config['output_dir'])
@@ -651,6 +651,13 @@ def evaluate_submission(zip_bytes: bytes, config: dict) -> dict:
             # A low-rank answer (parameters JSON, no scene) scored against the source's named body and spring joint.
             assert selection == {'lowrank'}, 'the lowrank metric scores a parameter answer and combines with no scene metric'
             scores = {'lowrank': _lowrank(source, target / 'project' / config['entrypoint'], config['lowrank'])}
+            json.dumps(scores, allow_nan=False)
+            report.update(status='ok', scores=scores)
+            return report
+        if selection == {'cable'}:
+            # A cable answer alone (parameters.json, no scene; src/sim2sim/cable.py): a malformed answer is a gap, not a failure.
+            from .cable import ANSWER, evaluate as cable
+            scores = {'cable': cable(source._model, target / 'project' / ANSWER, config['cable'])}
             json.dumps(scores, allow_nan=False)
             report.update(status='ok', scores=scores)
             return report
@@ -738,6 +745,14 @@ def evaluate_submission(zip_bytes: bytes, config: dict) -> dict:
             from .cloth import evaluate as cloth
             assert config.get('cloth'), 'cloth metric requires a private [cloth] probe table'
             scores['cloth'] = cloth(source_path, candidate_path, simconfig, candidate_config, config['cloth'], artifacts / 'cloth')
+        if 'cable' in selection:
+            # Scene plus its parameters.json in the same ZIP: the answer metric, and the piece count the scene itself implies.
+            from .cable import ANSWER, evaluate as cable, scene_pieces
+            scores['cable'] = cable(source._model, target / 'project' / ANSWER, config['cable'])
+            scores['cable']['scene_piece_count'] = scene_pieces(candidate)
+            scores['cable']['scene_piece_count_correct'] = scores['cable']['scene_piece_count'] == len(scores['cable']['truth'])
+            scores['cable']['scene_piece_count_matches_answer'] = (scores['cable']['scene_piece_count'] == scores['cable']['piece_count']
+                                                                   if scores['cable']['status'] == 'ok' else None)
         if 'gear_train' in selection:
             from .gear_train import evaluate as gear_train
             assert config.get('gear_train'), 'gear_train metric requires a private [gear_train] table'

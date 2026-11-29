@@ -352,6 +352,27 @@ initial state (`qpos0`; keyframed scenes are rejected). Truth comes from the fre
 COM, R·diag(I)·Rᵀ, and the joint's stiffness. Scores: relative mass and stiffness errors, COM distance (m), and the
 inertia's relative Frobenius error; the answer and truth are kept with them. A malformed answer fails the evaluation.
 
+## Cable answer (`cable`)
+
+`cable` (selector; needs a private manifest `[cable]` table listing the pieces' segment body-name prefixes; `src/sim2sim/cable.py`)
+scores the cable-tangle levels' `parameters.json` answer: `{"pieces": [{closed_loop, length_m, diameter_m, mass_kg,
+bending_stiffness_n_m2, twist_stiffness_n_m2, friction, damping_n_m2_s}, ...]}`, every value but `closed_loop` a positive finite number. Truth
+comes from the fresh source scene: each piece is a chain of `<prefix>_s<i>` capsule segments of length l on hinge triplets
+of stiffness k and damping d, so length = n·l, diameter = 2 · capsule radius, mass = Σ segment masses, EI = k·l, twist stiffness GJ = k·l (the hinge triplets are isotropic), damping
+C = d·l (N m² s, bending moment per curvature rate), friction = the capsules' sliding coefficient (the table's is lower, so
+it governs every contact), closed when a site connect joins its last segment to its first. Answer pieces are matched to
+true pieces by open/closed, then length (assignment on 100·[closed differs] + |ln length ratio|). Scores:
+`piece_count_correct`, `pieces_correct` (count right and every matched piece's open/closed right; the H1 primary), and per
+true piece `matched`, `closed_loop_correct` and `|ln(answer/truth)|` per property (`*_log_error`), plus their means over
+matched pieces. An unmatched true piece has no property errors (gaps). A missing file, invalid JSON or any schema
+violation gives `status = "unavailable"` with the reason, never a zero; every result also carries `truth` and `prior`, the
+same scores for the typical-cable prior `cable.PRIOR` (one open 1 m USB cable: Ø 4 mm, 25 g, EI 2e-4 N m², GJ 1.5e-4 N m², μ 0.5,
+C 1e-5 N m² s). Alone (`metrics = ["cable"]`, entrypoint `parameters.json`) it scores an answer without a scene, and the
+task's submission kind is `parameters`. With scene metrics (entrypoint `scene.xml`, `parameters.json` beside it in the
+same ZIP) it adds `scene_piece_count` (movable kinematic trees of the candidate joined by authored connect/weld/joint
+equalities or a flex; the evaluator's `_grasp_` handles excluded), `scene_piece_count_correct` and
+`scene_piece_count_matches_answer`.
+
 ## Positioning fixture (`fixture`)
 
 `fixture` (selector; needs a private manifest `[fixture]` table and a predictor submission, see
