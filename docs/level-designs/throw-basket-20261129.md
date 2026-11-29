@@ -86,3 +86,25 @@ Both arms carry the same Panda model constraints, which mention a submitted scen
   throw; both: how the basket is localised (RGB-D, movable camera), adaptation after a miss, balls lost by fumbling.
 - **Run checking:** dashboard action timeline and video around each throw; the task-phase reference states.
 - **Limitation:** a throw's time is when its ball first drops below the table top (lock-step runs record every tick).
+
+## Wave 35 result (2026-11-29; outcome job 64736114, phase tally 64736240)
+
+Success (balls in basket / 10), paired by basket placement; every run ended by `begin_task` then `finish`, well inside budget.
+
+| Pair (placement) | A skills | B world model |
+|---|---|---|
+| 1 (1.30 m, 0°) | 9 | 9 (first throw lost) |
+| 2 (1.45 m, +20°) | 9 | 10 |
+| 3 (1.60 m, −12°) | 10 | 9 |
+| **Total** | **28/30** | **28/30** |
+
+- Ceiling: no difference between arms. Lock-step physics is deterministic and the basket is static and plainly visible, so
+  once one open-loop throw program works it repeats; both arms threw all ten balls with one program (2–5 s of sim time each).
+- B did plan in its model: in the task phase every reference `arm_target` was first run in the reconstruction world (100/100,
+  500/500, 99/99). A explored 29–54 min (≤2 resets) vs B 65–98 min; total wall A 43–84 min, B 107–142 min; inference calls
+  A 63–136, B 88–169. Same outcome at about half the time for A.
+- B's Chamfer and COM errors are exactly 0: agents measured the ball grid and rounded to the level's round design values
+  (0.12 m pitch, 20 mm radius, 20 g; submitted names and formatting differ, no leak). Geometry metrics are uninformative here.
+- To separate the arms a next version needs throws that do not transfer by repetition: per-throw variation the agent must
+  model (seeded per-ball mass/size/friction differences, moving or several baskets, a basket beyond the scripted throw family),
+  non-round scene values, and possibly real-time or noisy actuation.
