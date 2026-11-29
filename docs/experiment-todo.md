@@ -64,6 +64,24 @@ failures and are discarded (user rule); the experiment log records each one and 
 - [ ] **Not built:** the H4 trace classifier and the dashboard structure summary for gear-train (builder deferred).
 - **Hydrogen: do not run** (user, 2026-11-28). The wave 23/24 Hydrogen configs stay unlaunched.
 
+## Analysis handoff for waves 34–36 (builder notes, 2026-11-29; the builder is no longer waiting on these runs)
+Analysis and visualization belong to the analysis agent, not the builder or the runner. The runner forwards these notes
+with the results once the runs finish.
+- [ ] **Wave 34 (real-time vs lock-step):** score each level on its wave 33 primary metric against that level's w33 control
+  (pre-registration in the wave 34 log entry).
+  - Marble compares against `w33-marble-heavy-hint-control-20261128-002`. That run is on BYCOST while w34 marble used the
+    main key; only the key differs.
+  - Behaviour already visible: the latch-out real-time agent sent bursts of 10–37 moves about 0.4 s apart from code, and
+    requested `frames` after releases.
+  - Real-time accounting: ticks that elapse while the model reasons are charged to the next action's `executed_ticks`.
+- [ ] **Wave 35 (two-phase throw):** the result is in [level-designs/throw-basket-20261129.md](level-designs/throw-basket-20261129.md):
+  28/30 in both arms, a ceiling.
+  - B ran every task-phase throw in its reconstruction first.
+  - B's Chamfer and COM errors are trivially 0 because the agents rounded to the level's round design values.
+- [ ] **Wave 36 (small basket):** compare with wave 35 pair by pair (same seeds, so the same basket positions).
+  - Co-primary metrics: success rate, first-throw success, `throws_to_first_hit`.
+  - The runner runs `sim2sim.throw` after the runs and records the JSON path here.
+
 ## Wave 35 basket throw (user, 2026-11-29): RUN AND SCORED; builder reports
 - Level `panda_small/throw_basket` (check job `64645331` PASS), design, texts, seeds and evals card:
   [level-designs/throw-basket-20261129.md](level-designs/throw-basket-20261129.md), docs/environments.md "Basket throw".
