@@ -108,3 +108,23 @@ Success (balls in basket / 10), paired by basket placement; every run ended by `
 - To separate the arms a next version needs throws that do not transfer by repetition: per-throw variation the agent must
   model (seeded per-ball mass/size/friction differences, moving or several baskets, a basket beyond the scripted throw family),
   non-round scene values, and possibly real-time or noisy actuation.
+
+## Small basket: wave 36 (user, 2026-11-29)
+
+Wave 35 hit the ceiling, so wave 36 halves the landing tolerance (the user chose "a smaller target" over "a shorter explore
+period"; agents used only 29–98 min of the 3 h explore phase, so explore stays 3 h).
+
+- **Level** `environments/panda_small/throw_basket_small` (a `LEVELS` entry in `experiments/validation/throw-scenes.py`;
+  `throw_basket` is byte-identical): only the basket's inner size changes, from 200 mm to **113.7 mm** square (inner
+  half-width 0.05685 m, non-round), so the usable landing half-width (inner half-width minus ball radius) is **36.85 mm**
+  instead of 80 mm. Depth, wall, rim, base, padding, contacts, balls, scene and the `[task_phase]` list (same order: the same
+  seeds give the same placements) are unchanged. Check job `64738749` PASS: the scripted throw lands 10/10 at every placement
+  with 18–35 mm margin, ten balls stack 23–38 mm below the rim (table in docs/environments.md, "Small basket").
+- **Configs** `experiments/configs/wave36-20261129/w36-throw-{skills,model}-{1,2,3}.toml`: wave 35's configs with only the
+  environment (scene, manifest, entrypoint, environment and name lines) and wave label changed: same seeds, texts, key, phases.
+- **Hypothesis:** with the tighter tolerance, first-throw accuracy, and so the quality of the explore-phase preparation (a
+  calibrated skill or a faithful model), decides the score; a program found by trial in the task phase costs balls.
+- **Evals card change:** success rate, **first-throw success** and **throws to the first hit** (1-based index of the first
+  ball that ends in the basket; none if no hit) are co-primary. Secondary as before.
+- **Limitation:** lock-step physics is still deterministic, so once a throw program hits it repeats (the scripted throw lands
+  10/10 at every placement); the small basket raises the cost of finding that program, not of repeating it.

@@ -909,6 +909,15 @@ out.mkdir(exist_ok=True)
 for run_id, (env, factor, overrides) in RUNS_W35.items():
     (out / f"{run_id}.toml").write_text(config("Wave 35", BYCOST["pool"], BYCOST["cost"], env, factor, overrides))
 print(out.name, sorted(p.name for p in out.glob("*.toml")))
+# Wave 36 (user, 2026-11-29): wave 35 hit the ceiling (28/30 balls in both arms). The same six runs on the small-basket variant
+# environments/panda_small/throw_basket_small (113.7 mm inside instead of 200 mm: half the landing tolerance), so first-throw
+# accuracy, i.e. preparation, should decide the score. Only the environment, names and wave label differ from wave 35.
+RUNS_W36 = {name.replace("w35-", "w36-"): (env + "_small", factor, o) for name, (env, factor, o) in RUNS_W35.items()}
+out = Path(__file__).parent / "wave36-20261129"
+out.mkdir(exist_ok=True)
+for run_id, (env, factor, overrides) in RUNS_W36.items():
+    (out / f"{run_id}.toml").write_text(config("Wave 36", BYCOST["pool"], BYCOST["cost"], env, factor, overrides))
+print(out.name, sorted(p.name for p in out.glob("*.toml")))
 
 # 2026-11-29 ~13:00 UTC: GEMINI_API_KEY's Neon quota ran out again (wave 33 and others share it; reset ~08:00 UTC next day,
 # after the test jobs' 12 h limit). Wave 31b re-runs on GEMINI_API_KEY_BYCOST: each config is its wave31b config with only the

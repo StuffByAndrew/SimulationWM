@@ -724,6 +724,35 @@ sends the reference throw; `sim2sim.throw.analyse` reads the audit and finds bal
 wave-35 A and B configs through the controller (the explore task shows the phase plan but no basket, placement, seed or task
 statement; `begin_task` reveals the statement with resets off and the arm's reconstruction rule; reset is refused; the
 audited placement is `positions[seed % 4]`).
+
+### Small basket (`panda_small/throw_basket_small`, wave 36)
+
+Wave 35 scored 28/30 in both arms (ceiling). The variant (a `LEVELS` entry of `throw-scenes.py`; `throw_basket` stays
+byte-identical) changes only the basket's inner size: **113.7 mm** square (inner half-width 0.05685 m) instead of 200 mm, so
+the usable landing half-width is **36.85 mm** instead of 80 mm. Depth, walls, rim, base, padding, contacts, balls, scene and
+the `[task_phase]` list (same order, so seeds give the same placements) are unchanged; no other change was needed for balls
+to stay in. Hypothesis: with the tighter tolerance, first-throw accuracy, and so the quality of the explore-phase preparation,
+decides the score. Evals card: success rate, first-throw success and throws to the first hit (`throws_to_first_hit` in
+`python -m sim2sim.throw`) are co-primary. Configs `experiments/configs/wave36-20261129/w36-throw-{skills,model}-{1,2,3}.toml`
+(wave 35's with only the environment, names and wave label changed).
+
+Check `throw-check.py OUTDIR --level throw_basket_small` (Slurm `test` job `64738749`, PASS): explore views bit-identical
+without the basket (46 poses), no basket contact; task views basket 228–420 px, interior floor 39–63 px; fingertips at least
+0.176 m from any basket column (nearest opening 1.122 m vs 0.945 m reach); detector 0/4/10 correct (10 balls stacked 2 × 2 per
+layer); evaluator copy exact. The same open-loop throw, ten balls in a row:
+
+| Basket | T, k (ticks) | Balls in basket | Max landing offset | Landing margin | Release window around k | Pile top below rim |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1.30 m, 0° | 140, 72 | 10/10 | 8.1 mm | 28.7 mm | −32…+32 ms | 35 mm |
+| 1.45 m, +20° | 120, 66 | 10/10 | 3.5 mm | 33.3 mm | −24…+28 ms | 33 mm |
+| 1.20 m, −32° | 160, 79 | 10/10 | 1.6 mm | 35.2 mm | −40…+36 ms | 23 mm |
+| 1.60 m, −12° | 105, 60 | 10/10 | 18.4 mm | 18.4 mm | −22…+26 ms | 38 mm |
+
+Ten balls fit (the pile stays 23–38 mm below the rim) and no later ball knocks an earlier one out. Job `64739075`: the default
+level's check, rerun with the updated script, gives the same results as `64645331`; `tests/test_throw.py` 8 passed (wave 35 and
+36 configs through the controller); all six wave-36 configs prepared (`--prepare-only`, scratch root
+`experiments/validation/throw-wave36-smoke/root`). Limitation: lock-step physics is deterministic, so a throw program that hits
+once repeats; the small basket raises the cost of finding it, not of repeating it.
 ## Cable tangles (`cable_knot_single`, `cable_tangle_pair`)
 
 Design: [level-designs/cable-tangle-20261124.md](level-designs/cable-tangle-20261124.md). Hypotheses: agents tell one tangled
