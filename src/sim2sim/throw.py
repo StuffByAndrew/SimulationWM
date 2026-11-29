@@ -74,6 +74,7 @@ def outcome(states, ball_addresses, table, basket_xyz):
     in_basket = sum(s == "basket" for s in final.values())
     return {"in_basket": in_basket, "success_rate": in_basket / len(names), "throws_attempted": len(throws),
             "first_throw_success": throws[0]["outcome"] == "basket" if throws else None,
+            "throws_to_first_hit": next((i + 1 for i, t in enumerate(throws) if t["outcome"] == "basket"), None),
             "time_per_throw_s": float(np.mean(np.diff(times))) if throws else None,
             "final": final, "throws": throws}
 
