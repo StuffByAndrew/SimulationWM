@@ -6,6 +6,26 @@ details (batch JSON, reports) rather than copying them; never put private scores
 source values or parameter descriptions where an agent could read them. "Budget
 used" = native wall time ÷ wall limit. How to run experiments: [experiments.md](experiments.md).
 
+## 2026-11-29 — Wave 35 basket throw finished; wave 31b (BYCOST -002) 5 of 6 finished
+- **Wave 35** (sapphire 64653103/04/05, BYCOST, phases image): all six runs ended by agent `finish`.
+  - Every task phase was started by `begin_task`, not by the explore deadline.
+  - Run clocks were 43–142 min of the 4.5 h wall.
+  - The A runs ("skills") made 0 submissions, as designed; the B runs ("model") made 1–2 each.
+  - `sim2sim.throw` (test job 64736114): `experiments/validation/w35-throw/throw-outcomes-20261129.jsonl`.
+
+    | Seed | A in basket | A s/throw | B in basket | B s/throw |
+    |---|---|---|---|---|
+    | 1 | 9/10 | 2.92 | 9/10 (first throw missed) | 2.21 |
+    | 2 | 9/10 | 5.21 | 10/10 | 2.24 |
+    | 3 | 10/10 | 2.84 | 9/10 | 2.34 |
+
+    Pooled: A 28/30 and B 28/30 in basket. B was faster per throw.
+  - Results were sent to the builder session, which reports to the user per the evals card. n=1 per seed.
+- **Wave 31b -002** (no resets, BYCOST): tetra-spring, cube-spring, tetra-spring-block, bottle and hand-prism ended by
+  `finish` (run clocks 106–230 min; 3–6 submissions each).
+  - hand-spiky was resumed to 6 h at its 4 h checkpoint (contact-geometry work).
+  - Bottle (`sim2sim.bottle`): opened, first opening at about 59 min (reference tick 14060); log as above.
+
 ## 2026-11-29 — Wave 31b moved to the BYCOST key (rerun as -002)
 - **Why:** from about 13:00 UTC, GEMINI_API_KEY's Neon daily quota was exhausted again (HTTP 429 "exceeded your current
   quota"). The key is shared with waves 33 and 34, and the quota resets at about 08:00 UTC the next day. All six wave 31b

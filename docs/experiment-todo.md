@@ -64,10 +64,10 @@ failures and are discarded (user rule); the experiment log records each one and 
 - [ ] **Not built:** the H4 trace classifier and the dashboard structure summary for gear-train (builder deferred).
 - **Hydrogen: do not run** (user, 2026-11-28). The wave 23/24 Hydrogen configs stay unlaunched.
 
-## Wave 35 basket throw (user, 2026-11-29): READY TO LAUNCH (runner)
+## Wave 35 basket throw (user, 2026-11-29): RUN AND SCORED; builder reports
 - Level `panda_small/throw_basket` (check job `64645331` PASS), design, texts, seeds and evals card:
   [level-designs/throw-basket-20261129.md](level-designs/throw-basket-20261129.md), docs/environments.md "Basket throw".
-- [ ] **Launch** 6 two-phase runs (explore 3 h + task 1.5 h = 4.5 h wall, lock-step, Franka, RGB-D, movable camera,
+- [x] **Launched** 2026-11-29 (sapphire 64653103/04/05); all six ended by `finish`. 6 two-phase runs (explore 3 h + task 1.5 h = 4.5 h wall, lock-step, Franka, RGB-D, movable camera,
   `sequence`, gemini-4-neon on `GEMINI_API_KEY_BYCOST`, pool `gemini-bycost`): configs
   `experiments/configs/wave35-20261129/w35-throw-{skills,model}-{1,2,3}.toml`, run IDs `<config stem>-20261129-001`. A-k
   ("skills", no reconstruction world) and B-k ("model", reconstruction world in both phases) share basket seed k; run each
@@ -82,7 +82,8 @@ failures and are discarded (user rule); the experiment log records each one and 
   ```
 - [ ] **Watch** in the first runs: `begin_task` vs the explore deadline, the phase block reaching the agent, B submissions
   in the explore phase, A never loading a reconstruction (rejected by the controller), task-phase reset refusals.
-- [ ] **Outcome** after the runs (compute node): `sbatch -p sapphire -c 2 --mem 8G -t 1:00:00 --wrap 'PYTHONPATH=src
+- [x] **Outcome** (test job 64736114, `experiments/validation/w35-throw/throw-outcomes-20261129.jsonl`; sent to the
+  builder, which reports to the user) after the runs (compute node): `sbatch -p sapphire -c 2 --mem 8G -t 1:00:00 --wrap 'PYTHONPATH=src
   .venv/bin/python -m sim2sim.throw $SIM2SIM_EXPERIMENTS_ROOT/runs/w35-throw-*-20261129-001'` (one JSON line per run:
   success rate, throws attempted, first-throw success, time per throw, basket position). Report per the evals card: A vs B per
   seed and pooled, plus B's reconstruction metrics.
