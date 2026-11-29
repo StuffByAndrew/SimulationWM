@@ -35,6 +35,23 @@ CENTER, EXTENT, ZNEAR, ZFAR = (0., 0., .3), 1.5, .01, 10.
 # Fixed camera: front-right, beyond the basket field and looking back at the Franka, so the table never hides a basket; it
 # frames the table, every basket placement, the pedestal and the throwing arm (throw-check.py).
 EYE, TARGET, FOVY = np.array([2.0, 1.4, 1.4]), np.array([0., .15, .2]), 55
+# Reference open-loop throw (public arm_target actions; throw-check.py): pick a ball fingertips down, carry it to WINDUP and
+# swing in the vertical plane at joint 1 = basket azimuth (q3 = q5 = 0) to FOLLOW over T ticks with the gripper closed;
+# open it fully over OPEN_TICKS from release tick k and finish the swing open. Q7 turns the jaws across the swing plane.
+Q7, WINDUP, FOLLOW, OPEN_TICKS = .785, (-.2, -2.6, 2.), (.2, -.6, 1.2), 4  # (q2, q4, q6)
+# Per basket placement (BASKETS order): T, whose held-ball ballistic landing distance peaks at the basket, and k near that
+# peak, where the landing is least sensitive to the release time (experiments/validation/throw-explore.py).
+THROWS = ((140, 72), (120, 66), (160, 79), (105, 60))
+# Private arm probes for the `dynamics` metric: the reference throw of one ball toward a basket placement (with no basket in
+# the evaluated scenes), then FLIGHT_TICKS of flight. PICKS: pre-grasp, grasp and lift joint targets from the public
+# planner's IK, exactly as throw-check.py computes them.
+ARM_PROBES, FLIGHT_TICKS = (("throw_straight", "ball2", 0), ("throw_angled", "ball7", 2)), 750
+PICKS = {"ball2": ([-0.130122, -0.064041, 0.13363, -2.727728, 0.018615, 2.664192, 0.772095],
+                   [-0.096545, 0.334257, 0.061322, -2.67871, -0.154816, 3.010837, 0.900305],
+                   [-0.197026, -0.381057, 0.196802, -2.622843, 0.093322, 2.246341, 0.712923]),
+         "ball7": ([-0.004018, 0.197325, 0.003917, -2.365358, -0.001403, 2.562681, 0.786395],
+                   [-0.003096, 0.492294, 0.002545, -2.326918, -0.003796, 2.819217, 0.788145],
+                   [-0.005192, -0.043057, 0.005162, -2.278369, 0.000282, 2.235316, 0.78519])}
 
 
 def fmt(v):
@@ -50,6 +67,32 @@ def xyaxes(eye, target):
 def basket_position(distance, azimuth_deg):
     a = np.radians(azimuth_deg)
     return [float(BASE[0] - distance * np.sin(a)), float(BASE[1] + distance * np.cos(a)), GROUND]
+
+
+def throw_pose(azimuth_deg, q246):
+    return [float(np.radians(azimuth_deg)), q246[0], 0., q246[1], 0., q246[2], Q7]
+
+
+def pick_steps(pre, grip, lift):
+    """(joint targets, gripper width, ticks) arm_target steps: open above the ball, descend, close, lift."""
+    return ((pre, .08, 600), (grip, .08, 400), (grip, 0., 300), (lift, 0., 500))
+
+
+def carry_steps(windup):
+    return ((windup, 0., 1000), (windup, 0., 200))
+
+
+def swing_steps(azimuth_deg, ticks, release):
+    """The swing as three arm_target steps along one linear target ramp: closed to tick k, opening, open to the end."""
+    a, b = np.array(throw_pose(azimuth_deg, WINDUP)), np.array(throw_pose(azimuth_deg, FOLLOW))
+    at = lambda k: (a + (b - a) * k / ticks).tolist()  # noqa: E731
+    return ((at(release), 0., release), (at(release + OPEN_TICKS), .08, OPEN_TICKS), (b.tolist(), .08, ticks - release - OPEN_TICKS))
+
+
+def probe_steps(ball, placement):
+    azimuth, (ticks, release) = BASKETS[placement][1], THROWS[placement]
+    steps = [*pick_steps(*PICKS[ball]), *carry_steps(throw_pose(azimuth, WINDUP)), *swing_steps(azimuth, ticks, release)]
+    return steps + [(steps[-1][0], .08, FLIGHT_TICKS)]
 
 
 BALLS = [(f"ball{k}", (x, y, TOP + BALL_R)) for k, (y, x) in enumerate(((y, x) for y in ROWS for x in COLUMNS))]
@@ -128,7 +171,22 @@ inner_half_width_m = {BASKET_IN}
 floor_top_m = {BASKET_FLOOR}
 rim_m = {RIM}
 table = {{ x = [{TABLE[0]}, {TABLE[1]}], y = [{TABLE[2]}, {TABLE[3]}], top = {TOP} }}
-'''
+
+# Private arm probes (dynamics metric): the reference throw of one ball, then its flight (no basket in the evaluated scenes).
+{chr(10).join(probe(*p) for p in ARM_PROBES)}'''
+
+
+def probe(name, ball, placement):
+    steps = "".join(f'''[[arm_probes.steps]]
+joint_targets = [{", ".join(f"{v:.6f}" for v in q)}]
+gripper_width_m = {width:g}
+ticks = {ticks}
+''' for q, width, ticks in probe_steps(ball, placement))
+    return f'''
+[[arm_probes]]
+name = "{name}"
+target_body = "{ball}"
+{steps}'''
 
 
 def outputs():

@@ -9,8 +9,12 @@ every ball, one after another, in the basket at every placement, with the releas
 reported; throws are deterministic; and sim2sim.throw counts scripted outcomes (0, some, all) correctly.
 Results: OUTDIR/summary.json and previews."""
 import importlib.util
+import io
+import re
+import shutil
 import sys
 import tomllib
+import zipfile
 from pathlib import Path
 
 import mujoco
@@ -19,6 +23,7 @@ import numpy as np
 sys.path.insert(0, "tools/planning")
 from plan import Panda  # noqa: E402
 from sim2sim import throw as throw_outcome  # noqa: E402
+from sim2sim.evaluation import evaluate_submission  # noqa: E402
 from sim2sim.simulation import Simulation  # noqa: E402
 
 OUT = Path(sys.argv[1])
@@ -31,14 +36,8 @@ CONFIG = {"robot": "panda", "width": 320, "height": 240, "depth": True, "camera"
 HOME = [0, 0, 0, -1.57079, 0, 1.57079, -.7853]
 DOWN = [0, np.cos(np.pi / 4), np.sin(np.pi / 4), 0]  # fingertips down
 GRIP_DZ = .004                   # fingertips 4 mm above the ball centre: the pads clear the table
-Q7 = .785                        # hand roll during the throw: the jaws close across the swing plane
 Z_RIM = gen.GROUND + gen.RIM     # basket rim plane
-# Scripted throw (q3 = q5 = 0: a swing in the vertical plane at joint-1 angle = basket azimuth): wind up at WINDUP, swing to
-# FOLLOW over T ticks with the gripper closed, open it fully over OPEN_TICKS from release tick k, finish the swing open.
-WINDUP, FOLLOW, OPEN_TICKS = (-.2, -2.6, 2.0), (.2, -.6, 1.2), 4  # (q2, q4, q6)
-# Per basket placement (gen.BASKETS order): swing ticks T, whose held-ball ballistic landing distance peaks at the basket, and
-# the release tick near that peak (throw-explore.py), where the landing is least sensitive to the release time.
-THROWS = ((140, 72), (120, 66), (160, 79), (105, 60))
+WINDUP, FOLLOW, OPEN_TICKS, THROWS, pose = gen.WINDUP, gen.FOLLOW, gen.OPEN_TICKS, gen.THROWS, gen.throw_pose
 
 
 def body(sim, name):
@@ -89,23 +88,26 @@ def ik(planner, point, seed):
     return result["joint_targets"]
 
 
-def pick(sim, ball):
-    """Top-down pick of a resting ball with the public planner's IK; returns the snapshot with the ball lifted."""
+def pick_targets(ball, centre):
+    """Joint targets above, at and lifted from a resting ball (fingertips down), from the public planner's IK."""
     planner = Panda(str(SCENE), ignore_bodies=(ball,))
-    centre = sim._data.xpos[body(sim, ball)].copy()
     pre = ik(planner, centre + [0, 0, .12], HOME)
     grip = ik(planner, centre + [0, 0, GRIP_DZ], pre)
-    lift = ik(planner, centre + [0, 0, .25], grip)
-    for q, width, ticks in ((pre, .08, 600), (grip, .08, 400), (grip, 0., 300), (lift, 0., 500)):
+    return pre, grip, ik(planner, centre + [0, 0, .25], grip)
+
+
+def pick(sim, ball):
+    """Top-down pick of a resting ball; returns the snapshot with the ball lifted."""
+    for q, width, ticks in gen.pick_steps(*pick_targets(ball, sim._data.xpos[body(sim, ball)].copy())):
         arm(sim, q, width, ticks)
     assert held(sim, ball) and sim._data.xpos[body(sim, ball)][2] > gen.TOP + .2, (ball, held_offset(sim, ball))
     return snapshot(sim)
 
 
-def carry(sim, q, ticks=1000):
+def carry(sim, q):
     """Carry the held ball to a wind-up pose and hold it there."""
-    arm(sim, q, 0., ticks)
-    arm(sim, q, 0., 200)
+    for q, width, ticks in gen.carry_steps(q):
+        arm(sim, q, width, ticks)
     return snapshot(sim)
 
 
@@ -137,17 +139,11 @@ def swing_record(sim, q, ticks, ball):
     return path, touched
 
 
-def pose(azimuth_deg, q246):
-    return [float(np.radians(azimuth_deg)), q246[0], 0., q246[1], 0., q246[2], Q7]
-
-
 def throw(sim, azimuth_deg, ticks, release, ball, basket, settle=1000):
     """From the held wind-up pose: swing, release at tick `release`, and follow the ball for `settle` ticks, all as public
     arm_target and observe actions. Returns where its centre crossed the rim plane descending (offset from the basket axis,
     m, or None), the bodies the robot touched during the swing, the number of ticks with a basket contact, and the ball's
     status (sim2sim.throw) at the end."""
-    a, b = np.array(pose(azimuth_deg, WINDUP)), np.array(pose(azimuth_deg, FOLLOW))
-    at = lambda k: a + (b - a) * k / ticks  # noqa: E731  the same linear target ramp in three actions
     i, cup = body(sim, ball), set(np.flatnonzero(sim._model.geom_bodyid == body(sim, "basket")).tolist())
     log = {"touched": set(), "basket": 0, "crossing": None, "previous": sim._data.xpos[i].copy(), "swing": True}
 
@@ -161,7 +157,7 @@ def throw(sim, azimuth_deg, ticks, release, ball, basket, settle=1000):
             log["crossing"] = (before + (after - before) * (before[2] - Z_RIM) / (before[2] - after[2]))[:2] - np.asarray(basket[:2])
         log["previous"] = after
     sim._callback = tick
-    for q, width, n in ((at(release), 0., release), (at(release + OPEN_TICKS), .08, OPEN_TICKS), (b, .08, ticks - release - OPEN_TICKS)):
+    for q, width, n in gen.swing_steps(azimuth_deg, ticks, release):
         arm(sim, q, width, n)
     log["swing"] = False
     sim.action({"op": "observe", "ticks": settle}, render=False)
@@ -364,6 +360,45 @@ if __name__ == "__main__":
         assert window[release] and row["deterministic"] and row["outcome_throw_order"] == balls, row
         sim.close()
         again.close()
+
+    # Arm probes: the pinned pick targets equal the planner's; the real evaluator scores a basket-free copy of the source as
+    # exact and a candidate with larger, heavier balls as wrong (dynamics, chamfer, center_of_mass, objects).
+    for ball in gen.PICKS:
+        assert np.allclose(pick_targets(ball, np.array(dict(gen.BALLS)[ball])), gen.PICKS[ball], atol=2e-6), ball
+
+    def candidate(text):
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w") as archive:
+            archive.writestr("scene.xml", re.sub(r'\n    <body name="basket".*?\n    </body>', "", text, flags=re.S)
+                             .replace("../robot/", "robot/"))
+            for path in sorted((SCENE.parent.parent / "robot").rglob("*")):
+                if path.is_file():
+                    archive.writestr("robot/" + path.relative_to(SCENE.parent.parent / "robot").as_posix(), path.read_bytes())
+        return buffer.getvalue()
+    source_text = SCENE.read_text()
+    bigger = source_text.replace(f'size="{gen.BALL_R:g}" mass="{gen.BALL_MASS:g}"', 'size="0.023" mass="0.03"')
+    assert bigger.count('size="0.023" mass="0.03"') == 10
+    metric = {}
+    for label, text in (("copy", source_text), ("bigger_balls", bigger)):
+        shutil.rmtree(OUT / f"eval-{label}", ignore_errors=True)
+        report = evaluate_submission(candidate(text), {
+            "source_dir": str(SCENE.parent.parent), "source_entrypoint": "throw_basket/scene.xml", "manifest": "throw_basket/manifest.toml",
+            "output_dir": str(OUT / f"eval-{label}"), "metrics": ["dynamics", "chamfer", "center_of_mass", "objects"],
+            "source_config": {"robot": "panda", "rgb": True, "depth": True, "calibration": True, "width": 320, "height": 240},
+            "camera": "fixed", "width": 320, "height": 240, "reconstruction": {"samples": 2048, "seed": 20261129}})
+        assert report["status"] == "ok", report.get("error")
+        scores = report["scores"]
+        metric[label] = {"probes": {p["name"]: {"com_mean_error_m": p["object_com"]["trajectory_mean_error_m"], "com_max_error_m": p["object_com"]["trajectory_max_error_m"],
+                                                "joint_position_mae_rad": p["joint_position_mae_rad"], "source_contact_ticks": p["source_target_contact_ticks"]}
+                                    for p in scores["arm_probes"]},
+                         "chamfer_m": scores["reconstruction"].get("chamfer_distance_m"), "com_error_m": scores["reconstruction"].get("center_of_mass_error_m"),
+                         "objects_found_fraction": scores["objects"]["found_fraction"]}
+        print("metric", label, json.dumps(metric[label]), flush=True)
+    copy, wrong = metric["copy"], metric["bigger_balls"]
+    assert all(p["com_max_error_m"] < 1e-4 and p["source_contact_ticks"] > 0 for p in copy["probes"].values()), copy
+    assert copy["chamfer_m"] < 1e-9 and copy["com_error_m"] < 1e-9 and copy["objects_found_fraction"] == 1, copy
+    assert wrong["chamfer_m"] > 1e-3 and all(p["com_max_error_m"] > 1e-3 for p in wrong["probes"].values()), wrong
+    summary["metric"] = metric
 
     # Success detector on scripted states: none, some and all balls resting in the basket, plus two on the floor.
     sim = make_sim(gen.POSITIONS[0])
