@@ -101,9 +101,8 @@ def mass_parts(source, m):
 def submission(source, model, hist, truth, est_fn=estimates, no_scene=False):
     if hist["status"] == "failed":  # rejected by the evaluator (e.g. a modified robot fixture): a scored gap, with the evaluator's reason
         return dict(m={}, est={}, rejected=hist["unavailable_reason"])
-    if no_scene:  # a predictor program or parameter answer, not an MJCF scene: its scores come only from the spec's extra_metrics
-        assert "missing" in model, "a NO_SCENE run submitted a scene"
-        return dict(m={}, est={})
+    if no_scene:  # not scored as a reconstruction (a predictor program, a parameter answer, or a scene whose standard metrics do not apply,
+        return dict(m={}, est={})  # e.g. a throwing world model): its scores come only from the spec's extra_metrics
     assert "missing" not in model, "a submission without its entry scene must be one the evaluator rejected"
     assert hist["status"] == "ok", hist["status"]
     rec, hinge = hist.get("reconstruction") or {}, next(iter((hist.get("hinges") or {}).values()), None) or {}
