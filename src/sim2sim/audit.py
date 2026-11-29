@@ -338,3 +338,22 @@ def read_audit(run_dir, *, snapshot=False, manifest_out=None, storage_out=None, 
         if pool is not None: pool.shutdown(cancel_futures=True)  # waits for running reads before the directory closes
         if packs is not None: packs.close()
         if blob_directory is not None: os.close(blob_directory)
+
+
+STATE_EVENTS = ('checkpoint', 'tick', 'applied', 'finished', 'interrupted')  # audit events that carry a world state
+
+
+def task_phase(run_dir):
+    """Researcher-only input of a level's post-run task outcome (two-phase runs, runtime [phases]): yield the verified audit's
+    task-phase phase_start event (trigger, clocks and the private placement), then every reference-world state event recorded
+    from then on, in order (event['state']; the first is the restarted task scene, the last the final state). Lock-step worlds
+    record every tick; a real-time world records only action and delivered-frame states. Raises if the task phase never began."""
+    started = False
+    for _, event in read_audit(run_dir):
+        kind = event.get('kind')
+        if kind == 'phase_start' and event['phase'] == 'task':
+            started = True
+            yield event
+        elif started and kind in STATE_EVENTS and event.get('world') == 'reference':
+            yield event
+    if not started: raise AuditFailure('the run never began its task phase')

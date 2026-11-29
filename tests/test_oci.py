@@ -1008,3 +1008,69 @@ class BottleOCITests(unittest.TestCase):
         self.assertIsNotNone(scores["bottle"]["outcome_agreement"])
         self.assertEqual({r["name"] for r in scores["objects"]["per_object"] if r["candidate_body"] is None}, {"cube", "rod", "ball"})
         print("bottle: " + report[-1]["text"] + " " + json.dumps(behaviour))
+
+
+# Runs as the agent of a two-phase blocks run ([phases]): explore, begin_task, then the task phase without resets.
+PHASES_AGENT = r'''
+import json, sys
+sys.path[:0] = ["/opt/agent"]
+import sandbox_agent
+from sim2sim.client import Client
+client = Client()
+task = client.task
+names = [tool["name"] for tool in sandbox_agent.tool_schemas(task)]
+assert task["phases"]["current"] == "explore" and "begin_task" in names and "reset" in names and "Stack" not in json.dumps(task), names
+assert sandbox_agent.prompts(task)[0] == sandbox_agent.SYSTEM_PHASES % sandbox_agent.PHASES_WORLDS["lockstep"]
+client.observe(ticks=5)
+client.reset()
+reply = client.begin_task()
+phase = client.phase
+try:
+    client.reset()
+    rejected = None
+except RuntimeError as exc:
+    rejected = str(exc)
+task_tools = [tool["name"] for tool in sandbox_agent.tool_schemas({**task, "actions": phase["actions"], "worlds": phase["worlds"]})]
+after = client.observe(ticks=2)
+client.progress(json.dumps({"status": reply["status"], "phase": {k: v for k, v in phase.items() if k != "observation"},
+                            "rgb": "rgb" in phase["observation"], "rejected": rejected, "tools": task_tools, "ticks": after["total_ticks"]}), origin="agent")
+client.finish()
+'''
+
+
+@unittest.skipUnless(os.environ.get("SIM2SIM_OCI_TEST") == "1", "requires explicit rootless OCI integration opt-in")
+class TwoPhaseOCITests(unittest.TestCase):
+    def test_begin_task_phase_block_and_task_rules_in_agent_container(self):
+        from sim2sim.audit import read_audit
+        from sim2sim.runtime import run
+        root = Path(__file__).resolve().parents[1]
+        scene = root / "environments/blocks/scene.xml"
+        statement = "Stack the red block on the blue block."
+        output = root / "experiments/validation/phases-oci" / ("oci-" + os.environ.get("SLURM_JOB_ID", "local") + "-" + uuid.uuid4().hex[:8])
+        config = {"source": {"scene": str(scene)},
+                  "sandbox": {"process_limit_backend": BACKEND, "image": IMAGE, "evaluator_image": EVALUATOR_IMAGE,
+                              "command": ["python", "-c", PHASES_AGENT], "memory": "1g", "cpus": 1, "pids": 64},
+                  "output_dir": str(output), "record_video": False, "budget": {"wall_only": True, "wall_seconds": 120},
+                  "simulation": {"camera": "fixed", "width": 160, "height": 120, "rgb": True, "calibration": True},
+                  "phases": {"explore_seconds": 60, "task_seconds": 60, "task": statement, "task_resets": False},
+                  "evaluation": {"source_dir": str(scene.parent), "camera": "fixed", "width": 80, "height": 60, "timeout_seconds": 120}}
+        try:
+            result = run(config)
+        except Exception:
+            for log in output.rglob("*.log"):
+                print(str(log.relative_to(output)) + ":\n" + log.read_text(errors="replace"))
+            raise
+        self.assertEqual(result["status"], "finished", (output / "termination.json").read_text())
+        report = json.loads([json.loads(line) for line in (output / "progress.jsonl").read_text().splitlines() if '"origin": "agent"' in line][-1]["text"])
+        print("two-phase: " + json.dumps(report))
+        self.assertEqual((report["status"], report["phase"]["task"], report["phase"]["resets"]), ("task phase started", statement, False))
+        self.assertTrue(report["rgb"] and 0 < report["phase"]["remaining_wall_seconds"] <= 60)
+        self.assertEqual(report["rejected"], "reset is not available in the task phase")
+        self.assertFalse({"reset", "begin_task"} & set(report["tools"]))
+        self.assertEqual(report["ticks"], 7)
+        events = [event for _, event in read_audit(output)]
+        self.assertEqual([(e["phase"], e.get("trigger")) for e in events if e.get("kind") == "phase_start"], [("explore", None), ("task", "begin_task")])
+        replies = [json.dumps(e["payload"]) for e in events if e.get("kind") == "boundary" and e["direction"] == "response"]
+        switch = next(i for i, reply in enumerate(replies) if '"phase"' in reply)
+        self.assertTrue(all(statement not in reply for reply in replies[:switch]) and statement in replies[switch])
+        self.assertEqual(json.loads((output / "termination.json").read_text())["phases"]["reached"], "task")

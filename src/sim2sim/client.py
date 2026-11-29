@@ -9,6 +9,8 @@ import zipfile
 
 
 class Client:
+    phase = None  # a two-phase task's phase block (task phase start), moved here from the reply that carried it
+
     def __init__(self, reader=None, writer=None):
         self.reader = reader or sys.stdin
         self.writer = writer or sys.stdout
@@ -20,10 +22,16 @@ class Client:
             raise EOFError("Host closed the protocol")
         return json.loads(line)
 
-    def request(self, op, **kwargs):
-        self.writer.write(json.dumps({"op": op, **kwargs}, separators=(",", ":")) + "\n")
+    def exchange(self, request):
+        self.writer.write(json.dumps(request, separators=(",", ":")) + "\n")
         self.writer.flush()
-        response = self._read()
+        return self._read()
+
+    def request(self, op, **kwargs):
+        response = self.exchange({"op": op, **kwargs})
+        if "phase" in response:
+            assert self.phase is None, "a second phase block"
+            self.phase = response.pop("phase")
         if not response.get("ok"):
             raise RuntimeError(response.get("error", "Host operation failed"))
         return response
@@ -54,8 +62,10 @@ class Client:
     def reset(self, *, world="reference"):
         return self.request("reset", world=world)["observation"]
 
-    def inference(self, messages, tools=None):
-        return self.request("inference", messages=messages, **({"tools": tools} if tools else {}))["inference"]
+    def inference(self, messages, tools=None, retired_tools=None):
+        """retired_tools: names of tools an earlier phase offered that the history's calls may name (two-phase tasks)."""
+        return self.request("inference", messages=messages, **({"tools": tools} if tools else {}),
+                            **({"retired_tools": retired_tools} if retired_tools else {}))["inference"]
 
     def sam3d(self, image_png, mask_png, seed=0):
         """SAM 3D Objects on one image and object mask (PNG bytes): mesh_ply_b64, vertices, faces, layout, frame."""
@@ -85,6 +95,10 @@ class Client:
 
     def progress(self, text, *, origin="agent"):
         return self.request("progress", text=text, origin=origin)
+
+    def begin_task(self):
+        """Two-phase tasks: end the explore phase now; the phase block lands in self.phase."""
+        return self.request("begin_task")
 
     def finish(self):
         return self.request("finish")

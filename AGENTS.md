@@ -84,6 +84,11 @@ Do not launch local simulations to investigate a failed compute job.
   protocols, seeded streams). `die.py`: biased-die metric `die` (stream mode; host-generated fresh throws, baselines,
   predictor scoring, `RUN/die-view.html`). Keep die-specific logic out of the generic real-time, launcher and predictor
   modules.
+- Two-phase runs (`[phases]`, docs/protocol.md): an explore phase, then a task phase started by `begin_task` or the
+  explore deadline. The switch restarts the reference world with the private manifest `[task_phase]` placement (seed in
+  `[phases.private]`) and applies `task_resets`/`task_reconstruction`; the task statement reaches the agent only in that
+  reply's `phase` block. Keep level-specific scoring in the level's module, read from `audit.task_phase(run_dir)`.
+  `[simulation] reconstruction = false` runs without a reconstruction world.
 - `src/sim2sim/sam3d.py`: optional `[tools] sam3d` relay. The strict controller forwards the agent's validated
   image+mask over a private 0700 spool to a researcher GPU service (`scripts/sam3d-service.slurm`,
   `kempner_gpu_priority`, A100 only, never H100/H200; env/weights under netscratch `SAM3D_ROOT`). A missing,

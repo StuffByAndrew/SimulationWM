@@ -546,11 +546,25 @@ def route(model, key_env="GEMINI_API_KEY"):
             summary + f'api_key_env = "{key_env}"\nprice_usd_per_mtok = {{ input = {price[0]}, cached_input = {price[1]}, output = {price[2]} }}\n')
 
 
+def phase_lines(o):
+    """Two-phase runs (docs/protocol.md "Two-phase runs"): o["phases"] = {"explore": s, "task": s, "statement": public task-phase
+    text, optional "resets"/"reconstruction" booleans for the task phase, optional private placement "seed"} -> [phases] and
+    [phases.private]; explore + task must equal the run's wall seconds."""
+    p = o.get("phases")
+    if not p:
+        return ""
+    assert set(p) <= {"explore", "task", "statement", "resets", "reconstruction", "seed"} and p["explore"] + p["task"] == o.get("wall", 14400), p
+    return (f"\n[phases]\nexplore_seconds = {p['explore']}\ntask_seconds = {p['task']}\ntask = {q(p['statement'])}\n"
+            + "".join(f"task_{key} = {str(p[key]).lower()}\n" for key in ("resets", "reconstruction") if key in p)
+            + (f"\n[phases.private]\nseed = {p['seed']}\n" if "seed" in p else ""))
+
+
 ROBOT_FAMILIES = {"panda": "panda", "panda_small": "panda", "shadow_hand": "shadow_hand", "panda_shadow": "panda_shadow"}
 
 
 # Real-time options (docs/protocol.md): o["rt_reply"] = "finish" -> realtime_reply, o["rt_reconstruction"] = True ->
-# realtime_reconstruction; both need o["realtime"].
+# realtime_reconstruction; both need o["realtime"]. o["noreconstruction"] -> [simulation] reconstruction = false (no
+# reconstruction world in the run); o["phases"] -> [phases] and [phases.private] (phase_lines).
 def config(wave, pool, cap, env, factor, o):
     robot = ROBOT_FAMILIES.get(env.split("/")[0])
     panda = robot == "panda"
@@ -617,7 +631,7 @@ wrench = {str(wrench).lower()}
 {"point_grasps = 2" + chr(10) if o.get("grasps") == 2 else ""}{f"realtime = true{chr(10)}frame_rate = {o['realtime']}{chr(10)}" if o.get("realtime") else ""}{'realtime_reply = "' + o["rt_reply"] + '"' + chr(10) if o.get("rt_reply") else ""}{"realtime_reconstruction = true" + chr(10) if o.get("rt_reconstruction") else ""}{"tactile = true" + chr(10) if o.get("tactile") else ""}{"effort = false" + chr(10) if o.get("effort") is False else ""}{"movable_camera = true" + chr(10) if o.get("movecam") else ""}width = 320
 height = 240
 camera = "fixed"
-{'wrist_camera = "wrist"' + chr(10) if o.get("wrist") else ""}{'reference_interaction = false' + chr(10) if o.get("noaction") else ""}{'resets = false' + chr(10) if o.get("noreset") else ""}default_ticks = 20
+{'wrist_camera = "wrist"' + chr(10) if o.get("wrist") else ""}{'reference_interaction = false' + chr(10) if o.get("noaction") else ""}{'resets = false' + chr(10) if o.get("noreset") else ""}{'reconstruction = false' + chr(10) if o.get("noreconstruction") else ""}default_ticks = 20
 {f"grasp_slip_m = {o['slip']}{chr(10)}" if o.get("slip") else ""}{'grasp = "weld"' + chr(10) if o.get("weld") else ""}{f"grasp_slip_rad = {o['slip_rad']}{chr(10)}" if o.get("slip_rad") else ""}
 [evaluation]
 manifest = "{entry}manifest.toml"
@@ -629,7 +643,7 @@ width = 320
 height = 240
 timeout_seconds = {o.get("eval_timeout", 180)}
 {extra}
-{(chr(10) + "[tools]" + chr(10) + "".join(f"{k} = true" + chr(10) for k in o["tools"])) if o.get("tools") else ""}[inference]
+{(chr(10) + "[tools]" + chr(10) + "".join(f"{k} = true" + chr(10) for k in o["tools"])) if o.get("tools") else ""}{phase_lines(o)}[inference]
 {route(o.get("model", "gpt-6-astra"), *o.get("key_env", ()))[0]}reasoning_effort = "medium"
 {route(o.get("model", "gpt-6-astra"), *o.get("key_env", ()))[1]}max_calls = 2000
 max_cost_usd = {o.get("cost", cap)}

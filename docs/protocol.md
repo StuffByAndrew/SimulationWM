@@ -32,6 +32,7 @@ Every request has an `op` string:
 | `throw` | `protocol` (only with a real-time `[launcher]`) | Reset, then launch the body with a public protocol's perturbed release state. |
 | `submit` | `project_b64` | Submit a base64 ZIP containing `scene.xml` and local assets. |
 | `inference` | `messages`, optional `tools` | Request inference from the configured host broker. |
+| `begin_task` | none (only with `[phases]`) | End the explore phase now; the reply starts the task phase ([two-phase runs](#two-phase-runs-phases)). |
 | `finish` | none | End the run. |
 
 Pixel origin is the image's top left, with coordinates inside the image. An
@@ -217,6 +218,7 @@ default_ticks = 20      # runtime default; standalone Python core defaults to 60
 # grasp_slip_m = 0.004  # optional: the grip slips (releases) when stretched farther; absent = it never slips
 # grasp_slip_rad = 0.2  # optional, weld only: the grip also slips when twisted farther; absent = never
 # resets = false        # optional no-reset condition; default true
+# reconstruction = false # optional: no reconstruction world in the run; default true (see two-phase runs)
 ```
 
 `resets` (boolean, default true) offers the `reset` action. With `resets = false` the task's `actions` and
@@ -938,3 +940,82 @@ with low latency.
 Without `[tools] channel` the socket never exists. It is not the `local_controller` tool, which runs a local copy of
 the reconstruction world inside the sandbox and never reaches the controller. The `sequence` tool remains available
 alongside and may contain `throw`.
+
+## Two-phase runs (`[phases]`)
+
+A run may have an **explore phase**, which works like every other run, followed by a **task phase**, whose task statement
+the agent learns only when it begins. Without `[phases]` a run is single-phase and unchanged. The mechanism is generic: a
+level adds only a private placement in its manifest (optional) and a level module that scores the task phase after the run.
+
+```toml
+task = "..."                # public explore-phase statement (the usual task text)
+
+[phases]                    # public: copied into task["phases"], except task and private
+explore_seconds = 10800     # wall seconds of the explore phase (holds excluded, like the run wall)
+task_seconds = 5400         # wall seconds of the task phase; explore + task must equal budget.wall_seconds (wall_only)
+task = "..."                # public task-phase statement, revealed only at the task phase start
+task_resets = false         # reset in the task phase (default: [simulation] resets); the explore phase follows [simulation] resets
+task_reconstruction = true  # reconstruction world in the task phase (default: the run's setting); the explore phase follows the run
+
+[phases.private]            # researcher-only: never in a public reply
+seed = 7                    # selects the task-phase placement; required exactly when the manifest has [task_phase]
+```
+
+The level's private manifest may move static bodies of the reference world at the task phase start:
+
+```toml
+[task_phase]
+place = [{body = "basket", positions = [[0.4, 0.1, 0.0], [0.5, -0.2, 0.0]]}]  # positions[seed % len]
+# or {body = "basket", box = [[0.3, -0.3, 0.0], [0.6, 0.3, 0.0]]}            # seeded uniform sample in the box
+```
+
+Each body must be a top-level static body (welded to the world) or a mocap body; `Simulation.place_static` sets its
+`body_pos` (and `mocap_pos`), so the placement persists across later resets. A manifest `[task_phase]` without `[phases]`
+is rejected.
+
+- **Explore phase.** The task carries `phases` (`current = "explore"`, `explore_seconds`, `task_seconds`, `task_resets`,
+  `task_reconstruction` and a `protocol` note) and the extra action `begin_task` (no fields; irreversible), never the task
+  statement or the placement.
+- **Switch.** The explore phase ends at `begin_task` or once `explore_seconds` of wall time have passed. A request that
+  arrives after that deadline runs in the task phase; a request in flight at the deadline finishes under explore rules,
+  and its reply starts the task phase. An agent that sends no request is switched at its next request, but the task-phase
+  clock starts at `explore_seconds` regardless (`begin_task` instead shortens the run to now + `task_seconds`). At the
+  switch the controller restarts the reference world from its initial state (robot home, objects at their initial poses,
+  grasp released; a real-time world ends any running motion and starts a new episode), applies the private placement,
+  then the task-phase rules: `reset` is rejected ("reset is not available in the task phase") unless `task_resets`, and
+  with `task_reconstruction = false` the candidate is closed and `load_reconstruction` and every reconstruction-world
+  action are rejected ("The reconstruction world is not available in the task phase"). The agent's reconstruction world
+  is never changed by the controller. Physics ticks and episodes continue; nothing is refunded.
+- **Phase block.** The reply that starts the task phase (the `begin_task` reply, or the reply to whatever request was in
+  flight or arrived after the deadline, also an error reply) carries `phase`: `name` ("task"), `task` (the statement),
+  `seconds` (`task_seconds`), `remaining_wall_seconds`, `resets`, `reconstruction`, `actions` (the task phase's actions,
+  without `begin_task`), `worlds` and `observation` (a fresh public observation of the restarted reference world).
+  `sim2sim.client.Client` moves it from the reply to `client.phase` (so a code-channel program never receives it); a
+  later `begin_task` is rejected ("The task phase has already begun").
+- **Harness.** `examples/sandbox_agent.py` offers the `begin_task` tool only to two-phase tasks and uses its own system,
+  compaction and finish-guard texts for them (`SYSTEM_PHASES`, with a worlds line; single-phase prompts are unchanged).
+  Turn stamps in the explore phase also show the time left before the task phase. `finish` is refused in the explore
+  phase; in the task phase it needs no submission. When `client.phase` is set, the harness appends one block to the
+  latest turn's last message: the phase block without the observation as text, the fresh observation's image(s) rendered
+  as in the first task message, and a stamp. It rebuilds its tools from the phase's `actions` and `worlds` (dropping
+  `begin_task` and, when disabled, `reset` and `load_reconstruction`; without a reconstruction world tools take no
+  `world`), re-anchors its deadline, and keeps the statement in the summary message after every compaction. Its later
+  inference requests add `retired_tools` (the dropped tool names): the broker accepts history calls that name them, but
+  they are not offered, and a new call to one is rejected as usual. A harness call to a tool it no longer offers returns
+  an error result.
+- **Audit.** `phase_start` events record each phase start with the run clocks and `world_ticks`: the explore phase before
+  the task is sent, the task phase with its `trigger` (`begin_task` or `deadline`) and the private `placement`, followed
+  by the restarted reference state (a checkpoint). `termination.json` adds `phases`: `reached`, `explore_wall_seconds`
+  and `task_wall_seconds` (null if the task phase never began).
+- **Outcome.** Submissions are evaluated as usual if any. A level's task-phase outcome is computed after the run by its
+  own module from `sim2sim.audit.task_phase(run_dir)`: it yields the task `phase_start` event, then every reference-world
+  state event from then on in order (the last is the final state). A lock-step world records every tick; a real-time
+  world records only its action and delivered-frame states, so a real-time outcome module must allow for that.
+- **Real time.** Supported (best effort): the switch uses `RealtimeWorld.restart`, which applies the placement to the
+  physics and rendering copies under the world lock and resets. The real-time world is switched at the first request
+  after the deadline, not exactly at it.
+
+`[simulation] reconstruction = false` (default true; independent of `[phases]`) runs without any reconstruction world:
+the task drops `load_reconstruction` and lists only the reference world, and such requests are rejected ("The
+reconstruction world is not available in this run"). It excludes `realtime_reconstruction`, and with it
+`task_reconstruction` must stay false.
