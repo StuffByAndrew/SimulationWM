@@ -1,0 +1,119 @@
+{
+  "images": {
+    "agent": {
+      "tag": "localhost/sim2sim-agent:latest",
+      "image_id": "4dd359ddb9b024c23c74a92ba899ecb40d6caa7c3948fa4ed7352b642f4aebca",
+      "archive": "/n/home00/aejxie/sim2sim/experiments/images/sim2sim-agent-4dd359ddb9b0.tar",
+      "archive_sha256": "4ce1b76c906b3afac353f4503bc38008cd63285f74624ee480722f33d986aa39",
+      "archive_bytes": 951639040,
+      "labels": {
+        "io.buildah.version": "1.33.14",
+        "sim2sim.image-role": "agent"
+      },
+      "inspection": {
+        "forbidden_hits": [],
+        "env_names": [
+          "GPG_KEY",
+          "HOME",
+          "HOSTNAME",
+          "LANG",
+          "MUJOCO_GL",
+          "PATH",
+          "PYTHONDONTWRITEBYTECODE",
+          "PYTHON_SHA256",
+          "PYTHON_VERSION",
+          "container"
+        ],
+        "root_read_only": true,
+        "uid": 65532,
+        "agent_files": [
+          "sandbox_agent.py"
+        ],
+        "agent_modules": [
+          "__init__",
+          "candidate_worker",
+          "client",
+          "predictor",
+          "robots",
+          "simulation",
+          "submission"
+        ],
+        "excluded_modules": [
+          "audit",
+          "baselines",
+          "bottle",
+          "cable",
+          "candidate_history",
+          "cli",
+          "cloth",
+          "compact",
+          "dashboard",
+          "dashboard_view",
+          "dev_rpc",
+          "dev_transport",
+          "dev_worker",
+          "devrunner",
+          "die",
+          "evaluation",
+          "experiments",
+          "fixture",
+          "fixture_view",
+          "force_profile",
+          "gear_train",
+          "inspector",
+          "inspector_worker",
+          "launcher",
+          "monitor",
+          "perturbation",
+          "plotting",
+          "primitive_metrics",
+          "realtime",
+          "replay",
+          "runtime",
+          "sam3d",
+          "tabletop",
+          "throw",
+          "worker"
+        ],
+        "excluded_hits": [],
+        "scanned_files": 18771,
+        "unreadable_files": 12
+      }
+    },
+    "evaluator": {
+      "tag": "localhost/sim2sim:latest",
+      "image_id": "fd108214170086cb4fa035522f63ed291c15feb73bbf27dce1acd771dc8c426e",
+      "archive": "/n/home00/aejxie/sim2sim/experiments/images/sim2sim-evaluator-fd1082141700.tar",
+      "archive_sha256": "d7a3296de6a78f224de79c0e533942853e4982a9a0ac70e6216ba32b67acc54e",
+      "archive_bytes": 956642304,
+      "labels": {
+        "io.buildah.version": "1.33.14",
+        "sim2sim.image-role": "evaluator"
+      },
+      "inspection": {
+        "forbidden_hits": [],
+        "env_names": [
+          "GPG_KEY",
+          "HOME",
+          "HOSTNAME",
+          "LANG",
+          "MUJOCO_GL",
+          "PATH",
+          "PYTHONDONTWRITEBYTECODE",
+          "PYTHON_SHA256",
+          "PYTHON_VERSION",
+          "container"
+        ],
+        "root_read_only": true,
+        "uid": 65532
+      }
+    }
+  },
+  "built_job": "64736375",
+  "node": "holy8a24102.rc.fas.harvard.edu",
+  "built_at_utc": "2026-11-29T18:24:25.192287+00:00",
+  "containerfile": "Containerfile",
+  "containerfile_sha256": "06799cbb2dd35fce59bab39fed5fd1b4a7da00b8504f946be1dc4e8a01f49a5c",
+  "git_head": "6c637df4aa8461ab7e0ad473838d9b6e00e00527",
+  "note": "Working tree may be uncommitted; the image IDs are the trust anchors."
+}

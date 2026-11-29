@@ -99,7 +99,12 @@ failures and are discarded (user rule); the experiment log records each one and 
   - Validation: cable-check `64247810` passed both levels; OCI `64256750` 13 passed, 1 skipped (tools image), including
     `CableOCITests` (two welds grip and twist the cable through the strict controller; the evaluator scores the exact answer
     with zero error); non-OCI suite `64258996` 359 passed (the 1 failure, `test_tools`, is the worktree's missing segmentation weights);
-    `--prepare-only` smoke `64260387` prepared. Launch with `SIM2SIM_TRUSTED_IMAGE_RECORD` set to the cable record.
+    `--prepare-only` smoke `64260387` prepared.
+  - **Launch image (2026-11-29):** the cable branch was merged onto main with two-phase runs and real-time options (924861d);
+    launch with `SIM2SIM_TRUSTED_IMAGE_RECORD=experiments/images/trusted-image-isolated-cable-phases.json` (build
+    `64736375` at 6c637df: agent `4dd359ddb9b0`, evaluator `fd1082141700`; OCI `64737674` 15 passed, 1 skipped, incl. `CableOCITests` and
+    `TwoPhaseOCITests`; focused cable/phases/throw/harness/runtime/realtime/evaluation tests `64736591` 108 passed). The older
+    cable record predates main's harness and must not be used.
   - Weakened premises (user, 2026-11-27): C2's traceability limit is 60% of the loop (seed 1 has a 20/36 run in one steep
     view); the weld-twist reference is asserted on C1 only (C2's free ends lie under strands). Material is very soft
     (EI = GJ 1e-5 N m²) and grippy (μ 2.0) so the tangle stays heaped and at rest.
