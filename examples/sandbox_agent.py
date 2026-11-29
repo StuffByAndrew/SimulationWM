@@ -76,6 +76,35 @@ COMPACT_PREDICTOR = """Your context is nearly full, so older turns will now be r
 GUARD_PREDICTOR = """finish was not executed yet (%s of wall time remain). Before ending, list every assumption in your predictor that you have NOT checked against what actually happens in the world. If any remain, design and run those experiments and resubmit when the predictor improves. If none remain, call finish again in a later turn and it will be executed."""
 
 
+# Two-phase tasks (task["phases"], runtime [phases]): an explore phase, then a task phase whose statement arrives only when
+# it begins. Their own fixed texts, with one line for the task's worlds; every single-phase task keeps the texts above.
+SYSTEM_PHASES = """You are an autonomous research agent working inside an isolated Linux sandbox. This session has two phases. In the explore phase you study an unknown simulated scene by experiment through the observations and interactions offered by the controller. In the task phase you must accomplish a task in that scene; its statement is revealed only when the task phase begins. The explore-phase statement, the phase plan, the action contract and the first observation follow in the first user message.
+
+Environment
+- You act only through function tools. `bash` runs shell commands in /workspace. python3 with mujoco, numpy, scipy and matplotlib is installed; there is no network. Files in /workspace and /tmp cannot be executed directly, so run scripts as `python3 file.py` or `bash file.sh`. Use code freely: analyze observations quantitatively, build and simulate your own models offscreen, and write reusable code.
+- %s
+- Any image a controller tool returns is also saved under /workspace/observations/ for analysis with code; only the most recent files are kept. `view_image` shows you any PNG or JPEG file, including renders you produce yourself.
+- Only recent turns and images stay in your context; older history is replaced by a summary. Keep a running notes file at /workspace/NOTES.md (hypotheses, experiments, measurements, and what is still unverified) and re-read it whenever you need it.
+
+Phases
+- The explore phase ends when you call `begin_task` (irreversible) or automatically when its time is up. The controller then restarts the reference world from its initial state, set up for the task, and sends you the task statement with a fresh observation. The task phase has its own fixed time, and its rules (for example whether reset is available) come with the task statement.
+- Explore so that you can act well on whatever task follows: learn how the scene and your means of acting on it behave, and keep what you learn in /workspace/NOTES.md and in reusable code.
+
+How your work is evaluated
+- Your task-phase outcome in the reference world is measured as the task statement describes. You never see scores.
+
+How to work
+- Every tool result reports the remaining wall time; the session ends automatically at the deadline.
+- In the task phase, work toward the task as stated. `finish` is irreversible and ends the session; call it when the task is complete.
+- In each turn, write one or two sentences of public status describing what you are testing or doing and why, alongside your tool calls. Use only the provided tools and your own sandbox."""
+PHASES_WORLDS = {
+    "lockstep": 'Controller tools act on two independent worlds: "reference" (the scene itself) and "reconstruction" (your most recently loaded MuJoCo model, if you choose to build one). The same actions are available in both, so you can run identical experiments in each and compare the results directly.',
+    "one": "Controller tools act on the reference world (the scene itself)."}
+COMPACT_PHASES = """Your context is nearly full, so older turns will now be removed. Write a complete, self-contained summary of the work so far for your future self: the current phase and, in the task phase, the task statement and its rules; every experiment you ran with its measured outcome, what each result established, your models and code and where their files are, and your plan. Reply with text only; do not call tools in this reply. Also update /workspace/NOTES.md in your next turn."""
+GUARD_PHASES = """finish was not executed yet (%s of wall time remain). finish irreversibly ends the task phase and the session. If the task is not yet accomplished as its statement defines, continue working on it; if it is, call finish again in a later turn and it will be executed."""
+PHASE_START = "The explore phase has ended and the task phase has begun: the controller restarted the reference world for the task. Task phase:\n"
+
+
 # Tasks whose submission is a parameter answer (task["submission"]["kind"] == "parameters": the low-rank identification
 # levels) reuse the lockstep predictor texts with these substitutions.
 PARAMETERS = {
@@ -188,6 +217,10 @@ def short(value):
 
 def prompts(task):
     """(system, compaction, finish guard) texts for a task."""
+    if "phases" in task:
+        worlds = (PREDICTOR_WORLDS["realtime"] + ("" if one_world(task) else REALTIME_RECONSTRUCTION) if "realtime" in task
+                  else PHASES_WORLDS["one" if one_world(task) else "lockstep"])
+        return SYSTEM_PHASES % worlds, COMPACT_PHASES, GUARD_PHASES
     kind = task["submission"].get("kind")
     if kind == "parameters":
         texts = SYSTEM_PREDICTOR % PREDICTOR_WORLDS["lockstep"], COMPACT_PREDICTOR, GUARD_PREDICTOR
@@ -229,6 +262,7 @@ ACTIONS = {
     "sequence": ({"world": WORLD, "steps_file": STRING, "images": {"type": "string", "enum": ["last", "none"]}}, ["world", "steps_file"]),
     "frames": ({"since": {"type": "integer"}, "limit": {"type": "integer", "minimum": 1, "maximum": 100}}, []),
     "throw": ({"protocol": STRING}, ["protocol"]),
+    "begin_task": ({}, []),
     "finish": ({}, []),
 }
 SEQUENCE_OPS = ("observe", "grasp", "move", "release", "arm_target", "hand_target", "camera", "reset", "reset_carriage", "release_carriage", "throw")  # physical actions a sequence may contain
@@ -356,6 +390,7 @@ def tool_schemas(task, local=LOCAL):
         notes = {"load_reconstruction": " Packages project_dir (default /workspace/project) as a ZIP and loads it into the reconstruction world.",
                  "submit": " Packages project_dir (default /workspace/project) as a ZIP and submits it for hidden evaluation.",
                  "finish": " Irreversibly ends the session.",
+                 "begin_task": " Irreversibly ends the explore phase; the task statement follows.",
                  "sam3d": " image and mask are PNG file paths in the sandbox; the mesh is saved as a PLY file under /workspace/sam3d/.",
                  "sequence": " Write steps_file with your own code, then analyze the saved per-step outputs with code.",
                  "frames": " Images are saved as files (paths in the reply), not shown; use view_image or your code."}.get(op, "")
@@ -452,7 +487,11 @@ class Agent:
         if bash_mode == "pausable":
             assert ctypes.CDLL(None, use_errno=True).prctl(36, 1, 0, 0, 0) == 0, "PR_SET_CHILD_SUBREAPER failed"
         local = PAUSABLE if bash_mode == "pausable" else LOCAL
-        self.tools = tool_schemas(self.task, {**local, "ledger": LEDGER_TOOL} if "ledger" in self.aids else local)
+        self.local = {**local, "ledger": LEDGER_TOOL} if "ledger" in self.aids else local
+        self.tools = tool_schemas(self.task, self.local)
+        self.phase = self.task["phases"]["current"] if "phases" in self.task else None  # two-phase tasks: "explore", then "task"
+        self.phase_text = None  # the task-phase statement block, kept in the summary message after compaction
+        self.retired = None  # tools the explore phase offered and the task phase does not (history may still name them)
         self.system, self.compact_text, self.guard = prompts(self.task)
         if self.aids:
             self.system += "\n\nHarness aids\n" + "\n".join(AIDS[aid] for aid in AIDS if aid in self.aids)
@@ -474,6 +513,9 @@ class Agent:
         return self.deadline - self.now()
 
     def stamp(self):
+        if self.phase == "explore":
+            return "[explore phase: %s remain until the task phase begins; remaining wall time %s; the session ends automatically when %s remain]" % (
+                clock(self.left() - float(self.task["phases"]["task_seconds"])), clock(self.left()), clock(self.reserve))
         return "[remaining wall time %s; the session ends automatically when %s remain]" % (clock(self.left()), clock(self.reserve))
 
     def note(self, message, origin="adapter"):
@@ -482,13 +524,14 @@ class Agent:
     def messages(self):
         head = [{"role": "system", "content": self.system}, self.task_message]
         if self.summary is not None:
-            head.append({"role": "user", "content": "Summary of earlier work (older turns were removed from context):\n" + self.summary})
+            head.append({"role": "user", "content": "Summary of earlier work (older turns were removed from context):\n" + self.summary
+                         + ("\n\n" + self.phase_text if self.phase_text else "")})
         return head + [message for turn in self.turns for message in turn]
 
     def infer(self, messages, tools=True):
         for attempt in range(4):
             try:
-                reply = self.client.inference(messages, tools=self.tools if tools else None)
+                reply = self.client.inference(messages, tools=self.tools if tools else None, retired_tools=self.retired)
             except RuntimeError as exc:
                 wait = 15 * 2 ** attempt
                 if attempt == 3 or self.left() - wait <= self.reserve:
@@ -503,6 +546,8 @@ class Agent:
     def run(self):
         self.note("Sandbox agent started with %s of wall time." % clock(self.left()))
         while self.left() > self.reserve:
+            if self.client.phase is not None:
+                self.start_phase()
             reply = self.infer(self.messages())
             if reply.get("budget_stop"):
                 return self.budget_stop(reply["reason"])
@@ -536,6 +581,26 @@ class Agent:
             self.bash_end("killed because the session is ending")
         self.client.finish()
 
+    def start_phase(self):
+        """A reply carried the task phase's block: switch tools, deadline and finish rules, and append the task statement with
+        the fresh observation to the latest turn's last message (kept in the summary message after a compaction)."""
+        phase, self.client.phase = self.client.phase, None
+        assert self.phase == "explore" and phase["name"] == "task", phase
+        self.phase, self.budget = "task", float(phase["seconds"])
+        self.deadline = min(self.now() + float(phase["remaining_wall_seconds"]), self.active_deadline)
+        self.task = {**self.task, "actions": phase["actions"], "worlds": phase["worlds"]}
+        self.retired = [tool["name"] for tool in self.tools]
+        self.tools = tool_schemas(self.task, self.local)
+        self.schemas = {tool["name"]: tool["parameters"] for tool in self.tools}
+        self.retired = [name for name in self.retired if name not in self.schemas]
+        self.phase_text = PHASE_START + json.dumps({key: value for key, value in phase.items() if key != "observation"}, indent=1)
+        if not self.turns:
+            self.turns.append([{"role": "user", "content": []}])
+        last = self.turns[-1][-1]
+        last["content"] = ([text(last["content"])] if isinstance(last["content"], str) else last["content"]) + [text(self.phase_text)] \
+            + self.render({"observation": phase["observation"]}, "reference") + [text(self.stamp())]
+        self.note("Task phase started with %s of wall time." % clock(self.left()))
+
     def compact(self):
         reply = self.infer(self.messages() + [{"role": "user", "content": self.compact_text + " " + self.stamp()}])
         if reply.get("budget_stop"):
@@ -564,6 +629,8 @@ class Agent:
                 message["content"][index] = text("[older image removed from context; use view_image on its saved file if needed]")
 
     def execute(self, call):
+        if call["name"] not in self.schemas:  # e.g. a tool the task phase no longer offers
+            return [text("ERROR: %s is not an available tool" % call["name"])], False
         name, schema = call["name"], self.schemas[call["name"]]
         try:
             args = json.loads(call["arguments"] or "{}")
@@ -622,7 +689,9 @@ class Agent:
 
     def finish(self):
         left = self.left()
-        if self.submissions == 0:
+        if self.phase == "explore":
+            return [text("finish was not executed: the task phase has not begun yet. Call begin_task to start it.")], False
+        if self.submissions == 0 and self.phase is None:
             return [text("finish was not executed: no reconstruction has been submitted, and only submitted reconstructions are evaluated.")], False
         unresolved = [entry for entry in self.ledger["anomaly"] if entry["status"] == "open"]
         if "ledger" in self.aids and unresolved:

@@ -413,6 +413,53 @@ def test_harness_two_point_grasps_tools_require_grasp_index():
     assert two["observe"] == single["observe"]
 
 
+class Phased(Controller):
+    """A two-phase task: begin_task's reply carries the phase block, which the real Client.request moves to self.phase."""
+    request = Client.request
+    PHASE = {"name": "task", "task": "Put the ball in the basket.", "seconds": 1200., "remaining_wall_seconds": 1200., "resets": False,
+             "reconstruction": False, "actions": ["observe", "grasp", "move", "release", "submit", "inference", "progress", "finish"],
+             "worlds": {"default": "reference", "available": ["reference"]}, "observation": {"rgb": PNG, "time": 0.}}
+
+    def __init__(self, replies, now):
+        super().__init__(replies, now)
+        self.phase, self.now = None, now
+        self.task["actions"].insert(self.task["actions"].index("finish"), "begin_task")
+        self.task["action_schema"]["begin_task"] = "end the explore phase"
+        self.task["phases"] = {"current": "explore", "explore_seconds": 2400., "task_seconds": 1200., "task_resets": False, "task_reconstruction": False}
+
+    def exchange(self, request):
+        op = request.pop("op")
+        if op != "begin_task":
+            return Controller.request(self, op, **request)
+        self.requests.append({"op": op})
+        self.task["deadline_unix"] = self.now() + 1200.
+        return {"ok": True, "status": "task phase started", "phase": self.PHASE}
+
+
+def test_harness_two_phase_task_message_tools_and_finish(tmp_path):
+    replies = [[("finish", {})], [("observe", {"world": "reference"}), ("begin_task", {})], [("reset", {"world": "reference"})],
+               [("finish", {})], [("finish", {})]]
+    controller = Phased(replies, now=lambda: 1000.)
+    loop = agent.Agent(controller, workspace=tmp_path, now=lambda: 1000.)
+    assert (loop.system, loop.compact_text, loop.guard) == (agent.SYSTEM_PHASES % agent.PHASES_WORLDS["lockstep"], agent.COMPACT_PHASES, agent.GUARD_PHASES)
+    loop.run()
+    assert [r["op"] for r in controller.requests if r["op"] not in ("inference", "progress")] == ["observe", "begin_task", "finish"]
+    inferences = [r for r in controller.requests if r["op"] == "inference"]
+    names = [{tool["name"] for tool in r["tools"]} for r in inferences]
+    assert {"begin_task", "reset", "load_reconstruction"} <= names[1] and not {"begin_task", "reset", "load_reconstruction"} & names[2]
+    assert "world" not in next(tool for tool in inferences[2]["tools"] if tool["name"] == "observe")["parameters"]["properties"]
+    assert all("basket" not in json.dumps(r["messages"]) for r in inferences[:2])
+    tools = [m for m in inferences[-1]["messages"] if m["role"] == "tool"]
+    assert "task phase has not begun" in tools[0]["content"][0]["text"] and "explore phase: 0:40:00 remain" in tools[0]["content"][-1]["text"]
+    switch = tools[2]["content"]  # begin_task's result, then the task statement with the fresh observation
+    statement = next(i for i, part in enumerate(switch) if part["type"] == "text" and part["text"].startswith(agent.PHASE_START))
+    assert "Put the ball in the basket." in switch[statement]["text"] and "observation" not in json.loads(switch[statement]["text"][len(agent.PHASE_START):])
+    assert any(part["type"] == "image_url" for part in switch[statement:]) and switch[-1]["text"].startswith("[remaining wall time 0:20:00")
+    assert "not an available tool" in tools[3]["content"][0]["text"] and "irreversibly ends the task phase" in tools[4]["content"][0]["text"]
+    loop.summary = "Earlier work."
+    assert agent.PHASE_START in loop.messages()[2]["content"]  # the statement survives compaction
+
+
 def test_harness_weld_move_tool_offers_optional_rotation():
     task = Controller([], now=lambda: 1000.).task
     connect = {tool["name"]: tool["parameters"] for tool in agent.tool_schemas(task)}
