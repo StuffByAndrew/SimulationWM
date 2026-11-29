@@ -6,6 +6,27 @@ details (batch JSON, reports) rather than copying them; never put private scores
 source values or parameter descriptions where an agent could read them. "Budget
 used" = native wall time ÷ wall limit. How to run experiments: [experiments.md](experiments.md).
 
+## 2026-11-29 — Wave 34: real-time reference world vs lock-step (single factor), 4 runs launched
+- **Question (user):** when the scene keeps moving while the agent reasons, do agents adapt (write action sequences as code
+  and read back the frame history) and how does it affect reconstruction quality? Exploratory: n=1 per level.
+- **New public options** (branch merged here; defaults unchanged): `[simulation] realtime_reply = "finish"` (a timed action
+  replies when its motion has finished, with the first frame at or after completion) and `realtime_reconstruction = true`
+  (the agent's reconstruction world stays an ordinary lock-step world in a real-time run; only the reference is real time).
+  Tests 64630753 (81 passed), OCI 64631893 / 64633424 on `experiments/images/trusted-image-isolated-rt.json`
+  (build 64631235; agent 3f1e4f2df6f5, evaluator 9d1464343b70).
+- **Arms:** lock-step = the wave 33 `control` run of each level (baseline Neon config, harness without aids; reused, not
+  replicated, per the no-replicates rule; its lock-step prompt is byte-identical in the rt image). Real-time = the same
+  config with only `realtime = true`, `frame_rate = 25`, `realtime_reply = "finish"`, `realtime_reconstruction = true`
+  (`experiments/configs/generate-realtime.py` → `wave34-20261129/`). Same tools: `sequence` where the baseline has it
+  (latch-out, hand, marble); tetra-spring-k has none in either arm.
+- **Levels:** latch-out, hand-smooth-mesh, marble-heavy-hint, tetra-spring-k. Real-time factors 110x, 30x, 58x, 48x (probe
+  jobs 64627465, 64627626). cloth-holes excluded: 0.55x real time.
+- **Runs** (netscratch root, prepared by job 64633951, sapphire, 3 days): `w34-{latch-out,hand-smooth-mesh}-realtime-20261129-001`
+  job 64633993; `w34-{marble-heavy-hint,tetra-spring-k}-realtime-20261129-001` job 64633996.
+- **Outcomes:** each level's wave 33 primary metric at matched wall minutes and tokens vs its control; behaviour from the
+  audits: share of physical actions sent through `sequence`, `frames` requests, actions per inference call, reasoning
+  time between actions, and whether agents notice the world moving while they think.
+
 ## 2026-11-28 — Wave 33 (harness aids, single factor) planned: two batches of 24, handed to the runners
 - **Question:** does each proposed harness component, tested alone, improve convergence or final accuracy? Source:
   [harness-weaknesses-20261128.md](research/harness-weaknesses-20261128.md) (R1–R5). The user asked for components tested
