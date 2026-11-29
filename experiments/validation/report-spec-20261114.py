@@ -216,14 +216,18 @@ METRICS = {"r:mass:cluster": ("sphere cluster mass", "ratio"), "r:mass:spring_ba
 
 ABLATION_BASE = {"latch-out": "w20", "hand-smooth-mesh": "w21", "cloth-holes": "w22", "marble-heavy-hint": "w19", "tetra-spring-k": "w11",
                  "cube-spring-block-mjcf": "w26"}  # wave 31 (no resets): each level's original wave
+W33_BASE = {**ABLATION_BASE, "hand-spiky": "w21", "bottle-contents-1grasp": "w32"}
 
 
 def family(run):
     """The run id whose scoring a run follows: a wave-31 no-reset run is scored exactly as its level's original wave, and a wave-25 hand run
-    (touch harness or its control) exactly as wave 21's hand levels."""
+    (touch harness or its control) exactly as wave 21's hand levels, and a wave-33 harness-aid run as its level's original wave (W33_BASE)."""
     m = re.match(r"w31-(.+)-noreset-\d{8}-\d{3}$", run)
     if m:
         return f"{ABLATION_BASE[m.group(1)]}-{m.group(1)}"
+    m = re.match(r"w33-(.+)-(control|replay|ledger|skeptic|coverage|shortctx)-\d{8}-\d{3}$", run)  # wave 33 harness aids: as the level's original wave
+    if m:
+        return f"{W33_BASE[m.group(1)]}-{m.group(1)}"
     m = re.match(r"w25-(hand-.+?)(-control)?-\d{8}-\d{3}$", run)
     return f"w21-{m.group(1)}" if m else run
 
