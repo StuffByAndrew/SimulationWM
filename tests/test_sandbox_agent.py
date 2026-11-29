@@ -133,6 +133,7 @@ class Controller(Client):
     def __init__(self, replies, now, wall=3600.):
         self.task = {"type": "task", "task": "Reconstruct the scene.", "deadline_unix": now() + wall,
                      "actions": ["observe", "grasp", "move", "release", "reset", "load_reconstruction", "submit", "inference", "progress", "finish"],
+                     "worlds": {"default": "reference", "available": ["reference", "reconstruction"]},
                      "action_schema": {"observe": {"ticks": "optional"}, "grasp": {"pixel": "[u,v]"}, "move": {"displacement": "[dx,dy,dz]", "ticks": 20},
                                        "release": {"ticks": "optional"}, "reset": "restore", "load_reconstruction": {"project_b64": "zip"},
                                        "submit": {"project_b64": "zip"}, "finish": "end run"},
@@ -344,7 +345,7 @@ def test_harness_realtime_predictor_task_frames_and_controller_channel(tmp_path)
     task = controller.task
     task["actions"] = ["observe", "grasp", "move", "release", "frames", "throw", "reset", "submit", "inference", "progress", "finish"]
     task["action_schema"].update(frames={"since": "index"}, throw={"protocol": "name"})
-    task.update(realtime={"frame_rate_hz": 25}, submission={"max_bytes": 1 << 20, "kind": "predictor"},
+    task.update(realtime={"frame_rate_hz": 25}, submission={"max_bytes": 1 << 20, "kind": "predictor"}, worlds={"default": "reference", "available": ["reference"]},
                 code_channel={"path": str(tmp_path / "controller.sock"), "ops": ["observe", "frames", "throw"]})
     loop = agent.Agent(controller, workspace=tmp_path, now=lambda: 1000.)
     assert loop.system == agent.SYSTEM_PREDICTOR % agent.PREDICTOR_WORLDS["realtime"] and loop.guard == agent.GUARD_PREDICTOR
@@ -374,6 +375,30 @@ def test_harness_realtime_predictor_task_frames_and_controller_channel(tmp_path)
     assert out.startswith("paused after") and "True" in out and paused.channel_requests == 1, out
     assert [r["op"] for r in controller.requests[before:]] == ["observe"] and (tmp_path / "controller.sock").exists()
     assert paused.bash_end("killed").startswith("killed") and not (tmp_path / "controller.sock").exists()
+
+
+def test_harness_realtime_reconstruction_keeps_world_and_adds_one_prompt_sentence(tmp_path):
+    """[simulation] realtime_reconstruction: both worlds stay addressable; only that task's system prompt gains one sentence."""
+    import hashlib
+    lockstep = Controller([], now=lambda: 1000.)
+    assert hashlib.sha256(agent.prompts(lockstep.task)[0].encode()).hexdigest() == "8038c4d2a55c58e5d7f6ba3fa6e8398e1e598df9861f37a70f4bfc73d5711a81"
+    controller = Controller([], now=lambda: 1000.)
+    task = controller.task
+    task["actions"] = ["observe", "grasp", "move", "release", "frames", "sequence", "reset", "load_reconstruction", "submit", "inference", "progress", "finish"]
+    task["action_schema"].update(frames={"since": "index", "world": "reference only"}, sequence={"steps_file": "path"})
+    task["realtime"] = {"frame_rate_hz": 25}
+    loop = agent.Agent(controller, workspace=tmp_path, now=lambda: 1000.)
+    assert loop.system == agent.SYSTEM.replace("compare the results directly.", "compare the results directly." + agent.REALTIME_RECONSTRUCTION)
+    assert loop.system != agent.SYSTEM and (loop.compact_text, loop.guard) == (agent.COMPACT, agent.GUARD)
+    assert all("world" in loop.schemas[op]["required"] for op in ("observe", "move", "release", "reset", "sequence"))
+    assert "world" not in loop.schemas["frames"]["properties"]
+    task["submission"]["kind"] = "predictor"
+    assert agent.prompts(task)[0] == agent.SYSTEM_PREDICTOR % (agent.PREDICTOR_WORLDS["lockstep"] + agent.REALTIME_RECONSTRUCTION)
+    (tmp_path / "steps.json").write_text(json.dumps([{"op": "observe"}, {"op": "move", "displacement": [0, 0, .01], "ticks": 3}]))
+    for world in ("reconstruction", "reference"):
+        loop.execute({"id": "c", "name": "sequence", "arguments": json.dumps({"world": world, "steps_file": str(tmp_path / "steps.json"), "images": "none"})})
+    sent = [r for r in controller.requests if r["op"] != "progress"]
+    assert [(r["op"], r["world"]) for r in sent] == [("observe", "reconstruction"), ("move", "reconstruction"), ("observe", "reference"), ("move", "reference")]
 
 
 def test_harness_two_point_grasps_tools_require_grasp_index():

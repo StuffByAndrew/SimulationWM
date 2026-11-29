@@ -549,6 +549,8 @@ def route(model, key_env="GEMINI_API_KEY"):
 ROBOT_FAMILIES = {"panda": "panda", "panda_small": "panda", "shadow_hand": "shadow_hand", "panda_shadow": "panda_shadow"}
 
 
+# Real-time options (docs/protocol.md): o["rt_reply"] = "finish" -> realtime_reply, o["rt_reconstruction"] = True ->
+# realtime_reconstruction; both need o["realtime"].
 def config(wave, pool, cap, env, factor, o):
     robot = ROBOT_FAMILIES.get(env.split("/")[0])
     panda = robot == "panda"
@@ -612,7 +614,7 @@ event_log_bytes = 67108864
 depth = {str(o.get("depth", False)).lower()}
 calibration = {str(vision).lower()}
 wrench = {str(wrench).lower()}
-{"point_grasps = 2" + chr(10) if o.get("grasps") == 2 else ""}{f"realtime = true{chr(10)}frame_rate = {o['realtime']}{chr(10)}" if o.get("realtime") else ""}{"tactile = true" + chr(10) if o.get("tactile") else ""}{"effort = false" + chr(10) if o.get("effort") is False else ""}{"movable_camera = true" + chr(10) if o.get("movecam") else ""}width = 320
+{"point_grasps = 2" + chr(10) if o.get("grasps") == 2 else ""}{f"realtime = true{chr(10)}frame_rate = {o['realtime']}{chr(10)}" if o.get("realtime") else ""}{'realtime_reply = "' + o["rt_reply"] + '"' + chr(10) if o.get("rt_reply") else ""}{"realtime_reconstruction = true" + chr(10) if o.get("rt_reconstruction") else ""}{"tactile = true" + chr(10) if o.get("tactile") else ""}{"effort = false" + chr(10) if o.get("effort") is False else ""}{"movable_camera = true" + chr(10) if o.get("movecam") else ""}width = 320
 height = 240
 camera = "fixed"
 {'wrist_camera = "wrist"' + chr(10) if o.get("wrist") else ""}{'reference_interaction = false' + chr(10) if o.get("noaction") else ""}{'resets = false' + chr(10) if o.get("noreset") else ""}default_ticks = 20

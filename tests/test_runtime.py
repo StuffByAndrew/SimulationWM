@@ -505,6 +505,13 @@ input()
         with tempfile.TemporaryDirectory() as directory:
             self.assertEqual(self.run_agent(directory, default)["total_ticks"], 0)
 
+    def test_realtime_options_need_realtime_and_valid_values(self):
+        realtime = {"realtime": True, "frame_rate": 25}
+        for simulation in ({"realtime_reply": "finish"}, {"realtime_reconstruction": True}, {**realtime, "realtime_reply": "end"},
+                           {**realtime, "realtime_reconstruction": 1}):
+            with tempfile.TemporaryDirectory() as directory, self.assertRaisesRegex(RuntimeFailure, "realtime_reply"):
+                self.run_agent(directory, "input()", budget={"wall_only": True, "wall_seconds": 30}, simulation=simulation)
+
     def test_reset_never_refunds_ticks(self):
         script = '''
 for action in [{"op":"observe","ticks":2},{"op":"reset"},{"op":"observe","ticks":2}]:

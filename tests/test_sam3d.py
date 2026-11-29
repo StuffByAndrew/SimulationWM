@@ -117,7 +117,7 @@ def test_harness_exposes_sam3d_only_when_offered_and_saves_mesh(tmp_path):
     sent = []
 
     class Client:
-        task = {"actions": ["observe", "sam3d", "finish"], "action_schema": {"observe": {}, "sam3d": {"image_png_b64": "PNG"}, "finish": "end"}}
+        task = {"actions": ["observe", "sam3d", "finish"], "worlds": {"default": "reference", "available": ["reference", "reconstruction"]}, "action_schema": {"observe": {}, "sam3d": {"image_png_b64": "PNG"}, "finish": "end"}}
 
         def sam3d(self, image_png, mask_png, seed):
             sent.append((image_png, mask_png, seed))

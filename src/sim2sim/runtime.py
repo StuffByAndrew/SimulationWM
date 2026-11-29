@@ -1688,6 +1688,11 @@ def _run(config, supervisor, *, prepared_output=False, backend=None):
         raise RuntimeFailure("simulation.realtime is a boolean; a manifest [launcher] needs it, and the die metric needs both")
     if realtime and not (wall_only and type(sim_config.get("frame_rate")) is int and sim_config["frame_rate"] > 0 and backend is None):
         raise RuntimeFailure("simulation.realtime needs wall_only, a positive integer frame_rate and strict_oci")
+    # Public real-time options (realtime.py): reply when a timed action finishes, and a lock-step reconstruction world beside it.
+    realtime_reply, realtime_reconstruction = sim_config.get("realtime_reply", "effect"), sim_config.get("realtime_reconstruction", False)
+    if realtime_reply not in ("effect", "finish") or type(realtime_reconstruction) is not bool or not realtime and (
+            "realtime_reply" in sim_config or "realtime_reconstruction" in sim_config):
+        raise RuntimeFailure('simulation.realtime_reply is "effect" or "finish" and realtime_reconstruction a boolean; both need realtime')
     supervisor.check()
     from .simulation import Simulation
     robot = sim_config.get("robot")
@@ -1699,7 +1704,7 @@ def _run(config, supervisor, *, prepared_output=False, backend=None):
         from .realtime import RealtimeWorld, WorldFailure
         launcher = Launcher(private_manifest["launcher"]) if "launcher" in private_manifest else None
     supervisor.check()
-    public_config = {k: sim_config[k] for k in ("width", "height", "robot", "wrist_camera", "rgb", "depth", "calibration", "wrench", "tactile", "effort", "movable_camera", "realtime", "frame_rate", "default_ticks", "grasp_solref", "grasp_solimp", "grasp_slip_m", "point_grasps", "grasp", "grasp_slip_rad") if k in sim_config}
+    public_config = {k: sim_config[k] for k in ("width", "height", "robot", "wrist_camera", "rgb", "depth", "calibration", "wrench", "tactile", "effort", "movable_camera", "realtime", "frame_rate", "realtime_reply", "realtime_reconstruction", "default_ticks", "grasp_solref", "grasp_solimp", "grasp_slip_m", "point_grasps", "grasp", "grasp_slip_rad") if k in sim_config}
     public_config.setdefault("width", getattr(sim, "width", 640))
     public_config.setdefault("height", getattr(sim, "height", 480))
     public_config["timestep"] = float(sim._model.opt.timestep) if hasattr(sim, "_model") else float(sim_config.get("timestep", .002))
@@ -1937,7 +1942,7 @@ def _run(config, supervisor, *, prepared_output=False, backend=None):
 
     try:
         if realtime:
-            live = RealtimeWorld(sim, Simulation(scene, sim_config), sim_config["frame_rate"], launcher)
+            live = RealtimeWorld(sim, Simulation(scene, sim_config), sim_config["frame_rate"], launcher, reply=realtime_reply)
         with audit.reserve(public_config["width"] * public_config["height"] * 10 + 1024 * 1024) as initial:
             if live:
                 entry = live.latest()
@@ -2117,33 +2122,49 @@ def _run(config, supervisor, *, prepared_output=False, backend=None):
                 task["observation_contract"]["modalities"]["tactile"] = True
             task["observation_contract"]["proprioception"] = proprioception
         if realtime:
-            task["actions"] = [op for op in task["actions"] if op != "load_reconstruction"]
+            # Real-time reference world; with realtime_reconstruction the ordinary lock-step reconstruction world stays offered.
+            lockstep = " (reference world); in the lock-step reconstruction world: optional nonnegative ticks, as usual" if realtime_reconstruction else ""
             for op in ("frames",) + (("throw",) if launcher else ()):
                 task["actions"].insert(task["actions"].index("reset"), op)
-            task["worlds"] = {"default": "reference", "available": ["reference"]}
-            task["action_schema"].pop("load_reconstruction")
+            if realtime_reconstruction:
+                task["worlds"].update(reference="real time (task realtime): it runs continuously, also while you reason or your code runs",
+                                      reconstruction=task["worlds"]["reconstruction"] + " It is lock-step, never real time: it advances only "
+                                                     "by the ticks of your own actions, as in a run without real time.")
+            else:
+                task["actions"] = [op for op in task["actions"] if op != "load_reconstruction"]
+                task["worlds"] = {"default": "reference", "available": ["reference"]}
+                task["action_schema"].pop("load_reconstruction")
             task["action_schema"].update(
-                observe="returns the latest camera frame; no ticks: the world advances on its own",
+                observe="returns the latest camera frame; no ticks: the world advances on its own" + lockstep,
                 frames={"since": "frame index; returns kept frames with a larger index, oldest first (default -1: all kept)",
-                        "limit": "1 to 100 frames, default 25", "wait": "waits up to 1 s for the next frame when none is newer"},
+                        "limit": "1 to 100 frames, default 25", "wait": "waits up to 1 s for the next frame when none is newer",
+                        **({"world": "reference only"} if realtime_reconstruction else {})},
                 reset="restores the initial state (robot home, grasp released)")
             if launcher:
                 task["action_schema"]["throw"] = {"protocol": "one of " + ", ".join(launcher.protocols) + " (task launcher_protocols)",
                                                   "effect": "resets the world (robot home, grasp released), then the launcher releases the "
-                                                            + launcher.body + " with that protocol's release state"}
+                                                            + launcher.body + " with that protocol's release state",
+                                                  **({"world": "reference only"} if realtime_reconstruction else {})}
                 task["launcher_protocols"] = launcher.public()
             if "release" in task["action_schema"]:
-                task["action_schema"]["release"] = "releases the grasp; no ticks"
+                task["action_schema"]["release"] = "releases the grasp; no ticks" + lockstep
             task["realtime"] = {
                 "clock": "the world advances continuously at one simulated second per wall-clock second, also while you reason "
                          "or your code runs; it cannot be paused, slowed, stepped or saved",
                 "actions": "actions take effect in arrival order at the next physics tick; a timed action (ticks = its duration in "
                            "physics ticks) occupies those ticks and later actions wait for it to finish, so chained actions "
-                           "(for example move then release) take effect back to back; each reply comes when its action takes effect",
+                           "(for example move then release) take effect back to back; "
+                           + {"effect": "each reply comes when its action takes effect",
+                              "finish": "each reply comes when its action has finished: a timed action's reply comes after its last "
+                                        "tick, with the first frame at or after that moment; other actions reply when they take effect"}[realtime_reply],
                 "frames": "camera frames exist only every 1/frame_rate simulated seconds since the latest reset or throw (frame 0 is "
                           "the moment of the reset or release); every image is one of them; each carries its frame index, episode "
                           "(count of resets and throws) and time since that episode began; the latest %d s are kept" % round(live.kept.maxlen / sim_config["frame_rate"]),
                 "frame_rate_hz": sim_config["frame_rate"], "seconds_per_tick": public_config["timestep"]}
+            if realtime_reconstruction:
+                task["realtime"]["worlds"] = ("only the reference world is real time and has this frame grid (frame, episode, time, "
+                                              "frames); the reconstruction world is lock-step: its observe and actions advance it by "
+                                              "their ticks, and nothing advances it in between")
             task["observation_contract"].update(frame="global frame index", episode="resets and throws so far", time="seconds since the episode began")
         if die_metric:
             from .die import public_contract
@@ -2219,9 +2240,11 @@ def _run(config, supervisor, *, prepared_output=False, backend=None):
                     raise RuntimeFailure("This operation does not accept ticks")
                 if op == "camera" and not sim_config.get("movable_camera") or op == "frames" and not realtime or op == "throw" and not launcher:
                     raise RuntimeFailure("Unknown operation")
-                if realtime and (op == "load_reconstruction" or world != "reference"):
+                if realtime and not realtime_reconstruction and (op == "load_reconstruction" or world != "reference"):
                     raise RuntimeFailure("The real-time world has no reconstruction world")
-                if realtime and op in ("observe", "release") and ticks:
+                if op in ("frames", "throw") and world != "reference":
+                    raise RuntimeFailure(f"{op} works only in the real-time reference world")
+                if realtime and world == "reference" and op in ("observe", "release") and ticks:
                     raise RuntimeFailure("The real-time world advances on its own: ticks only set the duration of a timed action")
                 resolved = {k: request[k] for k in ("pixel", "displacement", "joint_targets", "gripper_width_m", "actuator_targets", "pos", "lookat",
                                                     "protocol", "since", "limit") + ("grasp_index",) * two_grasps + ("rotation",) * weld if k in request}
@@ -2246,13 +2269,15 @@ def _run(config, supervisor, *, prepared_output=False, backend=None):
                 if live and op == "frames":
                     entries = live.frames(resolved["since"], resolved["limit"], min(time.monotonic() + 1, deadline, supervisor.deadline))
                     response = {"ok": True, "world": world, "frames": [public_observation(live.render(entry), sim_config) for entry in entries]}
-                elif live and op in ("observe", "grasp", "move", "release", "reset", "arm_target", "hand_target", "camera", "throw"):
+                elif live and world == "reference" and op in ("observe", "grasp", "move", "release", "reset", "arm_target", "hand_target", "camera", "throw"):
                     action = {k: v for k, v in resolved.items() if k not in ("world", "ticks")} | ({"ticks": ticks} if ticks else {})
                     if op == "observe":
                         entry = live.latest()
                     else:
-                        state, entry = live.command(action, min(deadline, supervisor.deadline))
-                        save_checkpoint(world, state, None, "applied", token)  # the state when the action took effect
+                        applied, state, entry = live.command(action, min(deadline, supervisor.deadline))
+                        save_checkpoint(world, applied, None, "applied", token)  # the state when the action took effect
+                        if state is not applied:  # realtime_reply = "finish": the state after a timed action's last tick
+                            save_checkpoint(world, state, None, "finished", token)
                         charged[world] = int(state["total_ticks"])
                     if op in ("reset", "throw"):
                         episodes[world] += 1
@@ -2262,6 +2287,7 @@ def _run(config, supervisor, *, prepared_output=False, backend=None):
                 elif op in PHYSICAL:
                     action = {k: v for k, v in resolved.items() if k != "world"}
                     if world == "reference":
+                        assert live is None, "only the real-time thread steps a real-time reference world"
                         if op == "reset":
                             if video:
                                 video.finish()
@@ -2334,7 +2360,8 @@ def _run(config, supervisor, *, prepared_output=False, backend=None):
                     if hasattr(candidate, "proc"):
                         supervisor.register(candidate.proc, candidate.name)
                     candidate_worker_ticks = 0
-                    own_config = dict(public_config)
+                    # The reconstruction world is lock-step even beside a real-time reference world.
+                    own_config = {k: v for k, v in public_config.items() if k not in ("realtime", "frame_rate", "realtime_reply", "realtime_reconstruction")}
                     own_config["recording_fps"] = fps
                     own_config["camera"] = resolved["camera"]
                     packet = candidate.exchange({"op": "load", "project_b64": request["project_b64"],

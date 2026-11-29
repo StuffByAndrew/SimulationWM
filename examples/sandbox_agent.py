@@ -65,6 +65,11 @@ How to work
 PREDICTOR_WORLDS = {
     "lockstep": 'Controller tools act on two independent worlds: "reference" (the system under study) and "reconstruction" (your most recently loaded MuJoCo model, if you choose to build one). Level-specific actions work only where their contract says.',
     "realtime": "The world runs continuously in real time, also while you think and while your code runs. Controller tools act on it directly; when the task offers a controller channel, programs you start with bash can act on the world and read its camera frames with low latency."}
+# A real-time task that also offers the reconstruction world ([simulation] realtime_reconstruction) adds this one sentence to
+# the worlds line; every other task's texts are unchanged.
+REALTIME_RECONSTRUCTION = " The reference world runs continuously in real time, also while you think and while your code runs, while the reconstruction world is lock-step and advances only through your own actions."
+SYSTEM_REALTIME = SYSTEM.replace("compare the results directly.\n", "compare the results directly." + REALTIME_RECONSTRUCTION + "\n")
+assert SYSTEM_REALTIME.count(REALTIME_RECONSTRUCTION) == 1
 
 COMPACT_PREDICTOR = """Your context is nearly full, so older turns will now be removed. Write a complete, self-contained summary of the work so far for your future self: the current predictor and where its files are, every experiment you ran with its measured outcome, what each result established, which aspects are still unverified, which submissions you made, and your plan. Reply with text only; do not call tools in this reply. Also update /workspace/NOTES.md in your next turn."""
 
@@ -190,9 +195,16 @@ def prompts(task):
         for old, new in PARAMETERS.items():
             texts = tuple(text.replace(old, new) for text in texts)
         return texts
+    both = "realtime" in task and not one_world(task)  # a real-time reference world beside a lock-step reconstruction world
     if kind != "predictor":
-        return SYSTEM, COMPACT, GUARD
-    return SYSTEM_PREDICTOR % PREDICTOR_WORLDS["realtime" if "realtime" in task else "lockstep"], COMPACT_PREDICTOR, GUARD_PREDICTOR
+        return SYSTEM_REALTIME if both else SYSTEM, COMPACT, GUARD
+    worlds = PREDICTOR_WORLDS["lockstep"] + REALTIME_RECONSTRUCTION if both else PREDICTOR_WORLDS["realtime" if "realtime" in task else "lockstep"]
+    return SYSTEM_PREDICTOR % worlds, COMPACT_PREDICTOR, GUARD_PREDICTOR
+
+
+def one_world(task):
+    """The task offers only the reference world (a real-time task without realtime_reconstruction): tools take no world."""
+    return task["worlds"]["available"] == ["reference"]
 
 
 WORLD = {"type": "string", "enum": ["reference", "reconstruction"]}
@@ -334,7 +346,7 @@ def tool_schemas(task, local=LOCAL):
         properties, required = ACTIONS[op]
         if op == "arm_target" and "gripper_width_m" not in task["action_schema"][op]:  # an arm without the Panda gripper
             properties, required = {k: v for k, v in properties.items() if k != "gripper_width_m"}, [k for k in required if k != "gripper_width_m"]
-        if "realtime" in task:  # a real-time task has only the reference world
+        if one_world(task):
             properties, required = {k: v for k, v in properties.items() if k != "world"}, [k for k in required if k != "world"]
         contract = task["action_schema"][op]
         if isinstance(contract, dict) and "grasp_index" in contract:  # simulation.point_grasps = 2: name the grasp every time
@@ -944,7 +956,7 @@ class Agent:
     def sequence(self, args):
         """Run an agent-written JSON list of physical actions back to back in one world as ordinary controller requests."""
         steps = json.loads(Path(args["steps_file"]).read_text())
-        world = "reference" if "realtime" in self.task else args["world"]  # a real-time task has only the reference world
+        world = "reference" if one_world(self.task) else args["world"]
         allowed = [op for op in SEQUENCE_OPS if op in self.task["actions"]]
         if not (isinstance(steps, list) and 1 <= len(steps) <= SEQUENCE_STEPS
                 and all(isinstance(step, dict) and step.get("op") in allowed and "world" not in step for step in steps)):

@@ -863,14 +863,16 @@ and `calibration` settings. `src/sim2sim/realtime.py` implements it.
 
 - **Clock.** A host thread advances the reference world at one simulated second per wall-clock second (`RealtimeWorld`).
   It keeps running while the agent reasons, while its code runs and between requests. The agent cannot pause it, slow it,
-  step it, or save and restore it. There is no reconstruction world and no `load_reconstruction`. Host-side holds outside
+  step it, or save and restore it. There is no reconstruction world and no `load_reconstruction` (unless
+  `realtime_reconstruction`, below). Host-side holds outside
   the run (budget and provider holds, private evaluation) pause the world with the run clocks. A provider-failed inference
   attempt is not known to fail until it ends, so the world runs through it and is then rewound to the attempt's start
   (`RealtimeWorld.mark`/`rewind`): it continues exactly as if frozen. A successful call's latency advances the world.
 - **Actions.** Agent actions take effect in arrival order at the next physics tick boundary. A timed action
   (`move`, `arm_target`, `hand_target`; `ticks` is its duration) occupies its ticks, and later actions wait for it.
   Chained actions such as `move` then `release` therefore take effect back to back, whatever the transport latency.
-  Each reply arrives when its action takes effect. `observe` and `release` accept no ticks.
+  Each reply arrives when its action takes effect (with `realtime_reply = "finish"`, below, a timed action's reply
+  arrives when it has finished). `observe` and `release` accept no ticks.
 - **Frames.** Camera frames exist only on a fixed grid: every 1/`frame_rate` simulated seconds since the latest reset
   (frame 0 is the reset itself). Every image the agent receives is one of these frames. A reply carries the first frame
   captured at or after its action took effect.
@@ -880,7 +882,22 @@ and `calibration` settings. `src/sim2sim/realtime.py` implements it.
   - Frames are rendered on request from the state recorded at the frame's tick, in the controller thread, with a second
     copy of the scene. MuJoCo rendering is bound to its context's thread, so the physics thread never renders.
 - **Privacy.** Replies contain only the usual public observation fields; states stay private.
-- **Audit.** Each action's state when it took effect (`applied` checkpoint) and each frame it returns are audited, and
+- **Reply option (`realtime_reply`).** `"effect"` (default) is the behaviour above. With `"finish"`, a timed action
+  replies when its motion has completed: its reply state is the one right after its last tick (recorded by that tick in
+  the physics thread), and its observation is the first frame captured at or after that moment. Instant actions still
+  reply when they take effect. Arrival order, back-to-back chaining and holds are unchanged; a hold during the motion only
+  delays the reply. A provider rewind never spans an awaited motion: `mark` and `rewind` assert that no reply waits on the
+  running motion (the controller is single-threaded, so an inference request never overlaps a waiting action).
+- **Reconstruction option (`realtime_reconstruction`).** `false` (default) is the single real-time world above. With
+  `true`, the run also offers the ordinary reconstruction world: `load_reconstruction`, `observe` with ticks and every
+  action with `world = "reconstruction"` work exactly as in a lock-step run (candidate worker, tick-by-tick checkpoints).
+  It is lock-step and never runs in real time; only the reference world is real time. The task lists both worlds, notes
+  this in `worlds` and `realtime.worlds`, and marks `frames` (and `throw`) reference-only. The harness keeps the `world`
+  field on its tools whenever the task offers more than the reference world, and adds one sentence about the two clocks
+  to its system prompt. Both options are public (`public_tool_config`), need `realtime`, and are never passed to the
+  candidate worker.
+- **Audit.** Each action's state when it took effect (`applied` checkpoint; with `realtime_reply = "finish"`, also the
+  reply state of a timed action, `finished`) and each frame it returns are audited, and
   every wire is kept. Per-tick checkpoints are not recorded. `termination.json` adds `realtime_world`: total ticks,
   frames, launches, the largest lag behind the wall clock in ticks, and any physics-thread error. A physics-thread error
   ends the run.

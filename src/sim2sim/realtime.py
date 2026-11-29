@@ -3,7 +3,9 @@
 `[simulation] realtime = true` with an integer `frame_rate` (default false: every lock-step level is unchanged) is a generic
 environment setting for any level and either embodiment (point grasp or robot): a host thread advances the reference world
 at one simulated second per wall-clock second, also while the agent reasons or its code runs. Agent actions apply to the
-live world in arrival order; there is no pause, slow motion, tick advance, reconstruction world or state access. Camera
+live world in arrival order; there is no pause, slow motion, tick advance or state access (`realtime_reconstruction = true`
+adds the ordinary lock-step reconstruction world beside it; runtime.py). `realtime_reply = "finish"` (default "effect") makes a
+timed action reply when its motion has completed instead of when it takes effect. Camera
 frames (the configured width x height and modalities) exist only on a fixed grid of `frame_rate` per simulated second since
 the latest reset and are rendered on request from the recorded state. A level whose private manifest has a `[launcher]`
 table (launcher.py) additionally gets perturbed resets and the `throw` action; without one, reset restores the scene's
@@ -45,16 +47,18 @@ class RealtimeWorld:
 
     Commands run in arrival order at tick boundaries. A timed command (move, arm_target, hand_target) occupies its ticks and
     later commands wait for it, so chained commands (move, then release) take effect back to back whatever the transport
-    latency; every command returns when it takes effect. Frames are captured every frame_ticks ticks since the latest
+    latency. Every command returns when it takes effect, except that with reply = "finish" a timed command returns when its
+    last tick has run (that tick fills its slot). Frames are captured every frame_ticks ticks since the latest
     reset or throw (a launch captures its frame 0 at once) and kept for history_seconds of simulated time. Images are
     rendered in the caller's thread from the recorded state with a second Simulation of the same scene, because MuJoCo
     rendering is bound to the thread of its context; the physics thread never renders."""
     TIMED = ("move", "arm_target", "hand_target")
     INSTANT = ("grasp", "release", "camera", "reset", "throw")
 
-    def __init__(self, sim, render_sim, frame_rate, launcher=None, history_seconds=20.):
+    def __init__(self, sim, render_sim, frame_rate, launcher=None, history_seconds=20., reply="effect"):
         from .candidate_worker import snapshot_simulation
-        self.snapshot = snapshot_simulation
+        assert reply in ("effect", "finish"), reply
+        self.snapshot, self.reply = snapshot_simulation, reply
         self.sim, self.render_sim, self.launcher = sim, render_sim, launcher
         self.dt = float(sim._model.opt.timestep)
         self.frame_ticks = round(1 / (frame_rate * self.dt))
@@ -97,15 +101,18 @@ class RealtimeWorld:
                 self.lock.notify_all()
 
     def _tick(self):
-        sim = self.sim
+        sim, finished = self.sim, None
         if self.motion is not None:
-            ticks, apply, i = self.motion
+            ticks, apply, i, waiting = self.motion  # waiting: the slot of a finish reply, else None
             apply(i)
-            self.motion = None if i + 1 == ticks else (ticks, apply, i + 1)
+            self.motion, finished = (None, waiting) if i + 1 == ticks else ((ticks, apply, i + 1, waiting), None)
         mujoco.mj_step(sim._model, sim._data)
         sim.slip()
         sim.ticks += 1
         sim.total_ticks += 1
+        if finished is not None:  # the motion's last tick ran: its reply state and the first frame at or after it
+            finished.update(state=self.snapshot(sim), frame=self.next_frame)
+            self.lock.notify_all()
         if sim.ticks % self.frame_ticks == 0:
             self._capture()
 
@@ -132,10 +139,10 @@ class RealtimeWorld:
             action, slot = self.pending.popleft()
             try:
                 op = action["op"]
-                frame = self.next_frame
+                frame, finish = self.next_frame, op in self.TIMED and self.reply == "finish"
                 if op in self.TIMED:
                     ticks, apply = self.sim.motion(action)
-                    self.motion = (ticks, apply, 0)
+                    self.motion = (ticks, apply, 0, slot if finish else None)
                 elif op in ("reset", "throw"):
                     if op == "throw" and (self.launcher is None or action.get("protocol") not in self.launcher.protocols):
                         raise ValueError("throw needs a launcher protocol: " + ", ".join(self.launcher.protocols if self.launcher else ()))
@@ -143,7 +150,9 @@ class RealtimeWorld:
                 else:
                     assert op in self.INSTANT and not action.get("ticks"), action
                     self.sim.action(action, render=False)
-                slot.update(state=self.snapshot(self.sim), frame=frame)
+                slot["applied"] = self.snapshot(self.sim)
+                if not finish:
+                    slot.update(state=slot["applied"], frame=frame)
             except Exception as exc:
                 slot["error"] = exc
             self.lock.notify_all()
@@ -153,6 +162,10 @@ class RealtimeWorld:
         if self.error is not None:
             raise WorldFailure("real-time world stopped: %r" % self.error)
 
+    def _unawaited(self):
+        """No caller waits on the running motion: a rewind must never undo or replay ticks a finish reply depends on."""
+        return self.motion is None or self.motion[3] is None
+
     def _wait(self, ready, deadline):
         while not ready():
             self._check()
@@ -161,7 +174,8 @@ class RealtimeWorld:
             self.lock.wait(deadline - time.monotonic())
 
     def command(self, action, deadline):
-        """Queue action; return (state when it took effect, the first frame captured at or after that moment)."""
+        """Queue action; return (state when it took effect, reply state, the first frame captured at or after the reply state).
+        The reply state is the state when it took effect, or with reply = "finish" a timed action's state after its last tick."""
         assert action["op"] in self.TIMED + self.INSTANT, action
         slot = {}
         with self.lock:
@@ -172,7 +186,7 @@ class RealtimeWorld:
             if "error" in slot:
                 raise slot["error"]
             self._wait(lambda: self.next_frame > slot["frame"], deadline)
-            return slot["state"], self._entry(slot["frame"])
+            return slot["applied"], slot["state"], self._entry(slot["frame"])
 
     def _entry(self, index):
         entry = next((entry for entry in self.kept if entry["frame"] == index), None)
@@ -213,7 +227,7 @@ class RealtimeWorld:
         action), for rewind."""
         with self.lock:
             self._check()
-            assert not self.pending and self.paused_at is None
+            assert not self.pending and self.paused_at is None and self._unawaited(), "a mark needs a passive world"
             return {"data": copy.copy(self.sim._data), "ticks": self.sim.ticks, "total_ticks": self.sim.total_ticks, "motion": self.motion,
                     "kept": list(self.kept), "next_frame": self.next_frame, "episode": self.episode, "origin": self.origin, "at": time.monotonic()}
 
@@ -222,7 +236,7 @@ class RealtimeWorld:
         physics, the running timed action and the frame grid continue from the mark. Returns the discarded ticks and frames."""
         with self.lock:
             self._check()
-            assert not self.pending and self.paused_at is None and (self.origin, self.episode) == (mark["origin"], mark["episode"]), "rewind needs an unbroken passive stretch"
+            assert not self.pending and self.paused_at is None and self._unawaited() and (self.origin, self.episode) == (mark["origin"], mark["episode"]), "rewind needs an unbroken passive stretch"
             discarded = {"discarded_ticks": self.sim.total_ticks - mark["total_ticks"], "discarded_frames": self.next_frame - mark["next_frame"]}
             mujoco.mj_copyData(self.sim._data, self.sim._model, mark["data"])
             self.sim.ticks, self.sim.total_ticks, self.motion, self.next_frame = mark["ticks"], mark["total_ticks"], mark["motion"], mark["next_frame"]
