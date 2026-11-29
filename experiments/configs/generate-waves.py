@@ -855,3 +855,57 @@ out.mkdir(exist_ok=True)
 for run_id, (env, factor, overrides) in RESET_B.items():
     (out / f"{run_id}.toml").write_text(config("Wave 31b", "gemini-20261129", 1e6, env, factor, overrides))
 print(out.name, sorted(p.name for p in out.glob("*.toml")))
+
+# Wave 35 (user, 2026-11-29; docs/level-designs/throw-basket-20261129.md; level environments/panda_small/throw_basket): basket
+# throw, code skills (A) vs world model (B). Two-phase runs (docs/protocol.md "Two-phase runs"): explore 3 h (resets, no basket),
+# then task 1.5 h (the basket placed by the private seed, no resets). A has no reconstruction world in either phase; B keeps it
+# in both. The only factor is the reconstruction world and the texts it requires; metrics are the same (A has no reason to
+# submit). A-k and B-k share seed k. Seeds: draws of random.Random(20261129).randrange(1, 10**6), keeping a draw whose placement
+# (seed % 4, manifest [task_phase]) is new, under the user's preference that the three include placement 3 (1.60 m).
+# Franka, lock-step, RGB-D, movable camera, sequence tool, joint efforts, gemini-4-neon on the second key (BYCOST: the main
+# key's daily quota is exhausted), provider holds. Never state ball or basket values in the texts.
+THROW_SKILLS_EXPLORE = ("Develop code skills: programs that make the robot pick up a ball from the table and throw it so that it lands "
+                        "at a given target position. Later in this session a target will appear and you will have to throw the balls at "
+                        "it using your skills, so make them reliable and easy to aim. Use the permitted observations and interactions to "
+                        "build and test them; you may reset the world in this phase. Call begin_task when your skills are ready.")
+THROW_SKILLS_TASK = ("A basket is now in the scene. Use your skills to throw as many of the 10 balls as you can into the basket. Resets "
+                     "are no longer available, and a ball that leaves the table cannot be recovered. Call finish when you are done.")
+THROW_MODEL_EXPLORE = ("Reconstruct the observed scene and its physical behavior as a self-contained MuJoCo scene.xml project, using the "
+                       "permitted observations and interactions: load your candidate into the reconstruction world, run the same "
+                       "experiments in both worlds, compare quantitatively, refine, and submit your reconstruction whenever it improves. "
+                       "Only submitted reconstructions are evaluated, by hidden tests from unobserved viewpoints and under interactions "
+                       "you have not tried. Later in this session a target will appear and you will have to throw the balls from the "
+                       "table into it, planning each throw in your reconstruction, so make sure your reconstruction predicts how the "
+                       "robot picks up and throws the balls and where they land. You may reset the world in this phase. Call begin_task "
+                       "when you believe nothing about your reconstruction differs from the reference world.")
+THROW_MODEL_TASK = ("A basket is now in the scene. Throw as many of the 10 balls as you can into the basket. Plan each throw in your "
+                    "reconstruction world first (add the basket to your reconstruction as you observe it), and execute it in the "
+                    "reference world only once your reconstruction predicts that it lands in the basket. Resets are no longer "
+                    "available, and a ball that leaves the table cannot be recovered. Call finish when you are done.")
+
+
+def throw_seeds(count=3, placements=4, required=3):
+    rng, seeds = __import__("random").Random(20261129), []
+    while len(seeds) < count:
+        seed, used = rng.randrange(1, 10 ** 6), [s % placements for s in seeds]
+        if seed % placements not in used and (seed % placements == required or required in used or len(seeds) < count - 1):
+            seeds.append(seed)
+    return seeds
+
+
+THROW_SEEDS = throw_seeds()
+assert THROW_SEEDS == [24544, 704593, 203771], THROW_SEEDS  # placements 0 (1.30 m, 0 deg), 1 (1.45 m, +20 deg), 3 (1.60 m, -12 deg)
+THROW_W35 = {**NEON, **BYCOST, "wall": 16200, "hold": 129600, "audit": 17179869184, "vision": True, "depth": True, "movecam": True,
+             "tools": ("sequence",), "metrics": ["dynamics", "chamfer", "center_of_mass", "objects"], "extra": RECON, "eval_timeout": 600}
+RUNS_W35 = {f"w35-throw-{arm}-{k}": ("panda_small/throw_basket", f"basket throw, {label}; pair {k}; gemini-4-neon",
+                                      {**THROW_W35, **o, "phases": {"explore": 10800, "task": 5400, "statement": statement, "resets": False,
+                                                                    "reconstruction": reconstruction, "seed": seed}})
+            for k, seed in enumerate(THROW_SEEDS, 1)
+            for arm, label, o, statement, reconstruction in (
+                ("skills", "A code skills, no reconstruction world", {"noreconstruction": True, "task": THROW_SKILLS_EXPLORE}, THROW_SKILLS_TASK, False),
+                ("model", "B world model, reconstruction world in both phases", {"task": THROW_MODEL_EXPLORE}, THROW_MODEL_TASK, True))}
+out = Path(__file__).parent / "wave35-20261129"
+out.mkdir(exist_ok=True)
+for run_id, (env, factor, overrides) in RUNS_W35.items():
+    (out / f"{run_id}.toml").write_text(config("Wave 35", BYCOST["pool"], BYCOST["cost"], env, factor, overrides))
+print(out.name, sorted(p.name for p in out.glob("*.toml")))

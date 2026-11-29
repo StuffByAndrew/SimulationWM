@@ -57,8 +57,9 @@ def project_b64():
     return base64.b64encode(data.getvalue()).decode()
 
 
-def run_phased(tmp_path, agent, phases=None, simulation=None, wall=None, manifest=MANIFEST):
-    """Run the agent script on the test scene with a local candidate worker; return the parsed text of its last progress note."""
+def run_phased(tmp_path, agent, phases=None, simulation=None, wall=None, manifest=MANIFEST, level=None):
+    """Run the agent script on the test scene (or on level = {"source": ..., "evaluation": ...} of a real environment) with a
+    local candidate worker; return the parsed text of its last progress note."""
     source = tmp_path / "source"
     source.mkdir()
     (source / "scene.xml").write_text(SCENE)
@@ -68,7 +69,7 @@ def run_phased(tmp_path, agent, phases=None, simulation=None, wall=None, manifes
     command = lambda image, cmd, *args, **kwargs: worker if cmd == ["python", "-m", "sim2sim.candidate_worker"] else [sys.executable, "-u", "-c", ASK + agent]
     config = {"source": {"scene": str(source / "scene.xml")}, "sandbox": {"image": "test", "command": ["agent"]}, "record_video": False,
               "output_dir": str(tmp_path / "run"), "budget": {"wall_only": True, "wall_seconds": wall or sum(v for k, v in phases.items() if k.endswith("_seconds"))},
-              "simulation": {**SIM, **(simulation or {})}, "evaluation": {}, **({"phases": phases} if phases else {})}
+              "simulation": {**SIM, **(simulation or {})}, "evaluation": {}, **({"phases": phases} if phases else {}), **(level or {})}
     with patch("sim2sim.runtime.check_rootless"), patch("sim2sim.runtime.check_limits", return_value={}), patch("sim2sim.runtime.check_image_roles"), \
          patch("sim2sim.runtime.container_command", side_effect=command), \
          patch("sim2sim.runtime.stop_container", side_effect=lambda proc, name: proc.kill()), \

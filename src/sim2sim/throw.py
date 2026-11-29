@@ -10,8 +10,15 @@ Every ball's status in a reference-world state (qpos, qvel), given the basket's 
 A ball leaves play at its first state with status `lost` or `basket` (it can never come back: the floor is out of reach and
 the task phase has no resets). Throws are the balls in order of leaving play, each with its final status; the time of a throw
 is when its ball first dropped below the table top, so its resolution is the spacing of the states given.
+
+Post-run (two-phase runs; `python -m sim2sim.throw RUN_DIR ...` on a Slurm test node): the outcome of the task phase from
+`sim2sim.audit.task_phase` (its phase_start event's private placement gives the basket position; then every reference-world
+state from the restarted task scene to the final state), printed as one JSON line per run. Nothing here reaches the agent.
 """
 from __future__ import annotations
+
+import base64
+import json
 
 import numpy as np
 
@@ -69,3 +76,57 @@ def outcome(states, ball_addresses, table, basket_xyz):
             "first_throw_success": throws[0]["outcome"] == "basket" if throws else None,
             "time_per_throw_s": float(np.mean(np.diff(times))) if throws else None,
             "final": final, "throws": throws}
+
+
+def _array(state, key):
+    value = state["arrays"][key]
+    return np.frombuffer(base64.b64decode(value["data_b64"]), dtype=value["dtype"]).reshape(value["shape"])
+
+
+def task_outcome(events, ball_addresses, table):
+    """outcome() of a task phase from sim2sim.audit.task_phase events: the phase_start event (its placement locates the basket),
+    then reference state events in order. States without arrays (none in a lock-step run) are skipped."""
+    events = iter(events)
+    start = next(events)
+    assert start["kind"] == "phase_start" and start["phase"] == "task", start.get("kind")
+    (basket,) = [p["pos"] for p in start["placement"] if p["body"] == table["basket"]]
+    states = [(e["state"]["time"], _array(e["state"], "qpos"), _array(e["state"], "qvel")) for e in events if (e.get("state") or {}).get("arrays")]
+    assert states, "the task phase recorded no reference state"
+    return {"basket_position": basket, "trigger": start.get("trigger"), "states": len(states),
+            "task_start_time_s": states[0][0], "final_time_s": states[-1][0], **outcome(states, ball_addresses, table, basket)}
+
+
+def analyse(run_dir):
+    """Task-phase outcome of one recorded two-phase run, from its verified audit and source snapshot."""
+    import hashlib
+    import tempfile
+    import tomllib
+    from pathlib import Path
+    import mujoco
+    from .audit import read_audit, task_phase
+    from .candidate_history import source_entrypoint
+    from .runtime import extract_bundle
+    run = Path(run_dir).resolve()
+    manifest = next(event["manifest"] for _, event in read_audit(run) if event.get("kind") == "run_start")
+    source = (run / "source-snapshot.zip").read_bytes()
+    assert hashlib.sha256(source).hexdigest() == manifest["source_bundle_sha256"], "source snapshot hash mismatch"
+    with tempfile.TemporaryDirectory() as temp:
+        extract_bundle(source, temp)
+        table = tomllib.loads((Path(temp) / manifest["evaluation"].get("manifest", "manifest.toml")).read_text())["throw"]
+        model = mujoco.MjModel.from_xml_path(str(Path(temp) / source_entrypoint(manifest)))
+    return task_outcome(task_phase(run), addresses(model, table), table)
+
+
+def main():
+    import argparse
+    from .candidate_history import require_compute_allocation
+    parser = argparse.ArgumentParser(description="Task-phase outcome of basket-throw runs (one JSON line per run).")
+    parser.add_argument("runs", nargs="+")
+    args = parser.parse_args()
+    require_compute_allocation()
+    for run in args.runs:
+        print(json.dumps({"run": run, **analyse(run)}), flush=True)
+
+
+if __name__ == "__main__":
+    main()

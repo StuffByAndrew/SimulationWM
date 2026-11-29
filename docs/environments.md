@@ -636,10 +636,11 @@ container scores the submission with `bottle` and `objects`. Smoke: `--prepare-o
 
 ## Basket throw (`panda_small/throw_basket`)
 
-Design and draft task texts: [level-designs/throw-basket-20261129.md](level-designs/throw-basket-20261129.md). Question: after
+Design, task texts and seeds: [level-designs/throw-basket-20261129.md](level-designs/throw-basket-20261129.md). Question: after
 the same exploration, does an agent throw balls into a target it sees only later more successfully with **code skills**
-(condition A: no reconstruction world) or with a **world model** it plans each throw in (condition B)? Runs have an explore
-phase (3 h, resets, no basket) and a task phase (1.5 h, basket placed, no resets); configs wait for the phase infrastructure.
+(condition A: no reconstruction world) or with a **world model** it plans each throw in (condition B)? Two-phase runs
+(`docs/protocol.md`, "Two-phase runs"): explore 3 h (resets, no basket), then task 1.5 h (basket placed, no resets). Wave 35
+configs: `experiments/configs/wave35-20261129/w35-throw-{skills,model}-{1,2,3}.toml`.
 
 `experiments/validation/throw-scenes.py` writes `environments/panda_small/throw_basket/{scene.xml, manifest.toml}` (all values
 and reasons in the generator):
@@ -655,7 +656,8 @@ and reasons in the generator):
   is at least 56 m from it. It is never touched.
 - **Task:** the private `[task_phase]` table lists four floor positions (distance from the base axis, azimuth toward −x):
   1.30 m at 0°, 1.45 m at +20°, 1.20 m at −32°, 1.60 m at −12° (floor centres (0, 0.650), (−0.496, 0.713), (0.636, 0.368),
-  (0.333, 0.915), z = −0.3). The phase infrastructure moves the static body there (`model.body_pos`), as the check does.
+  (0.333, 0.915), z = −0.3). At the task-phase start the controller moves the top-level static body to `positions[seed % 4]`
+  (`Simulation.place_static`, `model.body_pos`), as the check does.
 - The **floor is lowered to z = −0.3** (the pedestal extends down), so a ball that leaves the table is out of reach and the
   task phase's no-reset rule makes it lost.
 - Fixed camera front-right (2.0, 1.4, 1.4), looking back at the Franka over the basket field, so the table never hides a basket.
@@ -672,7 +674,10 @@ finger pinch holds the 20 g ball through every swing until the commanded release
 **Outcome** (`src/sim2sim/throw.py`, researcher-only): per ball `basket` (centre inside the interior and resting below
 0.05 m/s), `table`, `lost` (below the table top and not resting in the basket) or `other` (held, in flight). Success rate =
 balls in the basket at the last task-phase state / 10. Throws are the balls in order of leaving play (first `lost` or
-`basket` state), each with its final status, giving throws attempted, first-throw success and time per throw.
+`basket` state), each with its final status, giving throws attempted, first-throw success and time per throw. After a run,
+`python -m sim2sim.throw RUN_DIR ...` (Slurm compute node) prints one JSON line per run from the verified audit
+(`sim2sim.audit.task_phase`: the task `phase_start` event's placement gives the basket position, then every reference state)
+and the source snapshot.
 
 **Check** `experiments/validation/throw-check.py OUTDIR` (Slurm `test` job `64645331`, PASS; outputs and previews in
 `experiments/validation/throw-basket/` of the build worktree; `tests/test_throw.py` 2 passed in job `64643929`):
@@ -709,3 +714,13 @@ thrown ball.
 Evals card (design note): primary success rate; secondary throws attempted, first-throw success, time per throw, and for B the
 reconstruction metrics `dynamics`, `chamfer`, `center_of_mass`, `objects` (not `image_mse`: an agent that adds the basket to
 its model would be penalised against the basket-free source view).
+
+Wave validation (Slurm `test`, after merging the phase infrastructure): job `64651199` ran `tests/test_throw.py`,
+`test_phases.py`, `test_sandbox_agent.py` and `test_runtime.py` (78 passed, 1 failed: the `test_runtime` wall-time flake
+`test_lossless_boundaries_include_rejected_and_inference_requests`, which passed on rerun in job `64652055` with all 6
+`test_throw` tests) and prepared all six wave-35 configs (`--prepare-only` into `experiments/validation/throw-wave-smoke/root`).
+`test_throw.py` covers: a recorded two-phase run of this level through the controller (seed 24544: the agent begins the task,
+sends the reference throw; `sim2sim.throw.analyse` reads the audit and finds ball2 in the basket at placement 0), and the
+wave-35 A and B configs through the controller (the explore task shows the phase plan but no basket, placement, seed or task
+statement; `begin_task` reveals the statement with resets off and the arm's reconstruction rule; reset is refused; the
+audited placement is `positions[seed % 4]`).

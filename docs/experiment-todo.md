@@ -64,17 +64,28 @@ failures and are discarded (user rule); the experiment log records each one and 
 - [ ] **Not built:** the H4 trace classifier and the dashboard structure summary for gear-train (builder deferred).
 - **Hydrogen: do not run** (user, 2026-11-28). The wave 23/24 Hydrogen configs stay unlaunched.
 
-## Basket throw (user, 2026-11-29): level built; configs wait for the phase infrastructure
-- [x] Level `panda_small/throw_basket`, detector `sim2sim.throw`, check `experiments/validation/throw-check.py` (job
-  `64645331` PASS): see docs/environments.md "Basket throw" and
-  [level-designs/throw-basket-20261129.md](level-designs/throw-basket-20261129.md) (conditions, draft task texts, evals card).
-- [ ] After the `[phases]` branch merges: wave configs A "skills" (`[simulation] reconstruction = false`) and B "world model"
-  (`task_reconstruction = true`) × seeds k = 1..3 (A-k and B-k share the private basket seed; pick seeds that map to three
-  distinct `[task_phase]` positions), explore 10800 s + task 5400 s (4.5 h wall), `task_resets = false`, Franka, lock-step,
-  RGB-D, movable camera, `sequence`, effort default, NEON, provider holds. B metrics `dynamics`, `chamfer`, `center_of_mass`,
-  `objects`. Then the post-run outcome CLI (`sim2sim.throw.outcome` on the helper's audited task-phase states and the run's
-  placed basket position), the trusted image if the phase infrastructure changed it, `--prepare-only` smoke and dashboard
-  listing, then hand to the runner.
+## Wave 35 basket throw (user, 2026-11-29): READY TO LAUNCH (runner)
+- Level `panda_small/throw_basket` (check job `64645331` PASS), design, texts, seeds and evals card:
+  [level-designs/throw-basket-20261129.md](level-designs/throw-basket-20261129.md), docs/environments.md "Basket throw".
+- [ ] **Launch** 6 two-phase runs (explore 3 h + task 1.5 h = 4.5 h wall, lock-step, Franka, RGB-D, movable camera,
+  `sequence`, gemini-4-neon on `GEMINI_API_KEY_BYCOST`, pool `gemini-bycost`): configs
+  `experiments/configs/wave35-20261129/w35-throw-{skills,model}-{1,2,3}.toml`, run IDs `<config stem>-20261129-001`. A-k
+  ("skills", no reconstruction world) and B-k ("model", reconstruction world in both phases) share basket seed k; run each
+  pair in one allocation. Image record `experiments/images/trusted-image-isolated-phases.json` (no image code changed since;
+  `sim2sim.throw` is host-side only). From the repository root:
+
+  ```sh
+  export SIM2SIM_EXPERIMENTS_ROOT=/n/netscratch/qianqian_lab/Lab/aejxie/sim2sim-experiments
+  export SIM2SIM_TRUSTED_IMAGE_RECORD=$PWD/experiments/images/trusted-image-isolated-phases.json
+  sbatch -p sapphire -c 2 --mem 4G -t 0:30:00 --wrap 'for c in experiments/configs/wave35-20261129/*.toml; do .venv/bin/python -m sim2sim.cli experiment $c --id $(basename $c .toml)-20261129-001 --prepare-only --root $SIM2SIM_EXPERIMENTS_ROOT || exit 1; done'
+  for k in 1 2 3; do sbatch -p sapphire -t 3-00:00:00 --export=ALL scripts/experiment-strict.slurm w35-throw-skills-$k-20261129-001 w35-throw-model-$k-20261129-001; done
+  ```
+- [ ] **Watch** in the first runs: `begin_task` vs the explore deadline, the phase block reaching the agent, B submissions
+  in the explore phase, A never loading a reconstruction (rejected by the controller), task-phase reset refusals.
+- [ ] **Outcome** after the runs (compute node): `sbatch -p sapphire -c 2 --mem 8G -t 1:00:00 --wrap 'PYTHONPATH=src
+  .venv/bin/python -m sim2sim.throw $SIM2SIM_EXPERIMENTS_ROOT/runs/w35-throw-*-20261129-001'` (one JSON line per run:
+  success rate, throws attempted, first-throw success, time per throw, basket position). Report per the evals card: A vs B per
+  seed and pooled, plus B's reconstruction metrics.
 
 ## Cable tangles (user, 2026-11-24): designed, to build and queue
 - [ ] Build and queue per [level-designs/cable-tangle-20261124.md](level-designs/cable-tangle-20261124.md): C1 one knotted
