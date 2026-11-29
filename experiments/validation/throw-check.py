@@ -1,6 +1,6 @@
 """Check the basket-throw level on a Slurm test node (never the login node), from the repository root:
-PYTHONPATH=src .venv/bin/python experiments/validation/throw-check.py OUTDIR
-Files equal throw-scenes.py output; the scene compiles with the parked basket static and the model statistics fixed; all ten
+PYTHONPATH=src .venv/bin/python experiments/validation/throw-check.py OUTDIR [--level throw_basket_small]
+(level: a key of throw-scenes.py LEVELS, default throw_basket). Files equal throw-scenes.py output; the scene compiles with the parked basket static and the model statistics fixed; all ten
 balls rest, and nudged balls stop on the table; in the explore scene the basket changes no RGB or depth pixel from the fixed
 camera or any accepted movable-camera pose and is never touched; in every task placement the basket and its interior are
 visible to the fixed camera, and the table, basket and throwing arm are framed; no arm configuration brings the fingertips
@@ -30,7 +30,9 @@ OUT = Path(sys.argv[1])
 spec = importlib.util.spec_from_file_location("throw_scenes", "experiments/validation/throw-scenes.py")
 gen = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(gen)
-SCENE = Path("environments/panda_small/throw_basket/scene.xml")
+LEVEL = sys.argv[sys.argv.index("--level") + 1] if "--level" in sys.argv else "throw_basket"
+INNER = gen.LEVELS[LEVEL]        # basket inner half-width
+SCENE = Path("environments/panda_small") / LEVEL / "scene.xml"
 MANIFEST = tomllib.loads((SCENE.parent / "manifest.toml").read_text())
 CONFIG = {"robot": "panda", "width": 320, "height": 240, "depth": True, "camera": "fixed", "movable_camera": True}
 HOME = [0, 0, 0, -1.57079, 0, 1.57079, -.7853]
@@ -272,7 +274,7 @@ if __name__ == "__main__":
         def pixel(p):
             c = world_from_camera[:3, :3].T @ (np.asarray(p) - world_from_camera[:3, 3])
             return intrinsics[0, 2] + intrinsics[0, 0] * c[0] / -c[2], intrinsics[1, 2] - intrinsics[1, 1] * c[1] / -c[2]
-        h = gen.BASKET_IN + gen.BASKET_WALL
+        h = INNER + gen.BASKET_WALL
         points = ([[x, y, gen.TOP] for x in gen.TABLE[:2] for y in gen.TABLE[2:]] + [[position[0] + sx * h, position[1] + sy * h, z]
                   for sx in (-1, 1) for sy in (-1, 1) for z in (gen.GROUND, gen.GROUND + gen.RIM)]
                   + [planner.pose(pose(azimuth, q))[0] for q in (WINDUP, FOLLOW)])
@@ -295,7 +297,7 @@ if __name__ == "__main__":
         return min(planner.ik(p, None, restarts=8, collision_free=False)["position_error_m"] for p in points)
     reach = {"basket_min_ik_error_m": []}
     for position in gen.POSITIONS:
-        column = [[position[0] + sx * gen.BASKET_IN, position[1] + sy * gen.BASKET_IN, gen.GROUND + gen.RIM + gen.BALL_R + dz]
+        column = [[position[0] + sx * INNER, position[1] + sy * INNER, gen.GROUND + gen.RIM + gen.BALL_R + dz]
                   for sx in (-1, 0, 1) for sy in (-1, 0, 1) for dz in np.arange(0, 1.41, .2)]
         reach["basket_min_ik_error_m"].append(round(unreachable(column), 4))
     floor = ([[x, -.47, gen.GROUND + gen.BALL_R] for x in np.linspace(-.6, .6, 9)]
@@ -304,7 +306,7 @@ if __name__ == "__main__":
     reach["floor_min_ik_error_m"] = round(unreachable(floor), 4)
     tips = np.array([planner.pose(c)[0] for c in rng.uniform(planner.lower, planner.upper, (20000, 7))])
     reach["max_fingertip_radius_m"] = round(float(np.hypot(tips[:, 0] - gen.BASE[0], tips[:, 1] - gen.BASE[1]).max()), 4)
-    reach["nearest_opening_radius_m"] = round(min(float(np.hypot(max(abs(x - gen.BASE[0]) - gen.BASKET_IN, 0), max(abs(y - gen.BASE[1]) - gen.BASKET_IN, 0)))
+    reach["nearest_opening_radius_m"] = round(min(float(np.hypot(max(abs(x - gen.BASE[0]) - INNER, 0), max(abs(y - gen.BASE[1]) - INNER, 0)))
                                                   for x, y, _ in gen.POSITIONS), 4)
     reach["lowest_fingertip_z_m"] = round(float(tips[:, 2].min()), 4)
     summary["reach"] = reach
@@ -330,8 +332,9 @@ if __name__ == "__main__":
         offsets = [float(np.abs(r["crossing_offset_m"]).max()) for r in rows if r["crossing_offset_m"] is not None]
         row = {"basket": k, "distance_m": distance, "azimuth_deg": azimuth, "ticks": ticks, "release": release, "in_basket": result["in_basket"],
                "statuses": [r["status"] for r in rows], "max_crossing_offset_m": round(max(offsets), 4),
-               "landing_margin_m": round(gen.BASKET_IN - gen.BALL_R - max(offsets), 4),
+               "landing_margin_m": round(INNER - gen.BALL_R - max(offsets), 4),
                "robot_touched": sorted({t for r in rows for t in r["robot_touched"]}), "outcome_throw_order": [t["ball"] for t in result["throws"]],
+               "pile_top_below_rim_m": round(float(Z_RIM - max(sim._data.xpos[body(sim, b)][2] for b in balls) - gen.BALL_R), 4),
                "throws": rows}
         sim.close()
         # Release-timing window: the first ball's throw released at every tick around the pinned one; then determinism.
@@ -357,7 +360,7 @@ if __name__ == "__main__":
         summary["throws"].append(row)
         print("throws", json.dumps({key: v for key, v in row.items() if key != "throws"}), flush=True)
         assert row["in_basket"] == 10 and result["success_rate"] == 1 and result["throws_attempted"] == 10 and not row["robot_touched"], row
-        assert window[release] and row["deterministic"] and row["outcome_throw_order"] == balls, row
+        assert window[release] and row["deterministic"] and row["outcome_throw_order"] == balls and row["landing_margin_m"] >= .01, row
         sim.close()
         again.close()
 
@@ -382,7 +385,7 @@ if __name__ == "__main__":
     for label, text in (("copy", source_text), ("bigger_balls", bigger)):
         shutil.rmtree(OUT / f"eval-{label}", ignore_errors=True)
         report = evaluate_submission(candidate(text), {
-            "source_dir": str(SCENE.parent.parent), "source_entrypoint": "throw_basket/scene.xml", "manifest": "throw_basket/manifest.toml",
+            "source_dir": str(SCENE.parent.parent), "source_entrypoint": f"{LEVEL}/scene.xml", "manifest": f"{LEVEL}/manifest.toml",
             "output_dir": str(OUT / f"eval-{label}"), "metrics": ["dynamics", "chamfer", "center_of_mass", "objects"],
             "source_config": {"robot": "panda", "rgb": True, "depth": True, "calibration": True, "width": 320, "height": 240},
             "camera": "fixed", "width": 320, "height": 240, "reconstruction": {"samples": 2048, "seed": 20261129}})
@@ -405,7 +408,8 @@ if __name__ == "__main__":
     addresses = throw_outcome.addresses(sim._model, table)
     initial = (sim._data.time, sim._data.qpos.copy(), sim._data.qvel.copy())
     bx, by, _ = gen.POSITIONS[0]
-    slots = [[bx + x, by + y, gen.GROUND + gen.BASKET_FLOOR + gen.BALL_R + .001] for x in (-.075, -.025, .025, .075) for y in (-.075, -.025, .025, .075)]
+    slots = [[bx + x, by + y, gen.GROUND + gen.BASKET_FLOOR + gen.BALL_R + .001 + .042 * layer]  # 2 x 2 per layer, stacked
+             for layer in range(3) for x in (-.021, .021) for y in (-.021, .021)]
     detector = {}
     for count in (0, 4, 10):
         sim._data.qpos[:], sim._data.qvel[:] = initial[1], initial[2]
@@ -414,7 +418,7 @@ if __name__ == "__main__":
         for j, (q, _) in enumerate(addresses[count:count + 2]):
             sim._data.qpos[q:q + 3] = [bx + .3, by + .1 * j, gen.GROUND + gen.BALL_R]
         mujoco.mj_forward(sim._model, sim._data)
-        sim.action({"op": "observe", "ticks": 500}, render=False)
+        sim.action({"op": "observe", "ticks": 1500}, render=False)
         result = throw_outcome.outcome([initial, (sim._data.time, sim._data.qpos.copy(), sim._data.qvel.copy())], addresses, table, gen.POSITIONS[0])
         detector[count] = {"in_basket": result["in_basket"], "throws_attempted": result["throws_attempted"], "final": sorted(result["final"].values())}
         assert result["in_basket"] == count and result["throws_attempted"] == min(10, count + 2), (count, result)

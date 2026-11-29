@@ -1,0 +1,71 @@
+<mujoco model="panda_small_throw_basket_small">
+  <!-- Researcher-only. Basket-throw level: ten 40 mm rubber balls of 20 g on the table; a static basket
+       (113.7 mm square inside, 120 mm deep) parked 60 m below the floor until the task phase
+       places it beyond the table (manifest [task_phase]). Explicit statistics keep the parked basket from changing the
+       camera clip planes. Elliptic cones with impratio 10 for the weak fixture grip, as the sealed boxes. -->
+  <compiler angle="radian" autolimits="true" meshdir="../robot/assets"/>
+  <option timestep="0.002" integrator="implicitfast" cone="elliptic" impratio="10"/>
+  <statistic center="0.000000 0.000000 0.300000" extent="1.5"/>
+  <visual><map znear="0.01" zfar="10"/></visual>
+  <default><geom friction=".8 .01 .001"/></default>
+  <worldbody>
+    <light name="key" directional="true" pos="-2 -3 4" dir="1 1 -2" diffuse=".85 .82 .76"/>
+    <light name="fill" directional="true" pos="2 1 3" dir="-1 -1 -2" diffuse=".3 .36 .45" castshadow="false"/>
+    <camera name="fixed" pos="2.000000 1.400000 1.400000" xyaxes="-0.529999 0.847998 0.000000 -0.384547 -0.240342 0.891268" fovy="55"/>
+    <geom name="ground" type="plane" pos="0 0 -0.3" size="8 8 .1" rgba=".55 .57 .58 1"/>
+    <geom name="table" type="box" pos="0 -0.08 0.35" size="0.38 0.34 .05" rgba=".65 .52 .37 1"/>
+    <geom name="panda_pedestal" type="box" pos="0 -.65 0.05" size=".13 .13 0.35" rgba=".25 .28 .32 1"/>
+    <body name="ball0" pos="-0.240000 -0.250000 0.420000">
+      <freejoint name="ball0_free"/>
+      <geom name="ball0_geom" type="sphere" size="0.02" mass="0.02" friction="1.2 .005 .0008" condim="6" solref=".004 1" rgba="0.900000 0.200000 0.150000 1"/>
+    </body>
+    <body name="ball1" pos="-0.120000 -0.250000 0.420000">
+      <freejoint name="ball1_free"/>
+      <geom name="ball1_geom" type="sphere" size="0.02" mass="0.02" friction="1.2 .005 .0008" condim="6" solref=".004 1" rgba="0.950000 0.550000 0.100000 1"/>
+    </body>
+    <body name="ball2" pos="0.000000 -0.250000 0.420000">
+      <freejoint name="ball2_free"/>
+      <geom name="ball2_geom" type="sphere" size="0.02" mass="0.02" friction="1.2 .005 .0008" condim="6" solref=".004 1" rgba="0.920000 0.850000 0.150000 1"/>
+    </body>
+    <body name="ball3" pos="0.120000 -0.250000 0.420000">
+      <freejoint name="ball3_free"/>
+      <geom name="ball3_geom" type="sphere" size="0.02" mass="0.02" friction="1.2 .005 .0008" condim="6" solref=".004 1" rgba="0.450000 0.800000 0.200000 1"/>
+    </body>
+    <body name="ball4" pos="0.240000 -0.250000 0.420000">
+      <freejoint name="ball4_free"/>
+      <geom name="ball4_geom" type="sphere" size="0.02" mass="0.02" friction="1.2 .005 .0008" condim="6" solref=".004 1" rgba="0.100000 0.600000 0.350000 1"/>
+    </body>
+    <body name="ball5" pos="-0.240000 -0.140000 0.420000">
+      <freejoint name="ball5_free"/>
+      <geom name="ball5_geom" type="sphere" size="0.02" mass="0.02" friction="1.2 .005 .0008" condim="6" solref=".004 1" rgba="0.150000 0.700000 0.850000 1"/>
+    </body>
+    <body name="ball6" pos="-0.120000 -0.140000 0.420000">
+      <freejoint name="ball6_free"/>
+      <geom name="ball6_geom" type="sphere" size="0.02" mass="0.02" friction="1.2 .005 .0008" condim="6" solref=".004 1" rgba="0.200000 0.350000 0.900000 1"/>
+    </body>
+    <body name="ball7" pos="0.000000 -0.140000 0.420000">
+      <freejoint name="ball7_free"/>
+      <geom name="ball7_geom" type="sphere" size="0.02" mass="0.02" friction="1.2 .005 .0008" condim="6" solref=".004 1" rgba="0.550000 0.300000 0.850000 1"/>
+    </body>
+    <body name="ball8" pos="0.120000 -0.140000 0.420000">
+      <freejoint name="ball8_free"/>
+      <geom name="ball8_geom" type="sphere" size="0.02" mass="0.02" friction="1.2 .005 .0008" condim="6" solref=".004 1" rgba="0.900000 0.400000 0.750000 1"/>
+    </body>
+    <body name="ball9" pos="0.240000 -0.140000 0.420000">
+      <freejoint name="ball9_free"/>
+      <geom name="ball9_geom" type="sphere" size="0.02" mass="0.02" friction="1.2 .005 .0008" condim="6" solref=".004 1" rgba="0.950000 0.950000 0.950000 1"/>
+    </body>
+    <body name="basket" pos="0.000000 0.000000 -60.000000">
+      <geom name="basket_floor" type="box" pos="0 0 0.02" size="0.07185 0.07185 0.02" friction="1 .02 .02" solref=".004 1" rgba=".12 .16 .40 1"/>
+      <geom name="basket_wall_xlo" type="box" pos="-0.06435 0 0.1" size="0.0075 0.07185 0.06" friction="1 .02 .02" solref=".004 1" rgba=".12 .16 .40 1"/>
+      <geom name="basket_wall_xhi" type="box" pos="0.06435 0 0.1" size="0.0075 0.07185 0.06" friction="1 .02 .02" solref=".004 1" rgba=".12 .16 .40 1"/>
+      <geom name="basket_wall_ylo" type="box" pos="0 -0.06435 0.1" size="0.05685 0.0075 0.06" friction="1 .02 .02" solref=".004 1" rgba=".12 .16 .40 1"/>
+      <geom name="basket_wall_yhi" type="box" pos="0 0.06435 0.1" size="0.05685 0.0075 0.06" friction="1 .02 .02" solref=".004 1" rgba=".12 .16 .40 1"/>
+      <geom name="basket_rim_xlo" type="box" pos="-0.06435 0 0.162" size="0.0075 0.07185 .002" contype="0" conaffinity="0" rgba=".95 .95 .95 1"/>
+      <geom name="basket_rim_xhi" type="box" pos="0.06435 0 0.162" size="0.0075 0.07185 .002" contype="0" conaffinity="0" rgba=".95 .95 .95 1"/>
+      <geom name="basket_rim_ylo" type="box" pos="0 -0.06435 0.162" size="0.05685 0.0075 .002" contype="0" conaffinity="0" rgba=".95 .95 .95 1"/>
+      <geom name="basket_rim_yhi" type="box" pos="0 0.06435 0.162" size="0.05685 0.0075 .002" contype="0" conaffinity="0" rgba=".95 .95 .95 1"/>
+    </body>
+  </worldbody>
+  <include file="../robot/panda.xml"/>
+</mujoco>

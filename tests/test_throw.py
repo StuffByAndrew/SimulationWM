@@ -40,7 +40,7 @@ def test_outcome_counts_and_throw_order():
     result = throw.outcome(states, ADDRESSES, TABLE, BASKET)
     assert result["in_basket"] == 2 and abs(result["success_rate"] - 2 / 3) < 1e-12
     assert [(t["ball"], t["time_s"], t["outcome"]) for t in result["throws"]] == [("c", 10., "lost"), ("a", 30., "basket"), ("b", 40., "basket")]
-    assert result["first_throw_success"] is False and abs(result["time_per_throw_s"] - 40 / 3) < 1e-12
+    assert result["first_throw_success"] is False and abs(result["time_per_throw_s"] - 40 / 3) < 1e-12 and result["throws_to_first_hit"] == 2
     full = throw.outcome([(0., *state(ON_TABLE, ON_TABLE, ON_TABLE)), (9., *state(IN_BASKET, IN_BASKET, IN_BASKET))], ADDRESSES, TABLE, BASKET)
     assert full["in_basket"] == 3 and full["success_rate"] == 1 and full["first_throw_success"] is True
 
@@ -111,14 +111,15 @@ ask(op="finish")
 '''
 
 
+@pytest.mark.parametrize("wave", ["35", "36"])
 @pytest.mark.parametrize("arm", ["skills", "model"])
-def test_wave35_configs_public_task(tmp_path, arm):
-    """The generated wave-35 configs through the controller (local stand-ins for containers, no inference): the explore task
+def test_wave_configs_public_task(tmp_path, wave, arm):
+    """The generated wave-35/36 configs through the controller (local stand-ins for containers, no inference): the explore task
     shows the phases but no task statement, basket, seed or placement; begin_task reveals the statement with the arm's rules."""
     import tomllib
     from test_phases import run_phased
     root = Path(__file__).resolve().parents[1]
-    config = tomllib.loads((root / f"experiments/configs/wave35-20261129/w35-throw-{arm}-1.toml").read_text())
+    config = tomllib.loads((root / f"experiments/configs/wave{wave}-20261129/w{wave}-throw-{arm}-1.toml").read_text())
     phases, statement = config["phases"], config["phases"]["task"]
     agent = WAVE_AGENT.replace("SEED", str(phases["private"]["seed"])).replace("STATEMENT", statement[:40])
     level = {"task": config["task"], "source": {"scene": str(root / config["source"]["scene"])},
@@ -135,5 +136,5 @@ def test_wave35_configs_public_task(tmp_path, arm):
     assert phase["task"] == statement and phase["resets"] is False and phase["reconstruction"] is model and phase["seconds"] == 5400
     assert ("load_reconstruction" in phase["actions"]) == model and "reset" not in phase["actions"]
     assert task["reset"] == {"ok": False, "error": "reset is not available in the task phase"}
-    positions = tomllib.loads((root / "environments/panda_small/throw_basket/manifest.toml").read_text())["task_phase"]["place"][0]["positions"]
+    positions = tomllib.loads((root / config["source"]["scene"]).with_name("manifest.toml").read_text())["task_phase"]["place"][0]["positions"]
     assert next(task_phase(tmp_path / "run"))["placement"] == [{"body": "basket", "pos": positions[phases["private"]["seed"] % len(positions)]}]

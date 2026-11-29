@@ -1,4 +1,5 @@
-"""Write the basket-throw level environments/panda_small/throw_basket/ (2026-11-29): the Franka (unchanged shared fixture) on
+"""Write the basket-throw levels environments/panda_small/throw_basket/ (2026-11-29, wave 35) and throw_basket_small/ (wave 36:
+the same scene with only a smaller basket inside; LEVELS): the Franka (unchanged shared fixture) on
 the panda_small table with ten light rubber balls in reach, and a static basket that only the task phase places (the private
 [task_phase] placement) beyond the table, out of the arm's reach but within a throw. During the explore phase the basket is
 parked far below the floor: beyond the far clip plane of every permitted camera pose, unreachable and without contacts.
@@ -16,12 +17,16 @@ BALL_FRICTION = "1.2 .005 .0008"
 ROWS, COLUMNS = (-.25, -.14), (-.24, -.12, 0., .12, .24)  # ball grid on the table, 0.40-0.62 m from the base axis
 BALL_RGBA = [(.90, .20, .15), (.95, .55, .10), (.92, .85, .15), (.45, .80, .20), (.10, .60, .35),
              (.15, .70, .85), (.20, .35, .90), (.55, .30, .85), (.90, .40, .75), (.95, .95, .95)]
-# Basket: an open square box standing on the floor; inner 200 mm square (5 ball diameters), 120 mm deep, on a 40 mm solid
-# base. Ball and basket contacts are stiff (solref .004 1, the stiffest stable value at the 2 ms step, as the sealed boxes):
-# a ball landing at ~5 m/s penetrates ~2 cm, which the softer default (.02) would push through the base. Damping ratio 1
-# (no bounce) and the padded inside's rolling resistance (20 mm, about 10 m/s^2 of deceleration for the ball) stop a ball
-# that drops in within a few tenths of a second instead of letting it roll between the walls.
-BASKET_IN, BASKET_DEPTH, BASKET_WALL, BASKET_FLOOR = .10, .12, .015, .04
+# Basket: an open square box standing on the floor, 120 mm deep, on a 40 mm solid base. Ball and basket contacts are stiff
+# (solref .004 1, the stiffest stable value at the 2 ms step, as the sealed boxes): a ball landing at ~5 m/s penetrates ~2 cm,
+# which the softer default (.02) would push through the base. Damping ratio 1 (no bounce) and the padded inside's rolling
+# resistance (20 mm, about 10 m/s^2 of deceleration for the ball) stop a ball that drops in within a few tenths of a second
+# instead of letting it roll between the walls.
+BASKET_DEPTH, BASKET_WALL, BASKET_FLOOR = .12, .015, .04
+# Level -> basket inner half-width (m). throw_basket: 200 mm square inside (wave 35; the landing centre may be 80 mm off the
+# axis). throw_basket_small: 113.7 mm (non-round), 36.85 mm usable landing half-width, so a throw must be about twice as
+# accurate (wave 36); everything else, including the [task_phase] list, is identical.
+LEVELS = {"throw_basket": .10, "throw_basket_small": .05685}
 BASKET_FRICTION, SOLREF = "1 .02 .02", ".004 1"
 BASKET_RGBA, RIM_RGBA = ".12 .16 .40 1", ".95 .95 .95 1"
 # Task-phase basket positions (floor-centre x, y): distance from the base axis and azimuth (positive toward -x, i.e. the
@@ -98,11 +103,12 @@ def probe_steps(ball, placement):
 BALLS = [(f"ball{k}", (x, y, TOP + BALL_R)) for k, (y, x) in enumerate(((y, x) for y in ROWS for x in COLUMNS))]
 POSITIONS = [basket_position(*b) for b in BASKETS]
 RIM = BASKET_FLOOR + BASKET_DEPTH  # rim height above the basket's floor-level origin
-for x, y, _ in POSITIONS:  # the whole basket is off the table footprint, so nothing but a throw reaches it
-    assert x - BASKET_IN - BASKET_WALL > TABLE[1] or x + BASKET_IN + BASKET_WALL < TABLE[0] or y - BASKET_IN - BASKET_WALL > TABLE[3], (x, y)
+for (x, y, _), inner in ((p, i) for p in POSITIONS for i in LEVELS.values()):  # the whole basket is off the table footprint
+    assert x - inner - BASKET_WALL > TABLE[1] or x + inner + BASKET_WALL < TABLE[0] or y - inner - BASKET_WALL > TABLE[3], (x, y)
 
 
-def scene():
+def scene(level):
+    BASKET_IN = LEVELS[level]
     balls = "\n".join(f'''    <body name="{name}" pos="{fmt(pos)}">
       <freejoint name="{name}_free"/>
       <geom name="{name}_geom" type="sphere" size="{BALL_R:g}" mass="{BALL_MASS:g}" friction="{BALL_FRICTION}" condim="6" solref="{SOLREF}" rgba="{fmt(rgba)} 1"/>
@@ -114,7 +120,7 @@ def scene():
                        f'size="{sx:g} {sy:g} {BASKET_DEPTH / 2:g}" friction="{BASKET_FRICTION}" solref="{SOLREF}" rgba="{BASKET_RGBA}"/>' for side, (x, y), (sx, sy) in walls)
     rims = "\n".join(f'      <geom name="basket_rim_{side}" type="box" pos="{x:g} {y:g} {RIM + .002:g}" size="{sx:g} {sy:g} .002" '
                      f'contype="0" conaffinity="0" rgba="{RIM_RGBA}"/>' for side, (x, y), (sx, sy) in walls)
-    return f'''<mujoco model="panda_small_throw_basket">
+    return f'''<mujoco model="panda_small_{level}">
   <!-- Researcher-only. Basket-throw level: ten {2000 * BALL_R:g} mm rubber balls of {1000 * BALL_MASS:g} g on the table; a static basket
        ({2000 * BASKET_IN:g} mm square inside, {1000 * BASKET_DEPTH:g} mm deep) parked {-PARKED[2]:g} m below the floor until the task phase
        places it beyond the table (manifest [task_phase]). Explicit statistics keep the parked basket from changing the
@@ -143,10 +149,10 @@ def scene():
 '''
 
 
-def manifest():
+def manifest(level):
     names = [name for name, _ in BALLS]
     quoted = ", ".join(f'"{n}"' for n in names)
-    return f'''name = "panda_small_throw_basket"
+    return f'''name = "panda_small_{level}"
 scene = "scene.xml"
 camera = "fixed"
 graspable_bodies = [{quoted}]
@@ -167,7 +173,7 @@ place = [{{ body = "basket", positions = [{", ".join("[" + ", ".join(f"{v:.6f}" 
 balls = [{quoted}]
 basket = "basket"
 ball_radius_m = {BALL_R}
-inner_half_width_m = {BASKET_IN}
+inner_half_width_m = {LEVELS[level]}
 floor_top_m = {BASKET_FLOOR}
 rim_m = {RIM}
 table = {{ x = [{TABLE[0]}, {TABLE[1]}], y = [{TABLE[2]}, {TABLE[3]}], top = {TOP} }}
@@ -190,8 +196,8 @@ target_body = "{ball}"
 
 
 def outputs():
-    level = Path("environments/panda_small/throw_basket")
-    return {level / "scene.xml": scene(), level / "manifest.toml": manifest()}
+    return {Path("environments/panda_small") / level / name: (scene if name == "scene.xml" else manifest)(level)
+            for level in LEVELS for name in ("scene.xml", "manifest.toml")}
 
 
 if __name__ == "__main__":
