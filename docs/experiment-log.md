@@ -188,6 +188,20 @@ used" = native wall time ÷ wall limit. How to run experiments: [experiments.md]
   `63480090`).
 - The maintenance move to lab (job `63470430`) is running; netscratch was writable again at 19:59 UTC.
 
+## 2026-11-29 — Wave 31b queued: six more reset ablation levels
+- **User:** add a few more reset ablation levels.
+- Six levels, distinct from wave 31, each with a completed Neon baseline (with resets) that reset heavily:
+  - w20 point-grasp tetra-spring, cube-spring and tetra-spring-block (baselines `w29-*-neon-20261127-001`);
+  - w21-harness Shadow hand prism and spiky (baselines `w25-hand-{prism,spiky}-control-20261127-001`);
+  - weld-grasp bottle empty-1grasp (baseline `w32-bottle-empty-1grasp-20261127-001`).
+- **Configs** `experiments/configs/wave31b-20261129/`: each baseline's own definition with `noreset` (`resets = false`) and,
+  for the hand, the reset clause removed (the starting-pose sentence kept). Labels and the accounting pool also differ.
+  - The baselines ran on the BYCOST key, these on the main key; only the key differs.
+- Prepared on netscratch as `-20261129-001`, sources byte-identical to the baselines'.
+- **Jobs** (image `trusted-image-isolated-wrench.json`):
+  - kempner_cpu `64628275`, `64628279`, `64628281`, `64628283` (waiting for slots: other sessions' jobs hold kempner);
+  - test `64628286` (hand-prism) and `64628378` (hand-spiky), on separate nodes.
+
 ## 2026-11-28 — Decisions: no Hydrogen; wrench-bug runs flagged, conclusions withdrawn only for the affected levels
 - **Hydrogen:** do not run (user). The wave 23/24 Hydrogen configs stay unlaunched.
 - **Jointed-body wrench bug, runs before f550e3a** (user, option 2 scoped): the 35 runs in
