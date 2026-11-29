@@ -800,6 +800,24 @@ class Transport:
         return value
 
 
+PHASE_KEYS = {"explore_seconds", "task_seconds", "task", "task_resets", "task_reconstruction", "private"}
+
+
+def task_placement(table, seed):
+    """Private task-phase scene change (manifest [task_phase] place, runtime [phases]): each entry moves a static body to
+    positions[seed % len(positions)], or to a seeded uniform sample of its box [[x, y, z low], [x, y, z high]]."""
+    import random
+    assert set(table) == {"place"} and isinstance(table["place"], list) and table["place"], table
+    assert type(seed) is int, "[phases.private] seed must be an integer"
+    rng, placement = random.Random(seed), []
+    for entry in table["place"]:
+        assert set(entry) in ({"body", "positions"}, {"body", "box"}) and isinstance(entry["body"], str), entry
+        pos = entry["positions"][seed % len(entry["positions"])] if "positions" in entry else [rng.uniform(low, high) for low, high in zip(*entry["box"])]
+        assert len(pos) == 3 and all(math.isfinite(v) for v in pos) and ("box" not in entry or len(entry["box"]) == 2), entry
+        placement.append({"body": entry["body"], "pos": [float(v) for v in pos]})
+    return placement
+
+
 def decode_submission(value, max_bytes):
     if not isinstance(value, str) or len(value) > ((max_bytes + 2) // 3) * 4:
         raise RuntimeFailure("Submission exceeds compressed byte limit")
@@ -1071,8 +1089,12 @@ class InferenceBroker:
     def payload(self, request):
         cfg = self.config
         messages, tools = request.get("messages"), request.get("tools", [])
-        if set(request) - {"op", "messages", "tools"}:
-            raise RuntimeFailure("Inference requests contain only messages and tools")
+        # retired_tools: tools an earlier phase offered (two-phase runs) that history calls may name; they are not offered now.
+        retired = request.get("retired_tools", [])
+        if set(request) - {"op", "messages", "tools", "retired_tools"}:
+            raise RuntimeFailure("Inference requests contain only messages, tools and retired_tools")
+        if not isinstance(retired, list) or len(retired) > 64 or not all(isinstance(name, str) and TOOL_NAME.match(name) for name in retired):
+            raise RuntimeFailure("Inference retired_tools must be an array of at most 64 tool names")
         if not isinstance(messages, list) or not messages:
             raise RuntimeFailure("Inference messages must be a nonempty array")
         if not isinstance(tools, list) or len(tools) > 64:
@@ -1100,7 +1122,7 @@ class InferenceBroker:
                     raise RuntimeFailure("Invalid assistant tool calls")
                 for call in calls:
                     if not (isinstance(call, dict) and set(call) == {"id", "name", "arguments"} and all(isinstance(call[k], str) for k in call)
-                            and call["name"] in names and call["id"] not in issued):
+                            and call["name"] in names | set(retired) and call["id"] not in issued):
                         raise RuntimeFailure("Invalid assistant tool call")
                     issued[call["id"]] = call
             elif role == "tool":
@@ -1693,6 +1715,31 @@ def _run(config, supervisor, *, prepared_output=False, backend=None):
     if realtime_reply not in ("effect", "finish") or type(realtime_reconstruction) is not bool or not realtime and (
             "realtime_reply" in sim_config or "realtime_reconstruction" in sim_config):
         raise RuntimeFailure('simulation.realtime_reply is "effect" or "finish" and realtime_reconstruction a boolean; both need realtime')
+    reconstruction = sim_config.get("reconstruction", True)  # false: no reconstruction world in this run
+    if type(reconstruction) is not bool or not reconstruction and realtime_reconstruction:
+        raise RuntimeFailure("simulation.reconstruction is a boolean; false excludes realtime_reconstruction")
+    reconstruction = reconstruction and (not realtime or realtime_reconstruction)
+    # Two-phase runs ([phases], docs/protocol.md): an explore phase, then a task phase whose statement is revealed only at its
+    # start, when the reference world restarts with the private placement of the manifest's [task_phase].
+    phases = config.get("phases")
+    rules = {"phase": None, "resets": sim_config["resets"], "reconstruction": reconstruction}
+    placement = []
+    if phases is not None:
+        phases = {"task_resets": sim_config["resets"], "task_reconstruction": reconstruction, **phases}
+        seconds_ok = all(type(phases.get(key)) in (int, float) and phases[key] > 0 for key in ("explore_seconds", "task_seconds"))
+        if not (set(phases) <= PHASE_KEYS and seconds_ok and isinstance(phases.get("task"), str) and phases["task"].strip()
+                and type(phases["task_resets"]) is bool and type(phases["task_reconstruction"]) is bool and wall_only
+                and phases["explore_seconds"] + phases["task_seconds"] == limits.get("wall_seconds")
+                and (reconstruction or not phases["task_reconstruction"])):
+            raise RuntimeFailure("[phases] needs positive explore_seconds and task_seconds summing to a wall_only wall_seconds, a "
+                                 "task statement, and boolean task_resets and task_reconstruction (only with a reconstruction world)")
+        if ("task_phase" in private_manifest) != ("seed" in phases.get("private", {})):
+            raise RuntimeFailure("a manifest [task_phase] and [phases.private] seed need each other")
+        if "task_phase" in private_manifest:
+            placement = task_placement(private_manifest["task_phase"], phases["private"]["seed"])
+        rules["phase"] = "explore"
+    elif "task_phase" in private_manifest:
+        raise RuntimeFailure("a manifest [task_phase] needs [phases]")
     supervisor.check()
     from .simulation import Simulation
     robot = sim_config.get("robot")
@@ -1940,6 +1987,40 @@ def _run(config, supervisor, *, prepared_output=False, backend=None):
         size += len(json.dumps(request)) * 2 + 65536
         return audit.reserve(size)
 
+    def explore_over():
+        return rules["phase"] == "explore" and supervisor.remaining() <= phases["task_seconds"]
+
+    def start_task(trigger):
+        """Switch to the task phase: restart the reference world from its initial state with the private placement (the
+        reconstruction world is never touched), apply the task-phase rules and return the public phase block."""
+        nonlocal next_reference_frame
+        rules.update(phase="task", resets=phases["task_resets"], reconstruction=phases["task_reconstruction"], task_started=clocks()["wall_elapsed"])
+        supervisor.deadline = min(supervisor.deadline, time.monotonic() + phases["task_seconds"])
+        with audit.reserve(public_config["width"] * public_config["height"] * 10 + 1024 * 1024) as reservation:
+            audit.record({"kind": "phase_start", "phase": "task", "trigger": trigger, **clocks(), "world_ticks": dict(charged),
+                          "placement": placement}, reservation=reservation)
+            place = lambda simulation: [simulation.place_static(item["body"], item["pos"]) for item in placement]
+            if live:
+                entry = live.restart(place)
+                state, observation = entry["state"], live.render(entry)
+            else:
+                place(sim)
+                if video:
+                    video.finish()
+                next_reference_frame = 1 / fps
+                sim.action({"op": "reset"}, **({"render": False} if hasattr(sim, "_model") else {}))
+                state, observation = snapshot_simulation(sim), full_observation(sim)
+            episodes["reference"] += 1
+            charged["reference"] = int(state["total_ticks"])
+            save_checkpoint("reference", state, observation, token=reservation)
+        if not rules["reconstruction"] and candidate:
+            candidate.close()
+        dropped = {"begin_task", *(() if rules["resets"] else ("reset",)), *(() if rules["reconstruction"] else ("load_reconstruction",))}
+        return {"name": "task", "task": phases["task"], "seconds": phases["task_seconds"], "remaining_wall_seconds": supervisor.remaining(),
+                "resets": rules["resets"], "reconstruction": rules["reconstruction"], "actions": [op for op in task["actions"] if op not in dropped],
+                "worlds": task["worlds"] if rules["reconstruction"] else {"default": "reference", "available": ["reference"]},
+                "observation": public_observation(observation, sim_config)}
+
     try:
         if realtime:
             live = RealtimeWorld(sim, Simulation(scene, sim_config), sim_config["frame_rate"], launcher, reply=realtime_reply)
@@ -2130,10 +2211,6 @@ def _run(config, supervisor, *, prepared_output=False, backend=None):
                 task["worlds"].update(reference="real time (task realtime): it runs continuously, also while you reason or your code runs",
                                       reconstruction=task["worlds"]["reconstruction"] + " It is lock-step, never real time: it advances only "
                                                      "by the ticks of your own actions, as in a run without real time.")
-            else:
-                task["actions"] = [op for op in task["actions"] if op != "load_reconstruction"]
-                task["worlds"] = {"default": "reference", "available": ["reference"]}
-                task["action_schema"].pop("load_reconstruction")
             task["action_schema"].update(
                 observe="returns the latest camera frame; no ticks: the world advances on its own" + lockstep,
                 frames={"since": "frame index; returns kept frames with a larger index, oldest first (default -1: all kept)",
@@ -2166,6 +2243,10 @@ def _run(config, supervisor, *, prepared_output=False, backend=None):
                                               "frames); the reconstruction world is lock-step: its observe and actions advance it by "
                                               "their ticks, and nothing advances it in between")
             task["observation_contract"].update(frame="global frame index", episode="resets and throws so far", time="seconds since the episode began")
+        if not reconstruction:  # a real-time world without realtime_reconstruction, or simulation.reconstruction = false
+            task["actions"] = [op for op in task["actions"] if op != "load_reconstruction"]
+            task["worlds"] = {"default": "reference", "available": ["reference"]}
+            task["action_schema"].pop("load_reconstruction")
         if die_metric:
             from .die import public_contract
             task["die"] = public_contract(sim, launcher, {**private_manifest["die"], **config["evaluation"].get("die", {})}, sim_config["frame_rate"])
@@ -2195,6 +2276,17 @@ def _run(config, supervisor, *, prepared_output=False, backend=None):
                                            + " there, and every action works in the reconstruction world.")
             for op in blocked:
                 task["action_schema"][op] = {**task["action_schema"][op], "world": "reconstruction only"}
+        if phases is not None:  # the task statement stays private until the task phase begins
+            task["actions"].insert(task["actions"].index("finish"), "begin_task")
+            task["action_schema"]["begin_task"] = "irreversibly end the explore phase now; this reply starts the task phase"
+            task["phases"] = {"current": "explore", **{key: phases[key] for key in ("explore_seconds", "task_seconds", "task_resets", "task_reconstruction")},
+                              "protocol": "The run has an explore phase, then a task phase. The explore phase ends at begin_task or once "
+                                          "explore_seconds of wall time have passed; then the task phase lasts task_seconds. At the switch "
+                                          "the controller restarts the reference world from its initial state, set up for the task, and the "
+                                          "next reply carries a phase block (name, task statement, seconds, remaining_wall_seconds, resets, "
+                                          "reconstruction, actions, worlds and a fresh observation of the reference world). The task "
+                                          "statement is revealed only then. Physics ticks are never refunded."}
+            audit.record({"kind": "phase_start", "phase": "explore", **clocks(), "world_ticks": dict(charged)})
         with audit.reserve(len(json.dumps(task)) * 3 + 65536) as token:
             context["token"] = token
             transport.send(task, min(deadline, supervisor.deadline))
@@ -2206,6 +2298,7 @@ def _run(config, supervisor, *, prepared_output=False, backend=None):
                 request = transport.receive(min(deadline, supervisor.deadline))
             context["incoming"] = None
             op = request.get("op")
+            phase_block = start_task("deadline") if explore_over() else None  # a request after the explore deadline runs in the task phase
             token = None
             before = dict(charged)
             before_episode = dict(episodes)
@@ -2223,8 +2316,8 @@ def _run(config, supervisor, *, prepared_output=False, backend=None):
                     raise RuntimeFailure("Operation must be a string")
                 if op in INTERACTIONS and op not in (ROBOTS[robot][2] if robot else ("grasp", "move", "release")):
                     raise RuntimeFailure("Operation unavailable for configured robot")
-                if op == "reset" and not sim_config["resets"]:
-                    raise RuntimeFailure("reset is not available in this run")
+                if op == "reset" and not rules["resets"]:
+                    raise RuntimeFailure("reset is not available in " + ("this run" if rules["phase"] is None else "the %s phase" % rules["phase"]))
                 if op in FIXTURE_OPS and (not fixture_table or world != "reference"):
                     raise RuntimeFailure("Unknown operation" if not fixture_table else f"{op} works only in the reference world")
                 if world == "reference" and op in INTERACTIONS + FIXTURE_OPS and not sim_config["reference_interaction"]:
@@ -2242,6 +2335,8 @@ def _run(config, supervisor, *, prepared_output=False, backend=None):
                     raise RuntimeFailure("Unknown operation")
                 if realtime and not realtime_reconstruction and (op == "load_reconstruction" or world != "reference"):
                     raise RuntimeFailure("The real-time world has no reconstruction world")
+                if not rules["reconstruction"] and (op == "load_reconstruction" or world != "reference"):
+                    raise RuntimeFailure("The reconstruction world is not available in " + ("this run" if rules["phase"] is None else "the %s phase" % rules["phase"]))
                 if op in ("frames", "throw") and world != "reference":
                     raise RuntimeFailure(f"{op} works only in the real-time reference world")
                 if realtime and world == "reference" and op in ("observe", "release") and ticks:
@@ -2510,6 +2605,10 @@ def _run(config, supervisor, *, prepared_output=False, backend=None):
                         timing["paused_total"] += duration
                         timing["pause_start"] = None
                     response = {"ok": True, "submission": submissions, "status": report.get("status", "failed")}
+                elif op == "begin_task" and rules["phase"] is not None:
+                    if rules["phase"] != "explore":
+                        raise RuntimeFailure("The task phase has already begun")
+                    response = {"ok": True, "status": "task phase started"}
                 elif op == "finish":
                     response = {"ok": True, "status": "finished"}
                     termination, reason = "finished", "budget_suspended" if suspended else "agent_finish"
@@ -2544,6 +2643,10 @@ def _run(config, supervisor, *, prepared_output=False, backend=None):
                                   "charged_ticks": charged.get(world, 0) - before.get(world, 0),
                                   "inflight_ticks_unconfirmed": max(0, charged.get(world, 0) - before.get(world, 0) - (candidate_worker_ticks - before_candidate_worker_ticks)) if world == "reconstruction" and op != "load_reconstruction" else 0,
                                   "after_state": private.get("state"), "response": response}, reservation=token)
+            if phase_block is None and (op == "begin_task" and outcome == "ok" or explore_over()):
+                phase_block = start_task("begin_task" if op == "begin_task" else "deadline")
+            if phase_block is not None:
+                response = {**response, "phase": phase_block}
             try:
                 transport.send(response, min(deadline, supervisor.deadline))
                 audit.record({"kind": "delivery_complete", "action_id": context["action_id"], "world": world}, reservation=token)
@@ -2607,6 +2710,10 @@ def _run(config, supervisor, *, prepared_output=False, backend=None):
                   "remaining_wall_seconds": supervisor.remaining() if supervisor.deadline != float("inf") else None,
                   "hard_wall_expired": supervisor.expired.is_set() or supervisor.remaining() <= 0,
                   **({"realtime_world": realtime_stats} if live else {})}
+        if phases is not None:  # wall seconds used per phase (holds excluded, as wall_elapsed)
+            started = rules.get("task_started", status["wall_elapsed"])
+            status["phases"] = {"reached": rules["phase"], "explore_wall_seconds": started,
+                                "task_wall_seconds": status["wall_elapsed"] - started if rules["phase"] == "task" else None}
         (output / "termination.json").write_text(json.dumps(status, indent=2))
         try:
             audit.record({"kind": "termination", **status}, reservation=emergency)

@@ -222,6 +222,18 @@ class RealtimeWorld:
                 self.paused_at = None
                 self.lock.notify_all()
 
+    def restart(self, change):
+        """Task-phase start of a two-phase run (runtime [phases]): apply change to the scene of both copies, end any running
+        timed action and reset (a new episode). Returns the new episode's frame 0."""
+        with self.lock:
+            self._check()
+            assert not self.pending and self.paused_at is None and self._unawaited(), "a restart needs a passive world"
+            change(self.sim)
+            change(self.render_sim)
+            self.motion = None
+            self._launch(None)
+            return self.kept[-1]
+
     def mark(self):
         """Everything a passive stretch changes (no command queued: the world only steps, maybe through a running timed
         action), for rewind."""

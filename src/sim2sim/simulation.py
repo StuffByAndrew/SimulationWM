@@ -680,6 +680,17 @@ class Simulation:
             raise ValueError(f"unknown action: {op}")
         return self.observe() if render else None
 
+    def place_static(self, body, pos):
+        """Move a static top-level body (welded to the world, or mocap) to world position pos: the private task-phase scene
+        change of a two-phase run (runtime [phases]). It persists across resets (mj_resetData takes mocap_pos from body_pos)."""
+        model, index = self._model, mujoco.mj_name2id(self._model, mujoco.mjtObj.mjOBJ_BODY, body)
+        assert index > 0 and model.body_parentid[index] == 0 and (model.body_weldid[index] == 0 or model.body_mocapid[index] >= 0), \
+            f"{body} is not a static top-level body"
+        model.body_pos[index] = pos
+        if model.body_mocapid[index] >= 0:
+            self._data.mocap_pos[model.body_mocapid[index]] = pos
+        mujoco.mj_forward(model, self._data)
+
     def _aim_camera(self, pos, lookat):
         """movable_camera: re-aim the observation camera (world frame, up = +z) without advancing physics time or ticks.
         The pose persists across resets; evaluation always builds fresh simulations with the trusted camera."""
