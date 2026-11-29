@@ -244,6 +244,8 @@ used" = native wall time ÷ wall limit. How to run experiments: [experiments.md]
   - The quota reset at 08:00 UTC; both hand runs made their first successful calls at 08:04 UTC.
 - 12:40 UTC: `w31b-hand-prism-noreset` reached its 4 h checkpoint (1 submission) while mapping the object's geometry with
   a 20-point touch scan: resumed to 6 h. `w31b-tetra-spring-noreset` started on kempner_cpu at about 12:00 UTC.
+- 12:50 UTC: `w31b-hand-spiky-noreset` reached its 4 h checkpoint (2 submissions) while sweeping contact and shape parameters
+  over 6 recorded sequences: resumed to 6 h. Cube-spring started on kempner_cpu.
 
 ## 2026-11-28 — Decisions: no Hydrogen; wrench-bug runs flagged, conclusions withdrawn only for the affected levels
 - **Hydrogen:** do not run (user). The wave 23/24 Hydrogen configs stay unlaunched.
