@@ -822,3 +822,48 @@ of `w30-cable-pair-two` (job `64260387`, prepared); the dashboard lists `cable_k
 
 History: check `64016456` (2026-11-26) failed C2 traceability at the 50% limit (runs 19 and 20 of 36 in 2 of 97 views) and
 the C2 twist assertion; the 0.4 m / 1.2 m fallback (sweep `64021954`, seeds 1–12) passed no seed (runs 14–24 of 24).
+
+## Dough shaping (`panda_small/dough`, wave 39)
+
+Design, hypothesis, texts and evals card: [level-designs/dough-shaping-20261130.md](level-designs/dough-shaping-20261130.md).
+Two-phase runs: explore 3 h with three practice target shapes (resets), then task 1.5 h with one held-out target, no resets;
+condition A practises shaping skills (minimal prompt, no reconstruction world), B builds a model of the dough (reconstruction
+world in both phases).
+
+`experiments/validation/dough-scenes.py` (two steps: `--settle` on Slurm records `experiments/validation/dough-settled.json`;
+the plain run writes `scene.xml` and `manifest.toml` from it; all values and reasons in the generator):
+
+- The unchanged Franka fixture on the `panda_small` table and pedestal, a marked 0.20 m square work area (visual only)
+  centred at (−0.065, −0.165), a fixed scraper blade (130 × 5 × 50 mm) at (0.265, −0.33), and one lump of dough centred near
+  (0.155, −0.165), beside the area.
+- **Dough**: 116 spheres of 14.2 mm (3.24 g; bulk 1130 kg/m³), each on three slide joints (no rotation), dropped from a
+  jittered lattice dome and settled for 10 s. Friction 1.15, condim 3, `priority = 1` (the dough's contact parameters win
+  in every dough contact), solref (0.004, 1), solimp (0.95, 0.99, 0.001), margin = gap = 1.7 mm. Pyramidal cones, CG solver,
+  `noslip_iterations = 10` (without it soft-contact creep slumps a pressed shape by about 1 cm in 30 s).
+- **Cohesion and stickiness** are standard MuJoCo adhesion: body-transmission actuators with a constant bias force and no
+  control (`<general body=… gainprm="0" biastype="affine" biasprm="F 0 0"/>`). MuJoCo shares a body's force among its
+  contacts within the margin (gap contacts included) and pulls each pair together. Each particle has 0.071 N (cohesion, and a
+  little stickiness to the table and the blade), and each finger 0.83 N (stickiness). Actions never drive these actuators
+  (docs/protocol.md, "Other actuators"), so they act identically at load, after reset and at the task restart, in the
+  reference and in a candidate.
+- Private manifest `[dough]` (outcome geometry for `sim2sim.dough`, with the settled height-map volume) and three
+  `[[arm_probes]]` for the `dynamics` metric: press the lump's centre to 45% of its height and lift; plough through it 2 mm
+  above the table; press to 70% and lift 15 cm. All are fingers closed and top-down, with joint targets from the public
+  planner's IK at settle time.
+- Fixed camera high on the far side of the table, (0.35, 0.25, 1.2) looking at (0.02, −0.2, 0.4). The arm occludes part
+  of the area while it works there, which the movable camera can avoid.
+
+**Outcome** (`src/sim2sim/dough.py`, researcher-only; `python -m sim2sim.dough RUN_DIR`). The target is parsed from the
+run's own task-phase statement, `{"cell_m": 0.02, "heights_m": 10 × 10}`, over the work area. The measures are computed on
+that grid extended over the table, from the audited reference states:
+- cell height is the mean over 5 × 5 points of the highest sphere surface; a cell is occupied at ≥ 50% coverage;
+- IoU, mean height error and the fraction of cells within one particle diameter of the target height;
+- fractions of dough in the work area, elsewhere on the table, off the table, and carried by the gripper (a contact component
+  touching the robot and nothing else; carried dough is left out of the height map);
+- best IoU and the scene time it was first reached (states every 1 s of scene time), the most dough carried, and scraper
+  visits.
+
+Targets (generator): a disc, a bar, two separate lumps (practice, identical for every run), and seeded draws for the task
+(`TASK_SEEDS` 391, 7724, 50163: bar, disc, two lumps). Each holds the settled volume. No cell is thinner than 1.5 particle
+diameters (21.3 mm) or taller than 42 mm. Two lumps never touch, even diagonally. No target needs merging pieces, because
+merging is unreliable in this dough.

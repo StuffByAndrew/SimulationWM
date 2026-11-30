@@ -41,6 +41,14 @@ TRAVEL = TOP + .09
 ORIGIN, SHAPE, (BI, BJ) = dough.grid(TABLE, CELL, (gen.CELLS, gen.CELLS))
 CY, CX = np.meshgrid(ORIGIN[1] + (np.arange(SHAPE[0]) + .5) * CELL, ORIGIN[0] + (np.arange(SHAPE[1]) + .5) * CELL, indexing="ij")
 RESULT = {"mode": MODE, "arg": ARG}
+BASE = np.array([0., -.65])  # Franka base axis (robot/panda.xml link0)
+
+
+def reachable(xy):
+    """xy clipped to the table 2 cm inside its edges and at least 0.32 m from the Franka's base axis."""
+    xy = np.clip(xy, [TABLE["table_x"][0] + .02, TABLE["table_y"][0] + .02], [TABLE["table_x"][1] - .02, TABLE["table_y"][1] - .02])
+    r = xy - BASE
+    return BASE + r * max(1., .32 / np.linalg.norm(r))
 
 
 def down(yaw=0.):
@@ -101,22 +109,28 @@ class Rig:
             q = np.array(path["joint_targets"][-1])
         return paths
 
-    def move(self, points, speeds, yaw=0.):
-        """Jump (400 ticks) to points[0], then straight lines to the rest at speeds (m/s); a wrist flip turns at most 1 rad/s."""
+    def move(self, points, speeds, yaw=0., required=True):
+        """Jump (400 ticks) to points[0], then straight lines to the rest at speeds (m/s); a wrist flip turns at most 1 rad/s.
+        An unreachable motion fails, or with required=False is skipped (returns False)."""
         yaw = (yaw + np.pi / 2) % np.pi - np.pi / 2
         paths = self.plan(points, yaw) or self.plan(points, yaw - np.pi if yaw > 0 else yaw + np.pi)
-        assert paths, ("unreachable", points, yaw)
+        assert paths or not required, ("unreachable", points, yaw)
+        if not paths:
+            return False
         self.arm(paths[0][0], 400)
         for a, b, path, speed in zip(points, points[1:], paths[1:], speeds):
             ticks = max(1, int(np.linalg.norm(np.subtract(b, a)) / len(path) / speed / .002))
             for q in path:
                 self.arm(q, max(ticks, int(np.abs(np.subtract(q, self.q)).max() / .002)))
+        return True
 
     def stroke(self, a, b, height=LOW, speed=.04):
         """Finger bottom down at a (x, y), along the table to b, and up: plough the dough from a toward b."""
+        a, b = reachable(a), reachable(b)
         d = np.subtract(b, a)
-        self.move([[*a, TRAVEL], [*a, height], [*b, height], [*b, TRAVEL]], (.1, speed, .08), float(np.arctan2(d[1], d[0])))
-        self.ops += 1
+        if np.linalg.norm(d) > .005 and self.move([[*a, TRAVEL], [*a, height], [*b, height], [*b, TRAVEL]], (.1, speed, .08),
+                                                  float(np.arctan2(d[1], d[0])), required=False):
+            self.ops += 1
 
     def press(self, xy, height, hold=.2):
         self.move([[*xy, TRAVEL], [*xy, height]], (.05,))
@@ -363,16 +377,25 @@ class Shaper:
     def centre(self, cell):
         return np.array([CX[tuple(cell)], CY[tuple(cell)]])
 
-    def gather(self):
-        """One sweep toward the target: parallel strokes 15 mm apart across the dough's width, each from behind the dough to
-        2 cm inside the target's near edge, their lateral offsets clipped to the target's width less a cell."""
-        p = self.rig.pts()[~self.rig.carried()]
-        dc, gc = p[:, :2].mean(0), np.array([CX[self.goal].mean(), CY[self.goal].mean()])
+    def gather(self, sweeps=4):
+        """Sweeps toward the target until the dough's centroid is within 3 cm of the target's: parallel strokes 15 mm apart
+        across the dough's width, each from behind the dough to 2 cm inside the target's near edge, their lateral offsets
+        clipped to the target's width less a cell."""
+        gc = np.array([CX[self.goal].mean(), CY[self.goal].mean()])
+        for _ in range(sweeps):
+            p = self.rig.pts()[~self.rig.carried()]
+            if np.linalg.norm(p[:, :2].mean(0) - gc) < .03:
+                return
+            self.sweep(p, gc)
+
+    def sweep(self, p, gc):
+        p = p[p[:, 2] > TOP - R]
+        dc = p[:, :2].mean(0)
         d = (gc - dc) / np.linalg.norm(gc - dc)
         n = np.array([-d[1], d[0]])
         cells = np.stack([CX[self.goal], CY[self.goal]], 1) - gc
         reach, half = float((cells @ -d).max()), float(np.abs(cells @ n).max()) - CELL / 2
-        back = float(((p[:, :2] - dc) @ -d).max()) + R + .025
+        back = float(np.percentile((p[:, :2] - dc) @ -d, 95)) + R + .025
         lateral = (p[:, :2] - dc) @ n
         for off in np.arange(lateral.min(), lateral.max() + .001, .015):
             self.rig.stroke(dc - d * back + n * off, gc - d * (reach - .02) + n * np.clip(off, -half, half))
@@ -387,8 +410,8 @@ class Shaper:
         done = []
         for o in outside[np.argsort(dist)[::-1]]:
             a = self.centre(o)
-            if any(np.linalg.norm(np.cross(b - s0, a - s0)) / np.linalg.norm(b - s0) < .012 and -.01 < (a - s0) @ (b - s0) / np.linalg.norm(b - s0) < np.linalg.norm(b - s0) + .01
-                   for s0, b in done):
+            if any(abs(np.subtract(b, s0)[0] * (a - s0)[1] - np.subtract(b, s0)[1] * (a - s0)[0]) / np.linalg.norm(b - s0) < .012
+                   and -.01 < (a - s0) @ (b - s0) / np.linalg.norm(b - s0) < np.linalg.norm(b - s0) + .01 for s0, b in done):
                 continue
             b = self.centre(gi[np.argmin(np.linalg.norm(gi - o, axis=1))])
             d = (b - a) / np.linalg.norm(b - a)
