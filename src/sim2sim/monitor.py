@@ -2,7 +2,7 @@
 
 Shows running strict jobs and how far into their wall budget their runs are, recent failures with their reasons, the
 Slurm CPU/RAM utilisation of every strict job (persisted, backfilled from Slurm history, with a suggested request size),
-API spend per key (daily and lifetime, from the cost ledger) and storage headroom. Stdlib only; one refresh thread;
+API spend and tokens per key (daily and lifetime spend, from the cost ledger) and storage headroom. Stdlib only; one refresh thread;
 binds localhost. Researcher-only: it reads spend and private run status, so never expose it to agents.
 """
 from __future__ import annotations
@@ -181,12 +181,13 @@ def log_hint(job_id):
 
 
 def spend_by_run():
-    """[(run id, pool, cost, updated date)] from the cost ledger."""
+    """[(run id, pool, cost, updated date, tokens)] from the cost ledger."""
     rows = []
     for path in LEDGER.glob('*/*.json'):
         entry = _read_json(path)
         if entry is not None:
-            rows.append((entry['run_id'], entry['pool'], float(entry['cost_usd']), entry.get('updated_at', '')[:10]))
+            rows.append((entry['run_id'], entry['pool'], float(entry['cost_usd']), entry.get('updated_at', '')[:10],
+                         int(entry['tokens'])))
     return rows
 
 
@@ -247,16 +248,17 @@ class Monitor:
         # A pool belongs to one key by construction; a run whose directory is gone takes its pool's key when every
         # attributed run of that pool agrees, else it stays visibly unattributed.
         pool_keys = {}
-        for run_id, pool, _, _ in rows:
+        for run_id, pool, *_ in rows:
             key = self.key_of(run_id)
             if not key.startswith('unattributed'):
                 pool_keys.setdefault(pool, set()).add(key)
-        lifetime, estimated = {}, {}
-        for run_id, pool, cost, updated in rows:
+        lifetime, estimated, tokens = {}, {}, {}
+        for run_id, pool, cost, updated, run_tokens in rows:
             key = self.key_of(run_id)
             if key.startswith('unattributed') and len(pool_keys.get(pool, ())) == 1:
                 key = next(iter(pool_keys[pool]))
             lifetime[key] = lifetime.get(key, 0.0) + cost
+            tokens[key] = tokens.get(key, 0) + run_tokens
             day = pool_day(pool, updated)
             estimated.setdefault(day, {})[key] = estimated.setdefault(day, {}).get(key, 0.0) + cost
         totals = {key: round(value, 2) for key, value in lifetime.items()}
@@ -278,7 +280,8 @@ class Monitor:
             else:
                 daily.append({'day': day, 'source': 'estimated' if day < first_day else 'partial',
                               'keys': {k: round(v, 2) for k, v in estimated.get(day, {}).items()}})
-        return {'lifetime': totals, 'caps': KEY_CAPS, 'daily': daily}
+        return {'lifetime': totals, 'tokens': tokens, 'caps': KEY_CAPS, 'daily': daily,
+                'run_tokens': {row[0]: row[4] for row in rows}}
 
     def probe_storage(self):
         rows = []
