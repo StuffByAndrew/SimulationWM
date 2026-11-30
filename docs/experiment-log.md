@@ -6,6 +6,29 @@ details (batch JSON, reports) rather than copying them; never put private scores
 source values or parameter descriptions where an agent could read them. "Budget
 used" = native wall time ÷ wall limit. How to run experiments: [experiments.md](experiments.md).
 
+## 2026-11-30 — Wave 40 dough and the w39 bricks skills-2 rerun finished and scored
+- **Wave 40 sticky dough:** all 6 ended by `finish` after `begin_task`. Skills runs made 0 submissions and model runs 2 each.
+  - `sim2sim.dough` (sapphire 65067555): `experiments/validation/w40-dough/dough-outcomes-20261130.jsonl`.
+  - Normalised score = (IoU − start)/(scripted final − start), with start/scripted 0.20/0.89, 0.06/0.67 and 0.20/0.80 for
+    targets 1–3.
+
+    | k | Model IoU (norm) | Model off-table | Skills IoU (norm) | Skills off-table |
+    |---|---|---|---|---|
+    | 1 | 0.900 (1.01) | 0.00 | 0.778 (0.84) | 0.17 |
+    | 2 | 0.455 (0.65) | 0.00 | 0.556 (0.81) | 0.53 |
+    | 3 | 0.800 (1.00) | 0.00 | 0.800 (1.00) | 0.00 |
+
+  - **Flags for the builder and analysis:**
+    - IoU is quantised (0.9, 0.8, 7/9, 5/9, 5/11), so the mask covers about 9–11 cells and one cell is about 0.1 IoU.
+    - model-2 reports `best_iou` 1.0 at 1.0 s of task-phase scene time, from a start of 0.06, over only 7 samples and 5.9 s.
+    - skills-2 lost 53% of the dough off the table yet scores above model-2.
+    - n=1 per target.
+- **w39-bricks-skills-2-20261130-002** (rerun on the finite image): 2/4 correct, not complete, first correct at 1153 s,
+  46 task minutes.
+  - It replaces -001 in `experiments/validation/w39-bricks/bricks-outcomes-20261130.jsonl`. The original file is kept as
+    `bricks-outcomes-20261130-with-skills-2-001.jsonl`.
+  - Wave 39 pooled is now model 13/14 and skills 3/14.
+
 ## 2026-11-30 — Wave 40 sticky dough (two-phase, skills vs world model) launched, 6 runs
 - **Level** `panda_small/dough` (builder handoff b12cb44, fast-forward merged): 116 adhesive particles in clay-like dough,
   plus a scraper blade.

@@ -80,12 +80,20 @@ with the results once the runs finish.
   28/30 in both arms, a ceiling.
   - B ran every task-phase throw in its reconstruction first.
   - B's Chamfer and COM errors are trivially 0 because the agents rounded to the level's round design values.
+- [ ] **Wave 40 (sticky dough, two-phase skills vs model):** outcome JSON `experiments/validation/w40-dough/dough-outcomes-20261130.jsonl`
+  (sapphire 65067555). Report IoU raw and normalised, (IoU − start)/(scripted − start), using the per-shape values in
+  [level-designs/dough-shaping-20261130.md](level-designs/dough-shaping-20261130.md). Secondary metrics are listed in that doc.
+  - Caveats (builder): stickiness is weak (2–4 particles per lift); the scripted shaper reads private state, so it is a
+    feasibility point, not a ceiling; transient overlaps occur when dough is squeezed against the table; neither arm is told
+    about sticking.
+  - Caveats (runner): IoU is quantised (about 0.1 per cell); model-2's `best_iou` is 1.0 at 1 s from a start of 0.06 (check
+    it); skills-2 lost 53% of the dough off the table yet has the higher IoU on target 2.
 - [ ] **Wave 39 (toy bricks, two-phase skills vs model):** outcome JSON `experiments/validation/w39-bricks/bricks-outcomes-20261130.jsonl`
   (sapphire 64977579). Primary: fraction of target bricks correct. Also: complete, extra bricks, time to first correct brick,
   bricks per task minute. Caveats: placement tolerance is about 0.3–1.2 mm from 320×240 RGB-D; brick-on-brick clutch is about
   half of brick-on-baseplate (a MuJoCo artefact); no plates. skills-2 -001 ended 636 s early when the agent's own code sent
   NaN: superseded as an infrastructure failure by `w39-bricks-skills-2-20261130-002` (sapphire 64988136). Use -002 for
-  that cell; the outcomes file is updated when it finishes.
+  that cell; done: -002 scored 2/4 and replaced -001 in the outcomes file.
 - [ ] **Wave 37 (minimal harness, w36 skills arm rerun):** outcome JSON `experiments/validation/w37-throw/throw-outcomes-20261129.jsonl`
   (sapphire 64880151): 1/10, 10/10 and 9/10 in basket for seeds 1–3. Compare with w36 skills-k and model-k on the same seed,
   and report each run's local-simulation share of the run clock. It is a harness-framing contrast (prompt plus tool), not a
