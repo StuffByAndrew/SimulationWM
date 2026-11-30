@@ -15,7 +15,9 @@ APPEARANCE = r"light|shadow|colou?r|material|shading|illumin|specular|texture|pa
 SCRIPT_RULES = {
     "optimizer": r"scipy\.optimize|least_squares|minimize\(|curve_fit|differential_evolution|nelder|golden|brentq|bisect|minimize_scalar|\bOptim|cma\b",
     "sweep": r"for [a-z_, ]+ in (np\.)?(linspace|arange|itertools\.product|product\()|for [a-z_]+ in \[[-0-9.e, ]+\]",
-    "simulation": r"mj_step|mujoco\.rollout|mj_forward|MjData\(|import mujoco|mujoco\.Renderer",
+    # 2026-11-29: also `import x, mujoco`, MjModel, rollout( and the public local controller (localsim), which runs MuJoCo
+    "simulation": r"mj_step|mujoco\.rollout|\brollout\(|mj_forward|MjData\(|MjModel|import [\w, ]*\bmujoco\b|mujoco\.Renderer|"
+                  r"import localsim|LocalController\(|localsim\.py [^-]",
     "linear_algebra": r"lstsq|linalg\.solve|polyfit|np\.linalg\.inv|pinv",
     "image": r"PIL|Image\.open|imageio|cv2|\.png",
 }
