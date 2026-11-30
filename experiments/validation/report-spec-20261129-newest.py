@@ -41,9 +41,10 @@ PRIMARY = {"latch-out": ("fp_rel", "chamfer_mm"), "hand-smooth-mesh": ("hand_tra
 
 
 def latest(stem):
-    """The highest-numbered completed copy of a run stem (later copies are reruns of infrastructure-killed attempts)."""
-    hits = sorted((d for d in NS.glob(f"{stem}-2026112[89]-00[0-9]") if json.loads((d / "status.json").read_text())["status"] == "completed"),
-                  key=lambda d: d.name[-12:])
+    """The highest-numbered completed copy of a run stem (later copies are reruns of infrastructure-killed attempts), in any experiment root:
+    finished runs move from netscratch to lab."""
+    hits = sorted((d for root in B.RUN_ROOTS for d in root.glob(f"{stem}-2026112[89]-00[0-9]")
+                   if json.loads((d / "status.json").read_text())["status"] == "completed"), key=lambda d: d.name[-12:])
     return hits[-1].name if hits else None
 
 
