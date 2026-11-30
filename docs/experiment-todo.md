@@ -134,7 +134,8 @@ with the results once the runs finish.
   - physics battery: sapphire `64940082`, reproduced in `64987627`;
   - scripted feasibility and recovery: `64987627`. On every shape the start IoU is ≤ 0.2 and the scripted IoU is ≥ 0.64.
     Recovering from a deliberate mistake costs 95 s of scene time and leaves 0.35 IoU of the 0.69 lost;
-  - OCI and focused tests: `64988382`, 58 passed and 1 skipped (the tools-image test, not opted in);
+  - OCI and focused tests: `64988382`, 58 passed and 1 skipped (the tools-image test, not opted in); after removing the
+    sticking hint from B (*coordinator*), `64994773`: test_dough plus the wave-40 first-request OCI test, 9 passed;
   - `--prepare-only` smoke of all six configs: `64992136`, prepared.
 - **Known limits:** transient particle overlaps up to 2.8 cm when the arm squeezes dough against the table;
   stickiness is only 2–4 particles per lift; simulation runs at 1.6–1.9 ms per 2 ms tick on a busy node.

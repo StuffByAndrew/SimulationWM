@@ -1090,7 +1090,7 @@ DOUGH_MODEL_EXPLORE = ("Reconstruct the observed scene and its physical behavior
                        "Only submitted reconstructions are evaluated, by hidden tests from unobserved viewpoints and under interactions "
                        "you have not tried. Later in this session you will be given a target shape for the dough and will have to shape "
                        "it with the robot without resets, planning each motion in your reconstruction, so make sure your reconstruction "
-                       "predicts how the dough responds to pressing, pushing and splitting and whether it sticks to the fingers. "
+                       "predicts how the dough responds to pressing, pushing and splitting. "
                        "Targets of the kind you will get are below. You may reset the world in this phase. Call begin_task when you "
                        "believe nothing about your reconstruction differs from the reference world. " + DOUGH_FRAME + DOUGH_PRACTICE)
 DOUGH_SKILLS_TASK = ("The scene has restarted from its initial lump. Use your skills to shape the dough into this target on the marked "

@@ -139,8 +139,8 @@ def test_wave40_pairs_differ_only_in_the_condition_and_hide_dough_properties():
             cell, target = dough.parse_target(config["phases"]["task"])
             assert cell == spec["cell_m"] and np.array_equal(target, spec["heights_m"]) and not any(np.array_equal(target, p) for p in practice)
             assert all(json.dumps(p.tolist(), separators=(", ", ": ")) in config["task"] for p in practice) and "{" not in config["task"]
-            text = (config["task"] + config["phases"]["task"]).lower()
-            assert not re.search(r"cohesion|adhesi|sticky|friction|particle|sphere|bead|grain|mass|kg|0\.007|1130", text), text
+            text = (config["task"] + config["phases"]["task"] + " ".join(config["experiment"]["model_constraints"]) + json.dumps(config.get("harness", {}))).lower()
+            assert not re.search(r"cohesi|adhesi|stick|clay|friction|particle|sphere|bead|grain|mass|kg|0\.007|1130", text), text
         assert a["harness"] == {"prompt": "minimal", "scene": "a lump of dough on it", "goal": "shaping the dough into target shapes"}
         assert a["simulation"].pop("reconstruction") is False and "reconstruction" not in b["simulation"]
         assert (a["phases"].pop("task_reconstruction"), b["phases"].pop("task_reconstruction")) == (False, True)

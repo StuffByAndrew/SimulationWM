@@ -139,13 +139,16 @@ The scene/goal sentence (A): "You control a simulated Franka Panda robot arm at 
 this session you will be tasked with shaping the dough into target shapes."
 
 The explore statements tell A to develop skills that press, push and split the dough into a target shape, and B to
-reconstruct the scene in MuJoCo so that it predicts pressing, pushing, splitting and whether the dough sticks to the fingers
-(B is told about sticking, as the user's B text asks; A is not). Both list the three practice targets as
+reconstruct the scene in MuJoCo so that it predicts how the dough responds to pressing, pushing and splitting. *Coordinator*:
+neither arm is told that the dough sticks (an earlier draft told only B), and no agent-visible text mentions sticking,
+adhesion, cohesion or clay (`tests/test_dough.py` pins this for the statements, model constraints and harness sentence), so
+both arms must discover the stickiness. Apart from the condition's own lines (prompt, tools, reconstruction world, metrics,
+model constraints, explore and task framing), the pair texts are identical. Both list the three practice targets as
 `cell_m = 0.04, heights_m = [...]` (no braces), and both carry the frame text: H[i][j] covers the cell from (x0 + j·c,
 y0 + i·c) to (x0 + (j+1)·c, y0 + (i+1)·c), where (x0, y0) is the marked area's corner with the smallest x and y in the
 camera calibration's frame. The task statement carries the one JSON target that the scorer parses; B's adds "plan each
 motion in your reconstruction world first". B's model constraint states the control rule. First requests of pair 1:
-`experiments/validation/dough-prompt/first-request-{A,B}.json` (OCI job `64988382`, image record `trusted-image-isolated-finite.json`).
+`experiments/validation/dough-prompt/first-request-{A,B}.json` (OCI jobs `64988382`; B refreshed in `64994773` after the sticking hint was removed; image record `trusted-image-isolated-finite.json`).
 
 ## Evals card
 
