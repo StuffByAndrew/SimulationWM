@@ -813,10 +813,13 @@ MINIMAL_SCHEMA = {"camera": {"pos": "[x,y,z] in meters, scene frame", "lookat": 
 
 
 def minimal_prompt(config):
-    """True for [harness] prompt = "minimal"; an absent [harness] is the default prompt."""
+    """True for [harness] prompt = "minimal"; an absent [harness] is the default prompt. scene and goal (both or neither,
+    non-empty text) replace the minimal system prompt's first sentence ("... at a table with {scene}. Later in this session you
+    will be tasked with {goal}."); without them it names the throwing level."""
     harness = config.get("harness", {})
-    if harness not in ({}, {"prompt": "minimal"}):
-        raise RuntimeFailure('[harness] takes only prompt = "minimal"')
+    if harness and not (harness.get("prompt") == "minimal" and set(harness) in ({"prompt"}, {"prompt", "scene", "goal"})
+                        and all(isinstance(harness[key], str) and harness[key].strip() for key in harness)):
+        raise RuntimeFailure('[harness] takes only prompt = "minimal" and optionally both scene and goal texts')
     return bool(harness)
 
 
@@ -2347,7 +2350,7 @@ def _run(config, supervisor, *, prepared_output=False, backend=None):
             task["public_tool_config"] = {key: public_config[key] for key in MINIMAL_PUBLIC_CONFIG}
             assert task["action_schema"]["camera"].keys() == MINIMAL_SCHEMA["camera"].keys() and isinstance(task["action_schema"]["reset"], str)
             task["action_schema"].update(MINIMAL_SCHEMA)
-            task["harness"] = {"prompt": "minimal"}
+            task["harness"] = dict(config["harness"])
         with audit.reserve(len(json.dumps(task)) * 3 + 65536) as token:
             context["token"] = token
             transport.send(task, min(deadline, supervisor.deadline))

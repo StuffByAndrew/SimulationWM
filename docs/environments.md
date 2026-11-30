@@ -823,7 +823,107 @@ of `w30-cable-pair-two` (job `64260387`, prepared); the dashboard lists `cable_k
 History: check `64016456` (2026-11-26) failed C2 traceability at the 50% limit (runs 19 and 20 of 36 in 2 of 97 views) and
 the C2 twist assertion; the 0.4 m / 1.2 m fallback (sweep `64021954`, seeds 1–12) passed no seed (runs 14–24 of 24).
 
-## Dough shaping (`panda_small/dough`, wave 39)
+## Toy bricks (`panda_small/bricks`, wave 39)
+
+Design, conditions, texts and evals card: [level-designs/bricks-20261130.md](level-designs/bricks-20261130.md). Question: after
+the same exploration with physically realistic press-fit bricks, does an agent assemble a configuration it sees only later
+better with **code skills** (A: minimal prompt, no reconstruction world) or with a **world model** it plans each step in (B)?
+Two-phase runs: explore 3 h (three practice configurations, resets), task 1.5 h (a new configuration in the task statement,
+no resets; the controller restarts the scene at the switch). Configs: `experiments/configs/wave39-20261130/w39-bricks-{skills,model}-{1,2,3}.toml`.
+
+`PYTHONPATH=src python experiments/validation/bricks-scenes.py` writes `environments/panda_small/bricks/{scene.xml, manifest.toml}`
+(all values and reasons in the generator):
+
+- The unchanged Franka fixture on the `panda_small` table. A fixed 10 × 10 baseplate (world geoms, like the table, so the
+  evaluator treats it as scenery), centred at (0.0137, −0.1923), and twelve loose bricks standing on the table left and right
+  of it, 0.40–0.52 m from the base axis, at assorted yaws: 3 × 2×4 (red), 5 × 2×2 (blue), 4 × 1×2 (yellow). No plates (the
+  user's default list had a 2×2 plate): the fixture's finger pads start 0.9 mm above the finger tips, so a 3.2 mm plate is
+  held by a strip under 2.3 mm high and pivots about the jaw axis (checks 64931546, 64931884: a gripped plate ended upright
+  against a finger, or stuck to it on release). The request allowed 3–4 types.
+- **LEGO dimensions:** 8 mm pitch, 0.1 mm play per side, 9.6 mm bricks (the baseplate is 3.2 mm, a plate's height), studs
+  4.8 mm × 1.7 mm, 1.5 mm walls, 1 mm top, tubes 6.51/4.8 mm (solid cylinders at the hollow tube's mass), 3.2 mm pin under the
+  1×2. ABS density 1046 kg/m³: 2.50 g (2×4), 1.35 g (2×2), 0.86 g (1×2); friction 0.37.
+- **Clutch by contact only** (no weld, equality or adhesion): walls, tubes and pins stand 0.097 mm into every stud they touch;
+  the soft contact (`solref 0.0094 1`, constant impedance 0.99) turns the interference into a squeeze and friction into clutch.
+  Stud tops carry a 0.3 mm flat-ellipsoid dome (the lead-in of real studs). Elliptic cones, impratio 10, 2 ms step.
+- Private `[bricks]` scoring geometry for `sim2sim.bricks`; two private `[[arm_probes]]` for `dynamics`: `press_fit` (pick a
+  2×4, set it on the baseplate, press, re-grip and lift: the clutch keeps it seated) and `unpressed` (the same with a 2×2,
+  not pressed: it lifts off).
+
+**Outcome** (`src/sim2sim/bricks.py`, researcher-only): a target brick is correct when a brick of its type is within 1 mm
+of the target in x and y, within 0.4 mm of the seated height (an unpressed brick rests ~1.4 mm higher), within 3° of the target
+yaw (modulo symmetry), tilted ≤ 2°, resting (< 5 mm/s) and touching its supports (the baseplate, or the bricks matched to its
+supporting targets). `python -m sim2sim.bricks RUN_DIR` reads the target from the run's task statement and scores the final
+reference state; per reference action end it finds the first correct brick (wall time from `events.jsonl`, aligned with the
+audit's delivered actions); also extra bricks over the baseplate and correct bricks per task-phase minute.
+
+**Check** `experiments/validation/bricks-check.py OUTDIR PART` (Slurm `test`; outputs in `experiments/validation/bricks/check`
+of the build worktree). Contact parameters come from the force-driven sweep `bricks-explore.py` (jobs `64905293`, `64906850`).
+
+Contact sweep (free bricks on a static stud patch, applied forces; `bricks-explore.py`): at 0.05–0.1 mm interference and
+6–10 ms time constant a 2×2's pull-off is 1.1–3.9 N; a stiff fingertip-like pad seats it from 0.6 mm off with the 0.3 mm
+dome (0.3 mm without); a half-stud offset never seats; a 2×4 seated across a 2×2 with a long overhang creeps < 1.1 µm in
+50 s (impratio 100 or the noslip solver were worse). The chosen 0.097 mm / 9.4 ms values give, in the real scene:
+
+| Kind | Pull-off | Tip at top edge | Shear | Re-grip and lift (5 cm) |
+| --- | --- | --- | --- | --- |
+| 2×2 on baseplate | 1.79 N | 2.00 N | 5.89 N | pulled up 2.5 mm (no longer seated) |
+| 2×4 on baseplate | 4.81 N | > 4 N | > 8 N | stays seated (0.02 mm) |
+| 1×2 on baseplate | 0.97 N | 0.98 N | 1.78 N | pulled up 0.9 mm (no longer seated) |
+
+Forces ramped over 2 s from a state the scripted Franka produced (pick, set on the studs: resting 1.3–1.5 mm above the seat
+and not counted; pressed with the closed fingertips 0.3 mm below the seated stud tops: seated within 0.02 mm). A real 2×2
+holds with roughly 1–3 N. In MuJoCo the squeeze of a soft contact scales with the bodies' masses, so a 2×2 on a 2×2 holds
+about half as hard as on the baseplate (0.83 vs 1.61 N in the sweep at 0.1 mm and 10 ms). Half a stud off (4 mm, and 4 mm diagonally) a pressed
+2×2 rests 1.7 mm high and does not count. Full scene at rest: 3193 ticks/s and 264 contacts (job `64933078`, 2 CPUs);
+finished structures: 1053–1924 ticks/s with 272–344 contacts.
+
+Grasp (fixture pinch ≈ 0.4 N per finger across a 15.8 mm brick): bricks are picked fingertips down with the tips 0.6 mm above
+the brick's bottom, the jaws across a two-stud side, carried and set down; the press is a separate move with the closed
+fingers. Carrying 10 cm while turning the hand 90° in 3 s: 2×4 and 1×2 held (0.4–0.7 mm in-hand slip), one 2×2 fell out. The
+assembly procedure (move between places at 12 cm height, turn before descending) dropped none.
+
+Feasibility (`assemble`, job `64932361`, PASS): the scripted Franka (public `arm_target` only; perfect perception; IK from the
+public planner; settle-and-correct servo; jaws across a two-stud side; release 0.5 mm aside from adjacent bricks; press at
+the centre of the supporting cells) builds each configuration from the initial layout in its listed order:
+
+| Configuration | Bricks | Correct after each step | Final | 60 s later | Build ticks | Max release xy / yaw error |
+| --- | --- | --- | --- | --- | --- | --- |
+| practice 1 (seed 1130) | 6 | 1 2 3 4 5 6 | 6/6 | 6/6, drift ≤ 3 µm | 80100 | 0.07 mm / 0.01° |
+| practice 2 (2260) | 5 | 1 2 3 4 5 | 5/5 | 5/5, ≤ 2 µm | 66850 | 0.08 mm / 0.04° |
+| practice 3 (3390) | 5 | 1 2 3 4 5 | 5/5 | 5/5, ≤ 1 µm | 66850 | 0.07 mm / 0.02° |
+| task 1 (797703) | 5 | 1 2 3 4 5 | 5/5 | 5/5, ≤ 1 µm | 66850 | 0.06 mm / 0.09° |
+| task 2 (145903) | 4 | 1 2 3 4 | 4/4 | 4/4, ≤ 1 µm | 53600 | 0.08 mm / 0.20° |
+| task 3 (612433) | 5 | 1 2 3 4 5 | 5/5 | 5/5, ≤ 2 µm | 66850 | 0.08 mm / 0.09° |
+
+Drift is over the last 30 s of a 60 s rest; no loose brick was disturbed and no pick was retried. Previews:
+`experiments/validation/bricks/check/{practice,task}-k-{fixed,close}.png`.
+
+Margins (`margins`, job `64933469`, PASS): the largest tested error (of 0.3, 0.6, 0.9, 1.2, 1.5, 2 mm; 1, 2, 3, 5, 8°) at
+release that still ends correct after the press, on the baseplate at stud (4, 4) (bridge: a 2×4 across two 2×2), and the
+shallowest press that seats (fingertips this far below the seated stud tops):
+
+| Brick | x | y | Yaw | Press depth |
+| --- | --- | --- | --- | --- |
+| 2×2 | 1.2 mm | 0.9 mm | 8° | 0 mm |
+| 2×4 (long side along x) | 0.9 mm | 0.6 mm | 3° | 0 mm |
+| 1×2 (long side along x) | 1.2 mm | 0.3 mm | 8° | 0 mm |
+| 2×4 bridging two 2×2 | 1.2 mm | 0.6 mm | 5° | 0 mm |
+
+So an agent must place a brick within about 0.3–1.2 mm and a few degrees of its studs before pressing (the 0.3 mm dome is the
+lead-in); half a stud off never seats.
+
+Probes (`probes`, job `64932362`, PASS): the pinned steps replay open loop deterministically and end as designed (press_fit:
+2×4 still seated after the re-grip lift; unpressed: 2×2 lifted 44 mm). Evaluator (dynamics, chamfer, center_of_mass,
+objects): a copy of the source scores 0 everywhere (12/12 objects found); bricks with friction 0.02 (no clutch) give a
+press_fit COM error of 6.1 mm (the composite COM of 12 bricks dilutes the lifted one).
+
+Scorer tests (`tests/test_bricks.py`, job `64933494`, 91 passed with the sandbox, throw, phases and runtime tests): scripted
+states of task configuration 1 count 0 (initial layout), 2 (first two seated) and 5 (all); a brick 1.5 mm high (resting on
+the studs), half a stud off, 1.2 mm off or moving is not counted; a spare brick on the baseplate is extra; the first-correct
+time and correct bricks per minute; the wave-39 pair diff; the A config through the controller with the bricks sentence.
+
+## Dough shaping (`panda_small/dough`, wave 40)
 
 Design, hypothesis, texts and evals card: [level-designs/dough-shaping-20261130.md](level-designs/dough-shaping-20261130.md).
 Two-phase runs: explore 3 h with three practice target shapes (resets), then task 1.5 h with one held-out target, no resets;

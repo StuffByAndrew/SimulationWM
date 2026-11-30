@@ -1175,21 +1175,17 @@ MINIMAL_CALLS = [("bash", {"command": "cat > skill.py <<'EOF'\n" + MINIMAL_SKILL
 
 @unittest.skipUnless(os.environ.get("SIM2SIM_OCI_TEST") == "1", "requires explicit rootless OCI integration opt-in")
 class MinimalPromptOCITests(unittest.TestCase):
-    def test_minimal_two_phase_skills_run_end_to_end(self):
-        """The prepared wave-37 config ([harness] prompt = "minimal") end to end with the real harness in the agent image and a
-        scripted local model service (only the inference route and container sizes differ from the prepared config): the
-        model's first request carries exactly SYSTEM_MINIMAL, and neither it, the first user message nor the tools array names
-        MuJoCo, a submission or a reconstruction; the robot fixture is absent from the container; the code channel and the
-        task switch work. Saves the rendered first request as first-request.json beside the run."""
-        import base64, hashlib, http.server, importlib.util, re, tempfile, threading
+    def scripted_run(self, config, run_id, out_dir):
+        """Prepare config and run it end to end with the real harness in the agent image and a scripted local model service
+        (MINIMAL_CALLS; only the inference route and container sizes differ from the prepared config). Returns the harness's
+        first inference request, the provider requests, the audit events and the private config; saves the rendered first
+        request (images replaced by their size and hash) as out_dir/first-request.json."""
+        import base64, http.server, re, tempfile, threading
         from sim2sim.audit import read_audit
         from sim2sim.experiments import prepare_experiment, start_experiment
         root = Path(__file__).resolve().parents[1]
-        spec = importlib.util.spec_from_file_location("sandbox_agent", root / "examples/sandbox_agent.py")
-        agent = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(agent)
         scratch = root / "experiments/validation/minimal-prompt" / ("oci-" + os.environ.get("SLURM_JOB_ID", "local") + "-" + uuid.uuid4().hex[:8])
-        prepared = prepare_experiment(root / "experiments/configs/wave37-20261129/w37-throw-skills-minimal-1.toml", scratch, "w37-throw-skills-minimal-1-oci")
+        prepared = prepare_experiment(root / config, scratch, run_id)
         seen = []
 
         class Handler(http.server.BaseHTTPRequestHandler):
@@ -1240,36 +1236,74 @@ class MinimalPromptOCITests(unittest.TestCase):
         termination = json.loads((run_dir / "termination.json").read_text())
         self.assertEqual((termination["phases"]["reached"], termination["submissions"]), ("task", 0))
         events = [event for _, event in read_audit(run_dir)]
-        self.assertFalse([event for event in events if event.get("kind") in ("public_fixture", "evaluation")])
         wire = [e["payload"] for e in events if e.get("kind") == "boundary" and e["direction"] == "request" and e["payload"].get("op") == "inference"]
-        first = wire[0]
-        self.assertEqual(first["messages"][0], {"role": "system", "content": agent.SYSTEM_MINIMAL})
+        first, provider = wire[0], seen[0]
         opening = first["messages"][1]["content"]
-        self.assertTrue(opening[0]["text"].startswith(private["task"] + "\n\n{\"actions\":") and opening[3]["type"] == "image_url", opening[0])
-        self.assertEqual([tool["name"] for tool in first["tools"]], list(agent.MINIMAL_TOOLS))
-        # The provider request the model receives: the host's transport note, then exactly SYSTEM_MINIMAL, the first user message
-        # and the same tools.
-        provider = seen[0]
+        self.assertEqual(opening[-1]["type"], "image_url")
+        # The provider request the model receives: the host's transport note, then exactly the harness's system prompt, the
+        # first user message and the same tools.
         systems = ["".join(part["text"] for part in m["content"]) for m in provider["messages"] if m["role"] == "system"]
-        self.assertEqual(systems[1:], [agent.SYSTEM_MINIMAL])
+        self.assertEqual(systems[1:], [first["messages"][0]["content"]])
         self.assertEqual([tool["function"] for tool in provider["tools"]], first["tools"])
-        shown = (agent.SYSTEM_MINIMAL + "".join(part.get("text", "") for part in opening)).lower()
+        out_dir.mkdir(parents=True, exist_ok=True)
+        image = base64.b64decode(opening[-1]["image_url"]["url"].split(",", 1)[1])
+        (out_dir / "first-observation.png").write_bytes(image)
+        scrub = lambda value: json.loads(re.sub(r"data:image/png;base64,[A-Za-z0-9+/=]+", lambda match: "data:image/png;base64,<%d bytes, sha256 %s>" % (
+            len(base64.b64decode(match.group(0).split(",", 1)[1])), hashlib.sha256(base64.b64decode(match.group(0).split(",", 1)[1])).hexdigest()),
+            json.dumps(value)))
+        (out_dir / "first-request.json").write_text(json.dumps({
+            "source": "prepared run %s (%s); only the inference route and container sizes were replaced for this scripted test" % (prepared["id"], config),
+            "harness_request": {"system": first["messages"][0]["content"], "first_user_message": scrub(opening), "tools": first["tools"]},
+            "provider_request": scrub(provider)}, indent=1))
+        print("first request saved to " + str(out_dir / "first-request.json"))
+        return first, seen, events, private
+
+    def agent(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("sandbox_agent", Path(__file__).resolve().parents[1] / "examples/sandbox_agent.py")
+        agent = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(agent)
+        return agent
+
+    def assert_minimal(self, agent, first, seen, events, system, task):
+        """The minimal prompt's first request carries exactly system, and neither it, the first user message nor the tools
+        array names MuJoCo, a submission or a reconstruction; the robot fixture is absent; the code channel works."""
+        self.assertFalse([event for event in events if event.get("kind") in ("public_fixture", "evaluation")])
+        self.assertEqual(first["messages"][0], {"role": "system", "content": system})
+        opening = first["messages"][1]["content"]
+        self.assertTrue(opening[0]["text"].startswith(task + "\n\n{\"actions\":") and opening[3]["type"] == "image_url", opening[0])
+        self.assertEqual([tool["name"] for tool in first["tools"]], list(agent.MINIMAL_TOOLS))
+        shown = (system + "".join(part.get("text", "") for part in opening)).lower()
         self.assertEqual([word for word in ("mujoco", "mjcf", "scene.xml", "submit", "reconstruction") if word in shown], [])
-        self.assertEqual([word for word in agent.MINIMAL_FORBIDDEN if word in json.dumps(provider["tools"]).lower()], [])
+        self.assertEqual([word for word in agent.MINIMAL_FORBIDDEN if word in json.dumps(seen[0]["tools"]).lower()], [])
         result = "".join(part.get("text", "") for m in seen[1]["messages"][3:] for part in m["content"] if isinstance(m["content"], list))
         self.assertIn("ROBOT_ABSENT", result)
         self.assertIn("joints 7", result)
         self.assertNotIn("panda.xml", result)
         self.assertGreaterEqual(len(seen), 4)
-        # Rendered first request for review: images replaced by their size and hash (the first one saved beside it).
-        image = base64.b64decode(opening[3]["image_url"]["url"].split(",", 1)[1])
-        (scratch / "first-observation.png").write_bytes(image)
-        scrub = lambda value: json.loads(re.sub(r"data:image/png;base64,[A-Za-z0-9+/=]+", lambda match: "data:image/png;base64,<%d bytes, sha256 %s>" % (
-            len(base64.b64decode(match.group(0).split(",", 1)[1])), hashlib.sha256(base64.b64decode(match.group(0).split(",", 1)[1])).hexdigest()),
-            json.dumps(value)))
-        (scratch / "first-request.json").write_text(json.dumps({
-            "source": "prepared run %s (experiments/configs/wave37-20261129/w37-throw-skills-minimal-1.toml); only the inference route and "
-                      "container sizes were replaced for this scripted test" % prepared["id"],
-            "harness_request": {"system": first["messages"][0]["content"], "first_user_message": scrub(opening), "tools": first["tools"]},
-            "provider_request": scrub(provider)}, indent=1))
-        print("minimal prompt: first request saved to " + str(scratch / "first-request.json"))
+
+    def test_minimal_two_phase_skills_run_end_to_end(self):
+        """The prepared wave-37 config ([harness] prompt = "minimal") end to end (scripted_run): SYSTEM_MINIMAL exactly, no
+        fixture, channel and task switch work. Saves the first request under experiments/validation/minimal-prompt."""
+        agent, config = self.agent(), "experiments/configs/wave37-20261129/w37-throw-skills-minimal-1.toml"
+        out = Path(__file__).resolve().parents[1] / "experiments/validation/minimal-prompt" / ("w37-" + os.environ.get("SLURM_JOB_ID", "local"))
+        first, seen, events, private = self.scripted_run(config, "w37-throw-skills-minimal-1-oci", out)
+        self.assert_minimal(agent, first, seen, events, agent.SYSTEM_MINIMAL, private["task"])
+
+    def test_wave39_bricks_first_requests(self):
+        """The prepared wave-39 pair 1 end to end (scripted_run). A (minimal prompt with the bricks scene and goal): the minimal
+        system prompt with only its first sentence changed, no fixture, channel works. B (phases prompt, reconstruction world):
+        the lock-step phases system prompt, the robot fixture offered. Saves both first requests for review as
+        experiments/validation/bricks-prompt/first-request-{A,B}.json."""
+        agent, root = self.agent(), Path(__file__).resolve().parents[1]
+        out = root / "experiments/validation/bricks-prompt"
+        first, seen, events, private = self.scripted_run("experiments/configs/wave39-20261130/w39-bricks-skills-1.toml", "w39-bricks-skills-1-oci", out / "A")
+        bricks = agent.SYSTEM_MINIMAL.replace("balls on it", private["harness"]["scene"]).replace("throwing the balls to targets", private["harness"]["goal"])
+        self.assertNotEqual(bricks, agent.SYSTEM_MINIMAL)
+        self.assert_minimal(agent, first, seen, events, bricks, private["task"])
+        first, seen, events, _ = self.scripted_run("experiments/configs/wave39-20261130/w39-bricks-model-1.toml", "w39-bricks-model-1-oci", out / "B")
+        self.assertEqual(first["messages"][0]["content"], agent.SYSTEM_PHASES % agent.PHASES_WORLDS["lockstep"])
+        self.assertIn("load_reconstruction", [tool["name"] for tool in first["tools"]])
+        self.assertTrue([event for event in events if event.get("kind") == "public_fixture"])
+        for arm in ("A", "B"):
+            (out / f"first-request-{arm}.json").write_text((out / arm / "first-request.json").read_text())

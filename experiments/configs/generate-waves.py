@@ -643,7 +643,7 @@ width = 320
 height = 240
 timeout_seconds = {o.get("eval_timeout", 180)}
 {extra}
-{(chr(10) + "[tools]" + chr(10) + "".join(f"{k} = true" + chr(10) for k in o["tools"])) if o.get("tools") else ""}{(chr(10) + "[harness]" + chr(10) + 'prompt = "' + o["harness"] + '"' + chr(10)) if o.get("harness") else ""}{phase_lines(o)}[inference]
+{(chr(10) + "[tools]" + chr(10) + "".join(f"{k} = true" + chr(10) for k in o["tools"])) if o.get("tools") else ""}{(chr(10) + "[harness]" + chr(10) + 'prompt = "' + o["harness"] + '"' + chr(10) + "".join(f"{k} = {q(v)}" + chr(10) for k, v in o.get("harness_text", {}).items())) if o.get("harness") else ""}{phase_lines(o)}[inference]
 {route(o.get("model", "gpt-6-astra"), *o.get("key_env", ()))[0]}reasoning_effort = "medium"
 {route(o.get("model", "gpt-6-astra"), *o.get("key_env", ()))[1]}max_calls = 2000
 max_cost_usd = {o.get("cost", cap)}
@@ -985,3 +985,71 @@ _out.mkdir(exist_ok=True)
 for _run, (_env, _factor, _o) in RUNS_W30.items():
     (_out / f"{_run}.toml").write_text(config("Wave 30", "gemini-20261124-cable", 1e6, _env, _factor, _o))
 print(_out.name, sorted(p.name for p in _out.glob("*.toml")))
+
+# Wave 39 (user, 2026-11-30; docs/level-designs/bricks-20261130.md; level environments/panda_small/bricks): toy bricks, code
+# skills (A) vs world model (B). Two-phase runs: explore 3 h (practice configurations, resets), then task 1.5 h (a new
+# configuration revealed in the task statement, no resets); the controller restarts the scene at the switch (no [task_phase]).
+# A: the minimal prompt ([harness] prompt = "minimal" with the bricks scene and goal sentence), no reconstruction world, no
+# metrics or model constraints. B: the phases prompt, the reconstruction world in both phases, the usual submission metrics.
+# Both: the controller channel only (no sequence), Franka, lock-step, RGB-D, movable camera, joint efforts, gemini-4-neon on
+# the second key (BYCOST), provider holds. A-k and B-k share task configuration k (bricks-scenes.py task_seeds()). Never state
+# the stud pitch or brick dimensions in the texts.
+import importlib.util as _ilu
+import json as _json
+import sys as _sys
+_sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
+_spec = _ilu.spec_from_file_location("bricks_scenes", Path(__file__).resolve().parents[1] / "validation/bricks-scenes.py")
+BRICKS = _ilu.module_from_spec(_spec)
+_spec.loader.exec_module(BRICKS)
+BRICK_SEEDS = BRICKS.task_seeds()
+assert BRICK_SEEDS == [797703, 145903, 612433], BRICK_SEEDS
+
+
+def bricks_json(seed):
+    return _json.dumps({"bricks": BRICKS.generate(seed)}, separators=(", ", ": "))
+
+
+BRICKS_FORMAT = ("Each configuration is a JSON object whose bricks list gives the bricks in an order in which they can be built. type is brick_2x4, brick_2x2 or brick_1x2 "
+                 "(a brick with 2 x 4, 2 x 2 or 1 x 2 studs); colour is its colour. x and y "
+                 "place the brick on the baseplate's stud grid: baseplate stud (0, 0) is the corner stud with the smallest world x and y, "
+                 "x counts studs along world +x and y along world +y, and a brick's x, y is the baseplate stud under its own stud with "
+                 "the smallest x and y. rotation 0 puts a brick's long side along world x, 90 along world y. A layer 0 brick stands on "
+                 "the baseplate, a layer k brick on bricks of layer k - 1. A brick counts as placed only when it is pressed down onto "
+                 "the studs below it so that they hold it.")
+BRICKS_PRACTICE = " Practice configurations: " + " ".join(f"({k}) {bricks_json(s)}" for k, s in enumerate(BRICKS.PRACTICE_SEEDS, 1))
+BRICKS_SKILLS_EXPLORE = ("Assemble the practice configurations below on the baseplate, and develop reusable code skills: programs that "
+                         "assemble any such configuration on the baseplate from the loose bricks on the table. Later in this session you "
+                         "will be given a new configuration to assemble using your skills, so make them reliable. You may reset the scene "
+                         "in this phase. Call begin_task when your skills are ready. " + BRICKS_FORMAT + BRICKS_PRACTICE)
+BRICKS_MODEL_EXPLORE = ("Reconstruct the observed scene and its physical behavior as a self-contained MuJoCo scene.xml project, using the "
+                        "permitted observations and interactions: load your candidate into the reconstruction world, run the same "
+                        "experiments in both worlds, compare quantitatively, refine, and submit your reconstruction whenever it improves. "
+                        "Only submitted reconstructions are evaluated, by hidden tests from unobserved viewpoints and under interactions "
+                        "you have not tried. Later in this session you will be given a new configuration to assemble on the baseplate from "
+                        "the loose bricks, planning each step in your reconstruction, so make sure your reconstruction predicts how the "
+                        "robot grasps, places and presses the bricks and how they hold together. You may build the practice configurations "
+                        "below in both worlds to test it. You may reset the world in this phase. Call begin_task when you believe nothing "
+                        "about your reconstruction differs from the reference world. " + BRICKS_FORMAT + BRICKS_PRACTICE)
+BRICKS_SKILLS_TASK = ("Assemble this new configuration on the baseplate using your skills, starting from the scene's initial layout: {config} "
+                      "Resets are no longer available. Call finish when you are done.")
+BRICKS_MODEL_TASK = ("Assemble this new configuration on the baseplate, starting from the scene's initial layout: {config} Plan each step in "
+                     "your reconstruction world first, and execute it in the reference world only once your reconstruction predicts that "
+                     "it works. Resets are no longer available. Call finish when you are done.")
+BRICKS_SCENE = {"scene": "toy building bricks and a baseplate", "goal": "assembling new structures from the bricks"}
+BRICKS_W39 = {**NEON, **BYCOST, "wall": 16200, "hold": 129600, "audit": 17179869184, "vision": True, "depth": True, "movecam": True,
+              "tools": ("channel",), "eval_timeout": 600}
+RUNS_W39 = {f"w39-bricks-{arm}-{k}": ("panda_small/bricks", f"toy bricks, {label}; pair {k}; gemini-4-neon",
+                                     {**BRICKS_W39, **o, "phases": {"explore": 10800, "task": 5400, "statement": statement.format(config=bricks_json(seed)),
+                                                                    "resets": False, "reconstruction": reconstruction}})
+            for k, seed in enumerate(BRICK_SEEDS, 1)
+            for arm, label, o, statement, reconstruction in (
+                ("skills", "A code skills, minimal prompt, no reconstruction world",
+                 {"harness": "minimal", "harness_text": BRICKS_SCENE, "noreconstruction": True, "constraints": [], "metrics": [], "extra": "",
+                  "task": BRICKS_SKILLS_EXPLORE}, BRICKS_SKILLS_TASK, False),
+                ("model", "B world model, reconstruction world in both phases",
+                 {"metrics": ["dynamics", "chamfer", "center_of_mass", "objects"], "extra": RECON, "task": BRICKS_MODEL_EXPLORE}, BRICKS_MODEL_TASK, True))}
+out = Path(__file__).parent / "wave39-20261130"
+out.mkdir(exist_ok=True)
+for run_id, (env, factor, overrides) in RUNS_W39.items():
+    (out / f"{run_id}.toml").write_text(config("Wave 39", BYCOST["pool"], BYCOST["cost"], env, factor, overrides))
+print(out.name, sorted(p.name for p in out.glob("*.toml")))
