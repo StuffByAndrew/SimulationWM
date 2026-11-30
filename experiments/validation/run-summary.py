@@ -2,10 +2,22 @@
 Usage (Slurm test node: canary matching compiles MuJoCo scenes):
   .venv/bin/python experiments/validation/run-summary.py GLOB OUTNAME, e.g. 'w1-*-20261102-003' 003.
 Reads recorded artifacts only; the cost ledger pool comes from each run's private config."""
-import json, math, sys
+import json, math, subprocess, sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+# A run's cost ledger lives in the checkout that launched it: the main one or any of its worktrees (copies must agree).
+MAIN = (ROOT / subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "--git-common-dir"], text=True).strip()).resolve().parent
+LEDGERS = [MAIN / "experiments/cost-ledger", *sorted(MAIN.glob(".claude/worktrees/*/experiments/cost-ledger"))]
+
+
+def ledger_file(pool, run):
+    """The run's ledger; a worktree may hold a copy of the main one, so every copy found must be identical."""
+    hits = [d / pool / f"{run}.json" for d in LEDGERS if (d / pool / f"{run}.json").is_file()]
+    assert hits and len({h.read_bytes() for h in hits}) == 1, (run, pool, hits)
+    return hits[0]
+
+
 PATTERN, OUTNAME = sys.argv[1], sys.argv[2]
 RUNS = Path(sys.argv[3]).resolve() / "runs" if len(sys.argv) > 3 else ROOT / "experiments/runs"  # optional EXPERIMENTS_ROOT
 
@@ -77,7 +89,7 @@ for run in sorted(RUNS.glob(PATTERN)):
         continue  # superseded or not yet started: no execution or ledger
     term = json.loads((run / "termination.json").read_text()) if (run / "termination.json").exists() else {}
     pool = json.loads((run / "config-private.json").read_text())["inference"]["cost_pool"]
-    ledger = json.loads((ROOT / "experiments/cost-ledger" / pool / (run.name + ".json")).read_text())
+    ledger = json.loads(ledger_file(pool, run.name).read_text())
     notes = [json.loads(line) for line in (run / "progress.jsonl").read_text().splitlines()]
     history = json.loads((run / "metric-history.json").read_text())["checkpoints"] if (run / "metric-history.json").exists() else []
     scored = [c for c in history if c.get("status") == "ok"]
