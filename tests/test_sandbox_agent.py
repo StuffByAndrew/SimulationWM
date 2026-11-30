@@ -360,9 +360,14 @@ def test_harness_realtime_predictor_task_frames_and_controller_channel(tmp_path)
     assert len(rendered) == 1 and [f["frame"] for f in reply["frames"]] == [3, 4] and all(Path(f["saved_images"][0]).exists() for f in reply["frames"])
     script = tmp_path / "channel.py"
     script.write_text("import json\nfrom sim2sim.client import Channel\nc = Channel(%r)\nprint(json.dumps(c.request('throw', protocol='drop', world='reference')))\n"
-                      "try:\n    c.request('submit', project_b64='')\nexcept RuntimeError as e:\n    print('rejected', e)\n" % str(tmp_path / "controller.sock"))
+                      "try:\n    c.request('submit', project_b64='')\nexcept RuntimeError as e:\n    print('rejected', e)\n"
+                      # A non-finite value is the agent code's error: Channel refuses to send it (test_client_never_sends_non_finite_json
+                      # covers the harness's own writer, which a raw NaN line through the relay reaches).
+                      "try:\n    c.request('throw', protocol=float('nan'))\nexcept ValueError as e:\n    print('nan refused', e)\n"
+                      % str(tmp_path / "controller.sock"))
     output = loop.bash("PYTHONPATH=%s python3 %s" % (Path(agent.__file__).resolve().parents[1] / "src", script), 60)
     assert output.startswith("exit code 0") and '"ok": true' in output and "rejected op must be one of" in output, output
+    assert "nan refused Out of range float values" in output, output
     assert [r["op"] for r in controller.requests if r["op"] != "progress"] == ["throw"] and loop.channel_requests == 2
     assert not (tmp_path / "controller.sock").exists()
     # Pausable bash: the channel serves only while the command runs and closes with it.
@@ -375,6 +380,17 @@ def test_harness_realtime_predictor_task_frames_and_controller_channel(tmp_path)
     assert out.startswith("paused after") and "True" in out and paused.channel_requests == 1, out
     assert [r["op"] for r in controller.requests[before:]] == ["observe"] and (tmp_path / "controller.sock").exists()
     assert paused.bash_end("killed").startswith("killed") and not (tmp_path / "controller.sock").exists()
+
+
+def test_client_never_sends_non_finite_json():
+    """w39 skills-2: agent code sent NaN camera coordinates through the channel; the harness's client wrote non-JSON wire
+    bytes and the controller ended the run. The client now raises ValueError (relayed to the agent's code as an error reply)
+    and writes nothing."""
+    import io
+    wire = io.StringIO()
+    with pytest.raises(ValueError, match="Out of range float values"):
+        Client(reader=io.StringIO('{"type": "task"}\n'), writer=wire).request("camera", pos=[float("nan"), 0., .5], lookat=[0., 0., 0.4])
+    assert wire.getvalue() == ""
 
 
 def test_harness_realtime_reconstruction_keeps_world_and_adds_one_prompt_sentence(tmp_path):

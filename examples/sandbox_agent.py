@@ -1240,7 +1240,7 @@ class Agent:
         for index, step in enumerate(steps):
             try:
                 response = self.client.request(step["op"], world=world, **{k: v for k, v in step.items() if k != "op"})
-            except RuntimeError as exc:
+            except (RuntimeError, ValueError) as exc:  # ValueError: a non-finite value the client refuses to send
                 error = "step %d (%s) was rejected: %s" % (index, step["op"], exc)
                 break
             self.record(world, step["op"], {k: v for k, v in step.items() if k != "op"}, response)
