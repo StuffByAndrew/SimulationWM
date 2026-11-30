@@ -6,6 +6,24 @@ details (batch JSON, reports) rather than copying them; never put private scores
 source values or parameter descriptions where an agent could read them. "Budget
 used" = native wall time ÷ wall limit. How to run experiments: [experiments.md](experiments.md).
 
+## 2026-11-30 — Wave 39 toy bricks (two-phase, skills vs world model) launched, 6 runs
+- **Level** `panda_small/bricks` (builder handoff ababc00, fast-forward merged): contact-only press-fit clutch, 12 bricks
+  (3× 2×4, 5× 2×2, 4× 1×2).
+- **Arms:** A-k ("skills") and B-k ("model") share task configuration k. Both arms: explore 10800 s + task 5400 s, no task
+  resets, channel tool, BYCOST.
+  - A: minimal prompt with the new `[harness] scene`/`goal` options, no reconstruction world.
+  - B: standard phases prompt, reconstruction world in both phases, metrics dynamics/chamfer/center_of_mass/objects.
+  - Image record `trusted-image-isolated-bricks.json` (OCI 64935030: 17 passed, 1 skipped).
+- **Runs** `w39-bricks-{skills,model}-k-20261130-001`, one pair per allocation on sapphire: 64938442 (k=1), 64938449 (k=2),
+  64938451 (k=3), on netscratch. All six were calling after 2 min.
+- **Outcome after the runs:** `python -m sim2sim.bricks RUN_DIRS`.
+  - Primary: the fraction of target bricks correct (placed and clutched).
+  - Also: complete, extra bricks, time to first correct brick, bricks per task minute.
+- **Caveats (builder):**
+  - Placement tolerance is about 0.3–1.2 mm from 320×240 RGB-D, so floor effects are possible.
+  - Brick-on-brick clutch is about half of brick-on-baseplate (a MuJoCo artefact).
+  - No plates: the gripper can't hold 3.2 mm pieces.
+
 ## 2026-11-30 — Wave 38 CLM arm relaunched as -002; wave 37 minimal throw finished and scored; wave 38 summary arm done
 - **Wave 38 CLM arm:** the three `w38-*-clm-20261130-001` runs were cancelled at about 4 min (harness engineer's request).
   - Reason: the smoke run showed the CLM agent repeatedly wiping its whole context. The nudges were aligned with the paper's
