@@ -89,6 +89,38 @@ with the results once the runs finish.
   - Outcome JSON (sapphire job 64773091): `experiments/validation/w36-throw/throw-outcomes-20261129.jsonl`; wave 35's is
     `experiments/validation/w35-throw/throw-outcomes-20261129.jsonl`.
 
+## Wave 39 toy bricks (user, 2026-11-30): READY TO LAUNCH after the user reviews the first requests; builder reports
+- Level `panda_small/bricks` (press-fit LEGO-style bricks; clutch by contact only), design, texts, configurations and evals
+  card: [level-designs/bricks-20261130.md](level-designs/bricks-20261130.md), docs/environments.md "Toy bricks". Check jobs:
+  assemble `64932361`, probes `64932362`, physics `64933078` (all PASS), margins `64933469`; pytest `64933494` (91 passed).
+  (The request said wave 38; that name is the CLM-context batch.)
+- [ ] **User review first:** `experiments/validation/bricks-prompt/first-request-{A,B}.json` (system prompt, first user
+  message, tools array of A-1 and B-1, from the OCI test OCI_JOB).
+- [ ] **Launch** 6 two-phase runs (explore 3 h + task 1.5 h = 4.5 h wall, lock-step, Franka, RGB-D, movable camera,
+  `[tools] channel` in both arms, gemini-4-neon on `GEMINI_API_KEY_BYCOST`, pool `gemini-bycost`, provider and budget holds):
+  configs `experiments/configs/wave39-20261130/w39-bricks-{skills,model}-{1,2,3}.toml`, run IDs `<config stem>-20261130-001`.
+  A-k (skills: minimal prompt with the bricks sentence, no reconstruction world, no metrics) and B-k (world model: phases
+  prompt, reconstruction world in both phases, dynamics/chamfer/COM/objects) share task configuration k; run each pair in one
+  allocation. New image record `experiments/images/trusted-image-isolated-bricks.json` (image job `64933877`: agent `bec5bea177aa…`, evaluator `afda781d1762…`; the harness
+  changed: `[harness] scene`/`goal`). Wave 37's minimal rendering is byte-identical on it, so no baseline needs a rerun for
+  the prompt; the throw waves ran on earlier records. From the repository root:
+
+  ```sh
+  export SIM2SIM_EXPERIMENTS_ROOT=/n/netscratch/qianqian_lab/Lab/aejxie/sim2sim-experiments
+  export SIM2SIM_TRUSTED_IMAGE_RECORD=$PWD/experiments/images/trusted-image-isolated-bricks.json
+  sbatch -p sapphire -c 2 --mem 4G -t 0:30:00 --wrap 'for c in experiments/configs/wave39-20261130/*.toml; do .venv/bin/python -m sim2sim.cli experiment $c --id $(basename $c .toml)-20261130-001 --prepare-only --root $SIM2SIM_EXPERIMENTS_ROOT || exit 1; done'
+  for k in 1 2 3; do sbatch -p sapphire -t 3-00:00:00 --export=ALL scripts/experiment-strict.slurm w39-bricks-skills-$k-20261130-001 w39-bricks-model-$k-20261130-001; done
+  ```
+- [ ] **Watch** in the first runs: `begin_task` vs the explore deadline; A never offered submit, MuJoCo or the fixture; B
+  submissions in the explore phase; reset refusals in the task phase; how agents localise bricks and whether they press them
+  (an unpressed brick does not count); plates are absent by design.
+- [ ] **Outcome** after the runs (compute node): `sbatch -p sapphire -c 2 --mem 8G -t 1:00:00 --wrap 'PYTHONPATH=src
+  .venv/bin/python -m sim2sim.bricks $SIM2SIM_EXPERIMENTS_ROOT/runs/w39-bricks-*-20261130-001'` (one JSON line per run:
+  fraction correct, complete, extras, first-correct time, correct per minute, nearest misses). Report per the evals card.
+- Known limitations: perfect-perception scripted feasibility only (agents must localise 16 mm bricks from 320x240 RGB-D and
+  place within about 0.6–1.2 mm); MuJoCo's mass-scaled contact softness makes brick-on-brick clutch about half the
+  brick-on-baseplate clutch; the re-grip of a seated 2x2 or 1x2 pulls it partly off.
+
 ## Wave 35 basket throw (user, 2026-11-29): RUN AND SCORED; builder reports
 - Level `panda_small/throw_basket` (check job `64645331` PASS), design, texts, seeds and evals card:
   [level-designs/throw-basket-20261129.md](level-designs/throw-basket-20261129.md), docs/environments.md "Basket throw".
