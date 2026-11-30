@@ -32,9 +32,19 @@ export PYTHONPATH="$frozen/src${PYTHONPATH:+:$PYTHONPATH}"
 # Host credentials enter only the controller environment, after the pause process exists;
 # every container step is launched with an explicit minimal environment.
 set +x
-set -a
-source "$HOME/.env"
-set +a
+native_codex="$("${SIM2SIM_PYTHON:-.venv/bin/python}" -c '
+import json, pathlib, sys
+root = pathlib.Path(sys.argv[1]) / "runs"
+modes = [json.loads((root / run / "experiment.json").read_text()).get("execution_mode", "strict_oci") for run in sys.argv[2:]]
+if "codex_oci" in modes and len(modes) != 1:
+    sys.exit("Submit one native Codex run per Slurm job")
+print(int(modes == ["codex_oci"]))
+' "${SIM2SIM_EXPERIMENTS_ROOT:-experiments}" "$@")"
+if [[ "$native_codex" == 0 ]]; then
+    set -a
+    source "$HOME/.env"
+    set +a
+fi
 pids=()
 for id in "$@"; do
     "${SIM2SIM_PYTHON:-.venv/bin/python}" -m sim2sim.cli experiment --start "$id" --root "${SIM2SIM_EXPERIMENTS_ROOT:-experiments}" --no-dashboard \

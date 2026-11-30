@@ -272,7 +272,7 @@ def check_rootless(process_backend="cgroup", supervisor=None):
         raise SandboxFailure("slurm_step requires a Slurm allocation and the job-private Podman environment")
 
 
-def container_command(image, command, limits, name, mounts=()):
+def container_command(image, command, limits, name, mounts=(), codex_link=None):
     if not isinstance(command, list) or not command or not all(isinstance(x, str) for x in command):
         raise RuntimeFailure("container command must be a nonempty string array")
     backend = limits.get("process_limit_backend", "cgroup")
@@ -302,15 +302,16 @@ def container_command(image, command, limits, name, mounts=()):
             "--ulimit=core=0:0", "--tmpfs=/workspace:rw,noexec,nosuid,nodev,size=" + str(limits.get("workspace", "256m")) + ",mode=1777",
             "--tmpfs=/tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777", "--workdir=/workspace",
             *("--env=" + k + "=" + v for k, v in CONTAINER_ENV.items()),
+            *(["--mount=type=bind,src=" + str(codex_link) + ",dst=/opt/public/codex-link,ro=true"] if codex_link else []),
             *("--mount=type=volume,source=" + volume + ",destination=" + target + ",ro=true" for volume, target in mounts), "-i", image,
             # RLIMIT_NPROC is set by trusted prlimit as the sandbox UID: crun would apply --ulimit before its own
             # clone, which counts every process of the invoking host user and fails spuriously on shared nodes.
             "/usr/bin/prlimit", "--nproc=%d:%d" % (pids, pids), "--", *command]
 
 
-def launch_container(image, command, limits, name, stderr_log, supervisor=None, mounts=()):
+def launch_container(image, command, limits, name, stderr_log, supervisor=None, mounts=(), codex_link=None):
     """Start a container, draining stderr to a bounded log; a slurm_step container is verified from the host before any input."""
-    proc = subprocess.Popen(container_command(image, command, limits, name, mounts), env=podman_env(),
+    proc = subprocess.Popen(container_command(image, command, limits, name, mounts, codex_link), env=podman_env(),
                             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     proc.stderr_log = BoundedStderr(proc.stderr, stderr_log)
     try:
@@ -567,7 +568,7 @@ def public_tool_files(name):
     return files
 
 
-def stage_public_volume(files, supervisor):
+def stage_public_volume(files, supervisor, *, executable=None):
     """Trusted read-only staging: a fresh, randomly named Podman volume imported from an in-memory tar.
     Entries are owned by container root and the mount is read-only; owner-write modes only let the
     sandbox user's plain `cp -r` copies stay editable."""
@@ -579,7 +580,7 @@ def stage_public_volume(files, supervisor):
             archive.addfile(info)
         for relative, data in sorted(files.items()):
             info = tarfile.TarInfo(relative)
-            info.size, info.mode = len(data), 0o644
+            info.size, info.mode = len(data), (0o555 if relative == executable else 0o644)
             archive.addfile(info, io.BytesIO(data))
     name = "sim2sim-public-" + uuid.uuid4().hex
     for arguments, payload in ((["create", name], None), (["import", name, "-"], buffer.getvalue())):
@@ -1629,10 +1630,17 @@ def _run(config, supervisor, *, prepared_output=False, backend=None):
             active -= now - timing["pause_start"]
         return {"wall_elapsed": now - run_started - supervisor.held_seconds(), "active_elapsed": max(0., active)}
     sandbox = config["sandbox"]
+    native_codex = "codex" in config
+    if native_codex:
+        from . import codex_harness
+        codex_harness.validate(config)
+        if backend is not None:
+            raise SandboxFailure("The native Codex harness requires verified OCI isolation")
+    mode = "codex_oci" if native_codex else "strict_oci" if backend is None else "development_shared_filesystem"
     tools = enabled_tools(config)
     minimal = minimal_prompt(config)
     if tools and backend is not None:
-        raise RuntimeFailure("Optional agent tools are strict_oci only")
+        raise RuntimeFailure("Optional agent tools require strict_oci or codex_oci")
     sam3d_relay = None
     if "sam3d" in tools:
         from .sam3d import Relay
@@ -1658,6 +1666,8 @@ def _run(config, supervisor, *, prepared_output=False, backend=None):
     if backend is None:
         # Pin tags to immutable IDs: every container of this run uses the image that passed preflight.
         sandbox = {**sandbox, **{key: image_id(sandbox.get(key, default), supervisor) for key, default in (("image", AGENT_IMAGE), ("evaluator_image", EVALUATOR_IMAGE))}}
+        if native_codex and sandbox["image"] == sandbox["evaluator_image"]:
+            raise SandboxFailure("Codex requires distinct trusted agent and evaluator images")
         check_image_roles(sandbox, tools, supervisor)
         sandbox_verification = check_limits(sandbox, supervisor)
         supervisor.check()
@@ -1681,8 +1691,9 @@ def _run(config, supervisor, *, prepared_output=False, backend=None):
     emergency = audit.reserve(256 * 1024)
     if local_record:  # which engine, checkpoint and precision served this run's model (researcher provenance; no token)
         audit.record({"kind": "local_inference_service", **local_record})
-    broker = InferenceBroker(config.get("inference", {}), run_id=output.name)
-    supervisor.add_cleanup(broker.cancel)
+    if not native_codex:
+        broker = InferenceBroker(inference_config, run_id=output.name)
+        supervisor.add_cleanup(broker.cancel)
     scene = config["source"]["scene"]
     source_root = Path(config.get("evaluation", {}).get("source_dir", Path(scene).resolve().parent)).resolve()
     source_bundle = zip_directory(source_root)
@@ -1784,7 +1795,7 @@ def _run(config, supervisor, *, prepared_output=False, backend=None):
                              'and reference interaction, no tactile, wrist camera or real time, a 0.002 s timestep, [tools] channel only, '
                              'and no metrics, submission budget or continuation')
     manifest = json.loads(json.dumps(config))
-    manifest["execution_mode"] = "strict_oci" if backend is None else "development_shared_filesystem"
+    manifest["execution_mode"] = mode
     if backend is not None:
         manifest["model_usage"] = {"backend": "external_spawned_agent", "requested_model": config.get("agent_model"), "tokens_available": False}
     manifest["source"]["scene"] = str(Path(scene).resolve())
@@ -1820,6 +1831,7 @@ def _run(config, supervisor, *, prepared_output=False, backend=None):
     cache = {"reference": None, "reconstruction": None}
     context = {"action_id": 0, "world": "reference", "token": None, "incoming": None}
     proc = None
+    native = None
     volumes = []
     stderr = None
     transport = None
@@ -2079,8 +2091,16 @@ def _run(config, supervisor, *, prepared_output=False, backend=None):
             for files, target in ((robot_files, PUBLIC_ROBOT), (prior_files, PUBLIC_PRIOR), *((files, target) for target, files in tool_files.items())):
                 if files is not None:
                     volumes.append((stage_public_volume(files, supervisor), target))
-            proc = launch_container(sandbox["image"], sandbox["command"], sandbox, name, output / "agent.stderr.log", supervisor,
-                                    mounts=tuple(volumes))
+            if native_codex:
+                native = codex_harness.Session(output, supervisor, max_message, int(limits.get("event_log_bytes", 8 * 1024 * 1024)))
+                supervisor.add_cleanup(native.close)
+                files = native.files()
+                volumes.append((stage_public_volume(files, supervisor, executable="codex-exec-server"), codex_harness.PUBLIC))
+                audit.record({"kind": "codex_distribution", "cli": native.version, "cli_sha256": file_digest(native.binary),
+                              "files_sha256": {k: hashlib.sha256(v).hexdigest() for k, v in files.items()}})
+            proc = launch_container(sandbox["image"], codex_harness.COMMAND if native else sandbox["command"], sandbox, name,
+                                    output / "agent.stderr.log", supervisor, mounts=tuple(volumes),
+                                    **({"codex_link": native.link} if native else {}))
             stderr = proc.stderr_log
             transport = Transport(proc, max_message, on_receive=lambda raw, complete: boundary("request", raw, complete),
                                   on_send=lambda raw, complete: boundary("response", raw, complete))
@@ -2088,7 +2108,7 @@ def _run(config, supervisor, *, prepared_output=False, backend=None):
             transport = backend.agent_transport(max_message, on_receive=lambda raw, complete: boundary("request", raw, complete),
                                                 on_send=lambda raw, complete: boundary("response", raw, complete))
         task = {"type": "task", "protocol": 1,
-                "execution_mode": "strict_oci" if backend is None else "development_shared_filesystem",
+                "execution_mode": mode,
                 "agent_model": config.get("agent_model") or config.get("inference", {}).get("model"),
                 "model_usage": {"tokens_available": backend is None},
                 "deadline_unix": time.time()+supervisor.remaining() if supervisor.deadline != float("inf") else None,
@@ -2313,6 +2333,12 @@ def _run(config, supervisor, *, prepared_output=False, backend=None):
                                           "reconstruction, actions, worlds and a fresh observation of the reference world). The task "
                                           "statement is revealed only then. Physics ticks are never refunded."}
             audit.record({"kind": "phase_start", "phase": "explore", **clocks(), "world_ticks": dict(charged)})
+        if native:
+            for op in ("inference", "progress"):
+                task["actions"].remove(op)
+                del task["action_schema"][op]
+            del task["inference"]
+            task["agent_model"] = codex_harness.MODEL
         if minimal:  # no submission or evaluation, no robot fixture, no run metadata, and only the settings to act and observe
             task["actions"].remove("submit")
             for key in ("submission", "public_robot_path", "execution_mode", "agent_model", "model_usage"):
@@ -2325,6 +2351,8 @@ def _run(config, supervisor, *, prepared_output=False, backend=None):
         with audit.reserve(len(json.dumps(task)) * 3 + 65536) as token:
             context["token"] = token
             transport.send(task, min(deadline, supervisor.deadline))
+        if native:
+            native.start(proc, task)
         context["token"] = None
         while True:
             # Reserve the entire bounded receive before reading even malformed input.
@@ -2333,6 +2361,8 @@ def _run(config, supervisor, *, prepared_output=False, backend=None):
                 request = transport.receive(min(deadline, supervisor.deadline))
             context["incoming"] = None
             op = request.get("op")
+            if native and op not in task["actions"]:
+                raise SandboxFailure("Native workspace requested an unoffered controller operation")
             phase_block = start_task("deadline") if explore_over() else None  # a request after the explore deadline runs in the task phase
             token = None
             before = dict(charged)
@@ -2697,7 +2727,11 @@ def _run(config, supervisor, *, prepared_output=False, backend=None):
         return {"output_dir": str(output), "status": termination, "reason": reason,
                 "submissions": submissions, "total_ticks": sum(charged.values()), "world_ticks": charged}
     except BaseException as exc:
-        if transport is not None and (supervisor.expired.is_set() or supervisor.remaining() <= 0) and isinstance(exc, Exception) and not isinstance(exc, AuditFailure):
+        expired = supervisor.expired.is_set() or supervisor.remaining() <= 0
+        if native and (native.failure and not expired or expired and native.turn_id is None):
+            termination, reason = "failed", native.failure or "Codex did not start a turn before the wall deadline"
+            raise SandboxFailure(reason) from exc
+        if transport is not None and expired and isinstance(exc, Exception) and not isinstance(exc, AuditFailure):
             # The wall deadline is a normal end once the agent ran: keep accepted work, and record
             # every accepted submission without a finished private evaluation as unevaluated.
             termination, reason = "finished", "wall_deadline"
@@ -2725,6 +2759,12 @@ def _run(config, supervisor, *, prepared_output=False, backend=None):
             context["incoming"] = emergency
             transport.audit_pending()
             context["incoming"] = None
+        if native:
+            native.close()
+            if native.record.exists():
+                audit.record({"kind": "codex_session", "sha256": file_digest(native.record),
+                              "file": native.record.name, "thread": native.thread_id, "turn": native.turn_id,
+                              "usage": native.usage, "cost_usd": None}, reservation=emergency)
         if proc is not None:
             stop_container(proc, name)
             supervisor.unregister(proc)

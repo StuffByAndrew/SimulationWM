@@ -201,6 +201,36 @@ Earlier cluster diagnostics found unenforced CPU/memory bounds; a strict pilot
 must be reported as blocked unless its own current preflight succeeds. Never
 substitute the development backend automatically for a blocked strict run.
 
+## Native Codex CLI jobs
+
+The [Astra Medium blocks preset](../experiments/configs/codex-native-astra-medium.toml) selects
+`experiment.execution_mode = "codex_oci"`. One Slurm job runs one persistent Codex thread with
+`gpt-6-astra` and `medium` reasoning. The normal Codex agent loop, native shell and file tools, and
+context management drive the experiment. It uses the signed-in Codex account's access and usage limits.
+
+Provision a dedicated, researcher-owned directory with mode 0700 on storage available to the compute node.
+Sign in with the pinned **Codex CLI 0.172.0** using its normal ChatGPT login in that profile. Its
+standalone Linux distribution must include the sibling `codex-exec-server`. Keep the profile outside
+the checkout and the run directory. Use one dedicated login profile without personal instructions,
+hooks or MCP configuration. The controller starts Codex in a job-private working directory.
+
+```sh
+export SIM2SIM_CODEX_HOME="$HOME/.sim2sim-codex"
+mkdir -m 700 -p "$SIM2SIM_CODEX_HOME"
+env CODEX_HOME="$SIM2SIM_CODEX_HOME" codex login --device-auth
+export SIM2SIM_TRUSTED_IMAGE_RECORD="$PWD/experiments/images/trusted-image-isolated-minimal.json"
+export SIM2SIM_EXPERIMENTS_ROOT=/n/holylabs/LABS/qianqian_lab/Lab/aejxie/sim2sim-experiments
+.venv/bin/sim2sim experiment experiments/configs/codex-native-astra-medium.toml --id codex-blocks-001 --root "$SIM2SIM_EXPERIMENTS_ROOT" --prepare-only
+sbatch --partition=test -c 5 --mem=10G --time=00:45:00 --export=ALL scripts/experiment-strict.slurm codex-blocks-001
+```
+
+The job verifies the exact remote executor, account authentication, model, and reasoning effort before
+starting a turn. The controller enforces the simulator's wall and action budgets. A native final answer
+or the public `finish` action ends the run. The private `codex-session.jsonl` contains CLI session
+provenance, emitted usage, and native tool events. Account limits and provider dollar charges are
+unavailable for experiment accounting. The dashboard labels the run **Codex CLI · OCI**. Published
+strict API reports retain their existing eligibility rule.
+
 ## Explicit development backend
 
 The [development preset](../experiments/configs/astra-random-assembly-development.toml)
