@@ -86,8 +86,16 @@ with the results once the runs finish.
   - Caveats (builder): stickiness is weak (2–4 particles per lift); the scripted shaper reads private state, so it is a
     feasibility point, not a ceiling; transient overlaps occur when dough is squeezed against the table; neither arm is told
     about sticking.
-  - Caveats (runner): IoU is quantised (about 0.1 per cell); model-2's `best_iou` is 1.0 at 1 s from a start of 0.06 (check
-    it); skills-2 lost 53% of the dough off the table yet has the higher IoU on target 2.
+  - The primary IoU is coarse by design: 4 cm cells, 9-cell targets, about 0.1 IoU per cell.
+  - Post-hoc secondaries (builder 7d48b95, labelled post-hoc in the evals card; the primary is unchanged):
+    - `point_iou`: the same IoU over the 5×5 sample points of each cell.
+    - `volume_iou`: sum(min(h, target)) / sum(max(h, target)), which penalises smears and lost dough.
+    - File: `experiments/validation/w40-dough/dough-outcomes-20261130-secondaries.jsonl` (job 65068956).
+    - volume_iou: skills 0.501, 0.287, 0.513; model 0.630, 0.370, 0.552. Model is higher in all 3 pairs.
+  - model-2 **reached IoU 1.0, then degraded** (per-tick trace, job 65068595): it slid the whole lump onto the target in
+    about 0.25 s of scene time (1.0 by t = 0.85 s), kept acting, and ended at 0.455 with 30% of the dough outside the area.
+  - skills-2's primary IoU is lenient: 53% of its dough is off the table but the rest still covers 5 cells. Its volume_iou is
+    0.287.
 - [ ] **Wave 39 (toy bricks, two-phase skills vs model):** outcome JSON `experiments/validation/w39-bricks/bricks-outcomes-20261130.jsonl`
   (sapphire 64977579). Primary: fraction of target bricks correct. Also: complete, extra bricks, time to first correct brick,
   bricks per task minute. Caveats: placement tolerance is about 0.3–1.2 mm from 320×240 RGB-D; brick-on-brick clutch is about

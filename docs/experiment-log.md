@@ -6,6 +6,31 @@ details (batch JSON, reports) rather than copying them; never put private scores
 source values or parameter descriptions where an agent could read them. "Budget
 used" = native wall time ÷ wall limit. How to run experiments: [experiments.md](experiments.md).
 
+## 2026-11-30 — Wave 41: world-model ("JEPA") protocol, 12 runs launched; wave 40 dough secondaries
+- **Question (user, harness engineer's design):** does a world-model protocol help? `--jepa code` (a learned code model) and
+  `--jepa mjcf` (an MJCF model) are compared with the default harness.
+  - 4 levels × 3 arms, n=1: tetra-spring-block, marble-heavy-hint, latch-out, and tunnel-nonlinear (the latch-out config
+    with the scene swapped).
+  - Arms differ only in `[sandbox] command` and the name lines. All runs: 4 h wall, BYCOST, 36 h provider hold, no
+    checkpoint hold.
+  - Images: control `trusted-image-isolated-finite.json`; JEPA arms `trusted-image-isolated-jepa.json` (the finite agent
+    with only `sandbox_agent.py` replaced; same evaluator).
+  - Tests: test_sandbox_agent 26 passed (65050064). Smoke 65061123 (separate root, never reported): real world-model cycles
+    ran in both JEPA arms.
+  - Merged branches `worktree-jepa-harness` (dc513c3) and `w38-score` (1aa5deb, the wave 38 scoring spec) as 0c4edfa and
+    6d227f8.
+- **Runs** `w41-<level>-<arm>-20261130-001` (netscratch). Test was full with other sessions' jobs.
+  - tetra-spring-block on kempner_cpu: control 65069433 (8 CPU); jepa-code + jepa-mjcf pair 65069434 (16 CPU). Calling
+    after 2 min.
+  - The other three levels on sapphire, one control job and one JEPA-pair job each: marble 65070478/65070479, latch-out
+    65070480/65070481, tunnel-nonlinear 65070482/65070483.
+  - These were first submitted at 20 CPU / 20 h (65069440–45) and resubmitted at 8/16 CPU and 9 h for backfill, before
+    any had started. They are pending on priority.
+- **Wave 40 dough secondaries** (builder 7d48b95, post-hoc): `point_iou` and `volume_iou`.
+  - volume_iou: model 0.630, 0.370, 0.552; skills 0.501, 0.287, 0.513.
+  - model-2 reached IoU 1.0 at about 0.85 s, then degraded to 0.455.
+  - See the todo analysis handoff.
+
 ## 2026-11-30 — Wave 40 dough and the w39 bricks skills-2 rerun finished and scored
 - **Wave 40 sticky dough:** all 6 ended by `finish` after `begin_task`. Skills runs made 0 submissions and model runs 2 each.
   - `sim2sim.dough` (sapphire 65067555): `experiments/validation/w40-dough/dough-outcomes-20261130.jsonl`.
