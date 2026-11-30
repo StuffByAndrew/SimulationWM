@@ -35,6 +35,8 @@ Keep this list current: strike items when a log entry covers them.
 - After the audit-compaction bulk pass, lab has about 2.55M free files (7.45M/10M) and netscratch about 19.4M free. Every
   strict job compacts its runs at the end. Lab, netscratch and home are all usable again; probe the roots and check
   `my_storage.sh` (FILES%) before large batches.
+- 2026-11-29: lab is at the user-approved 3.8 TiB cap after the infra move of finished runs (101 moved, 226 still on
+  netscratch). Do not place new runs on lab while it is at the cap; prepare on netscratch or home.
 
 ## Wave 33 harness aids (2026-11-28): two batches, single factor
 - [ ] Batch A (24 runs) then batch B (24 runs): `experiments/configs/wave33-20261128/batch-{a,b}/`, image record
