@@ -207,12 +207,14 @@ NOT_MEASURED = ("width", "height", "time", "ticks", "total_ticks", "frame", "epi
 CLM_FILE = "/tmp/.live_ctx/LIVE_CTX_MAIN.txt"
 CLM_HEADER = re.compile(r"^\[\[CTX_TURN (\d+) role=(\w+)\]\][ \t]*$", re.M)
 CLM_RESERVE, CLM_ROLLBACKS, IMAGE_TOKENS = 2048, 50, 258  # tokens kept free; rollbacks before the session ends; estimate per image
+CLM_KEEP = ("Do not wipe it: edits that keep less than a quarter of the text they replace are usually followed by redoing the deleted "
+            "work; copy the facts you still need forward, quoting them.")  # the paper's guidance above half the budget
 CLM_TEXT = """
 
 Context management
 - Your context window is limited to about %(budget)d tokens, and you manage it yourself. Before every bash command, the conversation after this system prompt and the first task message is written to %(file)s as a sequence of turns, each starting with a header line `[[CTX_TURN <n> role=<role>]]`. After the command, if the file changed, your next context is rebuilt from it.
 - Free up context by editing that file with your own code (for example a python3 script): replace stale regions (long tool outputs, dead ends, superseded notes) with concise, specific summaries that copy forward the facts you still need (numbers, file paths, conclusions). Keep the header line of every turn you keep; a turn whose text you empty is dropped. Do not print the file. Images are not in the file; an image stays attached to its turn while that turn's header survives.
-- Every edit makes everything after it be read again, so batch your edits: one larger compaction is better than many small ones. Do not delete information you still need; summarize it instead.
+- Every edit makes everything after it be read again, so batch your edits: one larger compaction is better than many small ones. Do not wipe your context: an edit that keeps less than a quarter of the text it replaces is usually followed by redoing the deleted work. When you summarize, copy forward the facts you still need, quoting them (numbers, file paths, conclusions), and be generous: a detailed summary costs little.
 - Each turn reports your context size once it grows. If the context exceeds the limit, the newest turns are rolled back until it fits, and a notice lists the commands whose results were dropped."""
 
 
@@ -724,14 +726,14 @@ class Agent:
         outputs = [self.ctx_estimate([m]) for t in self.turns[-3:] for m in t if m["role"] == "tool"][-3:]
         headroom = budget - self.ctx_tokens
         if fraction >= .5 and headroom < max(.1 * budget, 2 * max(outputs or [0])):
-            nudge = ("[context: about %d of %d tokens, %d left. Compact your context file in this turn and do nothing else; do not wipe it: "
-                     "keep the facts, numbers and file paths you still need in the summaries you write.]" % (self.ctx_tokens, budget, headroom))
+            nudge = ("[context: about %d of %d tokens, %d left. Compact your context file in this turn and do nothing else. %s]"
+                     % (self.ctx_tokens, budget, headroom, CLM_KEEP))
         else:
             fired = [tier for tier in (.25, .5, .75) if fraction >= tier and tier not in self.ctx_nudged]
             self.ctx_nudged.update(fired)
             nudge = {.25: "[context: about %d of %d tokens. No action needed.]",
-                     .5: "[context: about %d of %d tokens. Finish the work in flight, then compact the context file once.]",
-                     .75: "[context: about %d of %d tokens. Compact the context file soon, keeping the facts you still need.]"}[max(fired)] \
+                     .5: "[context: about %d of %d tokens. Finish the work in flight, then compact the context file once. " + CLM_KEEP + "]",
+                     .75: "[context: about %d of %d tokens. Compact the context file soon. " + CLM_KEEP + "]"}[max(fired)] \
                 % (self.ctx_tokens, budget) if fired else ""
         if nudge:
             last = turn[-1]
