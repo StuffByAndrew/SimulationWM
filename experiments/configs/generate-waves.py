@@ -643,7 +643,7 @@ width = 320
 height = 240
 timeout_seconds = {o.get("eval_timeout", 180)}
 {extra}
-{(chr(10) + "[tools]" + chr(10) + "".join(f"{k} = true" + chr(10) for k in o["tools"])) if o.get("tools") else ""}{phase_lines(o)}[inference]
+{(chr(10) + "[tools]" + chr(10) + "".join(f"{k} = true" + chr(10) for k in o["tools"])) if o.get("tools") else ""}{(chr(10) + "[harness]" + chr(10) + 'prompt = "' + o["harness"] + '"' + chr(10)) if o.get("harness") else ""}{phase_lines(o)}[inference]
 {route(o.get("model", "gpt-6-astra"), *o.get("key_env", ()))[0]}reasoning_effort = "medium"
 {route(o.get("model", "gpt-6-astra"), *o.get("key_env", ()))[1]}max_calls = 2000
 max_cost_usd = {o.get("cost", cap)}
@@ -917,6 +917,20 @@ out = Path(__file__).parent / "wave36-20261129"
 out.mkdir(exist_ok=True)
 for run_id, (env, factor, overrides) in RUNS_W36.items():
     (out / f"{run_id}.toml").write_text(config("Wave 36", BYCOST["pool"], BYCOST["cost"], env, factor, overrides))
+print(out.name, sorted(p.name for p in out.glob("*.toml")))
+# Wave 37 (user, 2026-11-29): the wave 36 skills arm (A) rerun with the minimal prompt ([harness] prompt = "minimal",
+# docs/protocol.md "Minimal prompt"): the system prompt names only the actions, observations, the arm controller, code skills over
+# the controller channel and the coming throwing task; no MuJoCo, robot fixture, submission or evaluation is offered or suggested.
+# Same level, seeds, key, phases and texts as w36 skills k; changed: [harness], [tools] channel instead of sequence, no model
+# constraints, no metrics (and so no [evaluation.reconstruction]).
+RUNS_W37 = {name.replace("w36-throw-skills-", "w37-throw-skills-minimal-"):
+            (env, factor.replace("A code skills", "A code skills, minimal prompt, controller channel"),
+             {**o, "harness": "minimal", "tools": ("channel",), "constraints": [], "metrics": [], "extra": ""})
+            for name, (env, factor, o) in RUNS_W36.items() if "-skills-" in name}
+out = Path(__file__).parent / "wave37-20261129"
+out.mkdir(exist_ok=True)
+for run_id, (env, factor, overrides) in RUNS_W37.items():
+    (out / f"{run_id}.toml").write_text(config("Wave 37", BYCOST["pool"], BYCOST["cost"], env, factor, overrides))
 print(out.name, sorted(p.name for p in out.glob("*.toml")))
 
 # 2026-11-29 ~13:00 UTC: GEMINI_API_KEY's Neon quota ran out again (wave 33 and others share it; reset ~08:00 UTC next day,

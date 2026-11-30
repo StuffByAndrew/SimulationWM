@@ -138,3 +138,78 @@ def test_wave_configs_public_task(tmp_path, wave, arm):
     assert task["reset"] == {"ok": False, "error": "reset is not available in the task phase"}
     positions = tomllib.loads((root / config["source"]["scene"]).with_name("manifest.toml").read_text())["task_phase"]["place"][0]["positions"]
     assert next(task_phase(tmp_path / "run"))["placement"] == [{"body": "basket", "pos": positions[phases["private"]["seed"] % len(positions)]}]
+
+
+WAVE37_AGENT = r'''
+from pathlib import Path
+sys.path[:0] = [EXAMPLES]
+import sandbox_agent
+from sim2sim.client import Client
+out = Path(OUT)
+client = Client.__new__(Client)
+client.reader, client.writer, client.task = sys.stdin, sys.stdout, json.loads(json.dumps(task))
+client.task["inference"]["enabled"] = True  # no model here: only the harness's own launch check reads it
+loop = sandbox_agent.Agent(client, workspace=out / "workspace")
+first_tools = loop.tools
+(out / "workspace/skill.py").write_text("from sim2sim.client import Channel\n"
+    "reply = Channel().request('arm_target', joint_targets=[0, 0, 0, -1.57079, 0, 1.57079, -0.7853], gripper_width_m=0.08, ticks=50)\n"
+    "print('joints', len(reply['observation']['proprioception']['joint_positions_rad']))\n")
+bash = loop.bash(sys.executable + " skill.py", 120)
+submit = ask(op="submit", project_b64="eA==")
+loop.execute({"id": "b", "name": "begin_task", "arguments": "{}"})
+loop.start_phase()
+(out / "harness.json").write_text(json.dumps({"task": task, "system": loop.system, "message": loop.task_message["content"][0]["text"],
+    "first_tools": first_tools, "tools": loop.tools, "bash": bash, "submit": submit, "phase_text": loop.phase_text,
+    "channel_requests": loop.channel_requests}))
+report({"done": True})
+ask(op="finish")
+'''
+
+
+def test_wave37_minimal_skills_task_harness_and_channel(tmp_path):
+    """The generated wave-37 config ([harness] prompt = "minimal") through the controller (local stand-ins for containers, no
+    inference) and the real harness: the minimal task contract, system prompt and first message, the code channel, no submit
+    or robot fixture, the task switch, and configurations the minimal texts do not describe are refused before launch."""
+    import tomllib
+    from sim2sim.audit import read_audit
+    from sim2sim.experiments import load_experiment
+    from sim2sim.runtime import RuntimeFailure
+    from test_phases import run_phased
+    root = Path(__file__).resolve().parents[1]
+    path = root / "experiments/configs/wave37-20261129/w37-throw-skills-minimal-1.toml"
+    config = tomllib.loads(path.read_text())
+    experiment, loaded, _ = load_experiment(path)
+    assert experiment.evaluation_metrics == () and experiment.model_constraints == () and loaded["task"] == config["task"]
+    module = importlib.util.spec_from_file_location("sandbox_agent", root / "examples/sandbox_agent.py")
+    agent = importlib.util.module_from_spec(module)
+    module.loader.exec_module(agent)
+    level = {"task": config["task"], "source": {"scene": str(root / config["source"]["scene"])}, "tools": config["tools"], "harness": config["harness"],
+             "evaluation": {**config["evaluation"], "source_dir": str(root / config["evaluation"]["source_dir"])}}
+    script = WAVE37_AGENT.replace("EXAMPLES", repr(str(root / "examples"))).replace("OUT", repr(str(tmp_path)))
+    assert run_phased(tmp_path, script, config["phases"], config["simulation"], level=level) == {"done": True}
+    seen = json.loads((tmp_path / "harness.json").read_text())
+    task = seen["task"]
+    assert set(task) == {"type", "protocol", "deadline_unix", "task", "actions", "worlds", "action_schema", "public_tool_config", "seconds_per_tick",
+                         "observation_contract", "inference", "budgets", "observation", "phases", "code_channel", "harness"}
+    assert task["task"] == config["task"] and task["harness"] == {"prompt": "minimal"} and "submissions" not in task["budgets"]
+    assert task["actions"] == ["observe", "arm_target", "camera", "reset", "inference", "progress", "begin_task", "finish"]
+    assert task["public_tool_config"] == {"width": 320, "height": 240, "rgb": True, "depth": True, "calibration": True, "movable_camera": True,
+                                          "default_ticks": 20} and task["seconds_per_tick"] == .002
+    assert task["code_channel"]["ops"] == ["observe", "arm_target", "camera", "reset"]
+    assert seen["system"] == agent.SYSTEM_MINIMAL and seen["message"].startswith(config["task"] + "\n\n{\"actions\":")
+    assert [word for word in ("mujoco", "mjcf", "scene.xml", "submit", "reconstruction") if word in (seen["system"] + seen["message"]).lower()] == []
+    assert [tool["name"] for tool in seen["first_tools"]] == list(agent.MINIMAL_TOOLS)
+    assert [word for word in agent.MINIMAL_FORBIDDEN if word in json.dumps(seen["first_tools"]).lower()] == []
+    assert [tool["name"] for tool in seen["tools"]] == ["bash", "view_image", "observe", "arm_target", "camera", "finish"]  # after the switch
+    assert seen["bash"].startswith("exit code 0") and "joints 7" in seen["bash"] and seen["channel_requests"] == 1, seen["bash"]
+    assert seen["submit"] == {"ok": False, "error": "Operation failed"}
+    assert seen["phase_text"].startswith(agent.PHASE_START_MINIMAL) and config["phases"]["task"] in seen["phase_text"]
+    events = [event for _, event in read_audit(tmp_path / "run")]
+    assert not [event for event in events if event.get("kind") in ("public_fixture", "evaluation")]
+    assert [event["outcome"] for event in events if event.get("operation") == "submit"] == ["error"]
+    for index, change in enumerate(({"tools": {"sequence": True}}, {"simulation": {**config["simulation"], "reconstruction": True}},
+                                    {"harness": {"prompt": "short"}})):
+        (tmp_path / str(index)).mkdir()
+        with pytest.raises(RuntimeFailure, match="harness"):
+            run_phased(tmp_path / str(index), script, config["phases"], change.get("simulation", config["simulation"]),
+                       level={**level, **{k: v for k, v in change.items() if k != "simulation"}})

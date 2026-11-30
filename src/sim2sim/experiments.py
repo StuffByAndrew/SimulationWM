@@ -16,7 +16,7 @@ import uuid
 
 from .evaluation import selected_metrics
 from . import perturbation as perturbations
-from .runtime import PUBLIC_PRIOR, enabled_tools, extract_bundle, public_prior_files
+from .runtime import PUBLIC_PRIOR, enabled_tools, extract_bundle, minimal_prompt, public_prior_files
 
 
 @dataclass(frozen=True)
@@ -73,8 +73,9 @@ def load_experiment(path):
     metrics = _texts(metadata.get('evaluation_metrics', ['appearance', 'dynamics', 'reconstruction']),
                      'experiment.evaluation_metrics')
     selected_metrics({'metrics': list(metrics)})
-    if not metrics:
-        raise ValueError('choose at least one evaluation metric family')
+    # [harness] prompt = "minimal" has no submission, so nothing to evaluate and no model constraints to state.
+    if minimal_prompt(config) != (not metrics) or minimal_prompt(config) and metadata.get('model_constraints'):
+        raise ValueError('choose at least one evaluation metric family; [harness] prompt = "minimal" takes none and no model constraints')
     mode = metadata.get('execution_mode', 'strict_oci')
     if mode not in ('strict_oci', 'development_shared_filesystem'):
         raise ValueError('unsupported experiment.execution_mode')

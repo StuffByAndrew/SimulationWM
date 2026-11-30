@@ -105,6 +105,41 @@ GUARD_PHASES = """finish was not executed yet (%s of wall time remain). finish i
 PHASE_START = "The explore phase has ended and the task phase has begun: the controller restarted the reference world for the task. Task phase:\n"
 
 
+# Minimal prompt (task["harness"] == {"prompt": "minimal"}, runtime [harness] prompt = "minimal"; two-phase Panda skills runs):
+# only the actions, observations, the arm controller, code skills over the controller channel and the coming throwing task.
+# Every model-facing text of this mode is here; the first user message is the explore statement, then MINIMAL_KEYS of the
+# task (actions and action_schema only for the offered controller tools) as compact JSON, then the first observation.
+SYSTEM_MINIMAL = """You control a simulated Franka Panda robot arm at a table with balls on it. Later in this session you will be tasked with throwing the balls to targets.
+
+Actions
+- observe returns an observation of the scene: an RGB image, a depth image in millimetres, the camera calibration, and the robot's joint positions, velocities and efforts and its gripper width. Images returned by any tool are also saved under /workspace/observations/.
+- arm_target sets position targets for the seven arm joints (radians) and the gripper opening width (metres), and drives the arm toward them for the given number of ticks (one tick is 0.002 s of scene time); it returns the observation at the end.
+- camera re-aims the camera and returns an observation. reset restores the scene to its initial state (explore phase only).
+- Each action's exact contract is in its tool description and in the first user message.
+
+Skills as code
+- bash runs shell commands in /workspace. Python programs you start with bash can call the same actions while the command runs, so you can write skills as code that chain, time and repeat actions:
+    from sim2sim.client import Channel
+    channel = Channel()
+    reply = channel.request("arm_target", joint_targets=[0, 0, 0, -1.57079, 0, 1.57079, -0.7853], gripper_width_m=0.08, ticks=50)
+  Each request returns the same reply as the corresponding tool. view_image shows a PNG or JPEG file.
+
+Session
+- The session has an explore phase, then a task phase. The explore phase ends when you call begin_task (irreversible) or when its time is up. The scene then restarts from its initial state, set up for the task, and you receive the task statement with a fresh observation. reset is not available in the task phase.
+- Every tool result reports the remaining time. finish irreversibly ends the session.
+- When your context fills, older turns are replaced by a summary.
+- With your tool calls, write one or two sentences saying what you are doing and why."""
+COMPACT_MINIMAL = """Your context is nearly full, so older turns will now be removed. Write a complete, self-contained summary of the work so far for your future self: the current phase and, in the task phase, the task statement and its rules; what you tried and what happened; your code and where its files are; and your plan. Reply with text only; do not call tools in this reply."""
+VIEW_IMAGE_MINIMAL = "Show a PNG or JPEG file from the sandbox."
+MINIMAL_TOOLS = ("bash", "view_image", "observe", "arm_target", "camera", "reset", "begin_task", "finish")  # the tools SYSTEM_MINIMAL names
+MINIMAL_KEYS = ("actions", "action_schema", "observation_contract", "seconds_per_tick", "phases", "code_channel", "remaining_wall_seconds")
+MINIMAL_PHASES = ("explore_seconds", "task_seconds")
+MINIMAL_PHASE_BLOCK = ("name", "task", "seconds", "remaining_wall_seconds", "resets", "actions")  # the task-phase block as shown
+PHASE_START_MINIMAL = "The explore phase has ended and the task phase has begun: the scene restarted from its initial state, set up for the task. Task phase:\n"
+# Words the minimal tools array (descriptions, contracts and parameters) must not contain.
+MINIMAL_FORBIDDEN = ("world", "reconstruction", "mujoco", "mjcf", "scene.xml", "submit", "model", "render", "evaluation")
+
+
 # Tasks whose submission is a parameter answer (task["submission"]["kind"] == "parameters": the low-rank identification
 # levels) reuse the lockstep predictor texts with these substitutions.
 PARAMETERS = {
@@ -217,6 +252,9 @@ def short(value):
 
 def prompts(task):
     """(system, compaction, finish guard) texts for a task."""
+    if minimal(task):
+        assert "phases" in task and one_world(task), "the minimal prompt is for two-phase runs without a reconstruction world"
+        return SYSTEM_MINIMAL, COMPACT_MINIMAL, GUARD_PHASES
     if "phases" in task:
         worlds = (PREDICTOR_WORLDS["realtime"] + ("" if one_world(task) else REALTIME_RECONSTRUCTION) if "realtime" in task
                   else PHASES_WORLDS["one" if one_world(task) else "lockstep"])
@@ -233,6 +271,27 @@ def prompts(task):
         return SYSTEM_REALTIME if both else SYSTEM, COMPACT, GUARD
     worlds = PREDICTOR_WORLDS["lockstep"] + REALTIME_RECONSTRUCTION if both else PREDICTOR_WORLDS["realtime" if "realtime" in task else "lockstep"]
     return SYSTEM_PREDICTOR % worlds, COMPACT_PREDICTOR, GUARD_PREDICTOR
+
+
+def minimal(task):
+    """The task asks for the minimal prompt (runtime [harness] prompt = "minimal")."""
+    return task.get("harness") == {"prompt": "minimal"}
+
+
+def controller_tools(actions):
+    """The controller actions offered as tools (inference and progress are the harness's own requests)."""
+    return [op for op in actions if op not in ("inference", "progress")]
+
+
+def minimal_message(task):
+    """Text of the minimal prompt's first user message, before the first observation."""
+    offered = controller_tools(task["actions"])
+    public = {"actions": offered, "action_schema": {op: task["action_schema"][op] for op in offered},
+              "observation_contract": task["observation_contract"], "seconds_per_tick": task["seconds_per_tick"],
+              "phases": {key: task["phases"][key] for key in MINIMAL_PHASES}, "code_channel": task["code_channel"],
+              "remaining_wall_seconds": int(task["budgets"]["remaining_wall_seconds"])}
+    assert tuple(public) == MINIMAL_KEYS
+    return task["task"] + "\n\n" + json.dumps(public, separators=(",", ":"))
 
 
 def one_world(task):
@@ -374,9 +433,7 @@ def reap():
 def tool_schemas(task, local=LOCAL):
     tools = [{"name": name, "description": description, "parameters": {"type": "object", "properties": properties,
               "required": required, "additionalProperties": False}} for name, (description, properties, required) in local.items()]
-    for op in task["actions"]:
-        if op in ("inference", "progress"):
-            continue
+    for op in controller_tools(task["actions"]):
         properties, required = ACTIONS[op]
         if op == "arm_target" and "gripper_width_m" not in task["action_schema"][op]:  # an arm without the Panda gripper
             properties, required = {k: v for k, v in properties.items() if k != "gripper_width_m"}, [k for k in required if k != "gripper_width_m"]
@@ -469,7 +526,7 @@ class Agent:
     def __init__(self, client, workspace="/workspace", compact_tokens=100000, keep_turns=8, max_images=12,
                  reserve_seconds=360, output_chars=16000, keep_image_files=400, bash_mode="timeout", aids=(), now=time.time):
         self.client, self.task, self.now = client, client.task, now
-        assert set(aids) <= set(AIDS), aids
+        assert set(aids) <= set(AIDS) and not (aids and minimal(self.task)), aids
         self.aids = set(aids)
         assert self.task["inference"]["enabled"], "The host inference broker is not configured"
         assert self.task.get("deadline_unix"), "The sandbox agent requires a hard wall-time deadline"
@@ -487,8 +544,13 @@ class Agent:
         if bash_mode == "pausable":
             assert ctypes.CDLL(None, use_errno=True).prctl(36, 1, 0, 0, 0) == 0, "PR_SET_CHILD_SUBREAPER failed"
         local = PAUSABLE if bash_mode == "pausable" else LOCAL
+        if minimal(self.task):
+            local = {**local, "view_image": (VIEW_IMAGE_MINIMAL,) + local["view_image"][1:]}
         self.local = {**local, "ledger": LEDGER_TOOL} if "ledger" in self.aids else local
         self.tools = tool_schemas(self.task, self.local)
+        # SYSTEM_MINIMAL names exactly these tools and the tick length, and the tools array stays free of MINIMAL_FORBIDDEN.
+        assert not minimal(self.task) or ([tool["name"] for tool in self.tools] == list(MINIMAL_TOOLS) and self.task["seconds_per_tick"] == .002
+                                          and not [word for word in MINIMAL_FORBIDDEN if word in json.dumps(self.tools).lower()])
         self.phase = self.task["phases"]["current"] if "phases" in self.task else None  # two-phase tasks: "explore", then "task"
         self.phase_text = None  # the task-phase statement block, kept in the summary message after compaction
         self.retired = None  # tools the explore phase offered and the task phase does not (history may still name them)
@@ -506,8 +568,8 @@ class Agent:
         self.turn, self.submissions, self.intercepted, self.channel_requests = 0, 0, None, 0
         self.project, self.submitted = self.workspace / "project", None
         public = {key: value for key, value in self.task.items() if key not in ("type", "protocol", "observation")}
-        self.task_message = {"role": "user", "content": [text("Controller task and contract:\n" + json.dumps(public, indent=1))]
-                             + self.render({"observation": self.task["observation"]}, "reference")}
+        opening = minimal_message(self.task) if minimal(self.task) else "Controller task and contract:\n" + json.dumps(public, indent=1)
+        self.task_message = {"role": "user", "content": [text(opening)] + self.render({"observation": self.task["observation"]}, "reference")}
 
     def left(self):
         return self.deadline - self.now()
@@ -593,7 +655,10 @@ class Agent:
         self.tools = tool_schemas(self.task, self.local)
         self.schemas = {tool["name"]: tool["parameters"] for tool in self.tools}
         self.retired = [name for name in self.retired if name not in self.schemas]
-        self.phase_text = PHASE_START + json.dumps({key: value for key, value in phase.items() if key != "observation"}, indent=1)
+        shown = {key: value for key, value in phase.items() if key != "observation"}
+        if minimal(self.task):
+            shown = {key: controller_tools(phase[key]) if key == "actions" else phase[key] for key in MINIMAL_PHASE_BLOCK}
+        self.phase_text = (PHASE_START_MINIMAL if minimal(self.task) else PHASE_START) + json.dumps(shown, indent=1)
         if not self.turns:
             self.turns.append([{"role": "user", "content": []}])
         last = self.turns[-1][-1]
@@ -614,7 +679,7 @@ class Agent:
         if self.job is not None:
             self.bash_end("killed because the session is ending")
         digest = project_digest(self.project)
-        if digest is not None and digest != self.submitted:
+        if digest is not None and digest != self.submitted and "submit" in self.task["actions"]:
             try:
                 self.client.submit(self.project)
             except (RuntimeError, ValueError, OSError) as exc:

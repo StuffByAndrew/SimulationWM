@@ -1019,3 +1019,29 @@ is rejected.
 the task drops `load_reconstruction` and lists only the reference world, and such requests are rejected ("The
 reconstruction world is not available in this run"). It excludes `realtime_reconstruction`, and with it
 `task_reconstruction` must stay false.
+
+## Minimal prompt (`[harness] prompt = "minimal"`)
+
+A public switch for two-phase Panda skills runs (wave 37): the agent is told only its actions, its observations, the arm
+controller, that programs it starts with `bash` can chain actions through the controller channel, and that it will be
+tasked with throwing the balls to targets. Without `[harness]` every task and prompt is unchanged.
+
+- **Config.** Requires strict OCI, `[phases]` with `task_resets = false`, `[simulation] robot = "panda"`, `reconstruction =
+  false`, rgb, depth, calibration, `movable_camera`, effort, resets and reference interaction, no tactile, wrist camera or
+  real time, a 0.002 s timestep (the texts state these), `[tools] channel = true` only, no `budget.submissions`, no
+  continuation, and `evaluation_metrics = []` with no `model_constraints` (`experiments.load_experiment`). Anything else is
+  refused before launch.
+- **Task.** No `submit` action (a request is rejected as "Unknown operation") and no `submission`; no `public_robot_path`
+  and no robot fixture mount; no `execution_mode`, `agent_model`, `model_usage` or `budgets.submissions`; the channel tool
+  text is not appended to the task statement; `public_tool_config` keeps only `MINIMAL_PUBLIC_CONFIG` (width, height,
+  rgb, depth, calibration, movable_camera, default_ticks); `seconds_per_tick` stays; the camera and reset contracts are
+  `MINIMAL_SCHEMA` (they name the scene, not worlds). The task carries `harness =
+  {"prompt": "minimal"}`. Phases work as in any two-phase run.
+- **Harness** (`examples/sandbox_agent.py`, every text in the `*_MINIMAL` constants): system prompt `SYSTEM_MINIMAL`,
+  compaction `COMPACT_MINIMAL`, finish guard `GUARD_PHASES`; `view_image` described as `VIEW_IMAGE_MINIMAL`; the tools
+  must be exactly `MINIMAL_TOOLS` (so no aids, `sequence` or pausable bash), and the tools array must contain none of
+  `MINIMAL_FORBIDDEN` (world, reconstruction, mujoco, mjcf, scene.xml, submit, model, render, evaluation). The first user message is the explore
+  statement, then compact JSON of `MINIMAL_KEYS` (actions and action schemas of the offered controller tools,
+  observation contract, seconds per tick, the phase timings, the code channel and the remaining wall seconds), then the
+  first observation as usual. At the task switch the harness shows `PHASE_START_MINIMAL` and the phase block's
+  `MINIMAL_PHASE_BLOCK` keys. Turn stamps are unchanged.
