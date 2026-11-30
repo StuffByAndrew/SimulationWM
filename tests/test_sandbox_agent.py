@@ -611,3 +611,50 @@ def test_harness_minimal_prompt_first_message_tools_channel_and_phase_switch(tmp
     for options in ({"aids": ["coverage"]}, {"bash_mode": "pausable"}):  # the minimal texts name exactly MINIMAL_TOOLS
         with pytest.raises(AssertionError):
             agent.Agent(Minimal([], lambda: 1000., socket_path), workspace=tmp_path, now=lambda: 1000., **options)
+
+
+def text_part(value):
+    return {"type": "text", "text": value}
+
+
+def test_harness_clm_context_mode_edits_rolls_back_and_nudges(tmp_path):
+    """context = clm: the model edits a mirror of its context through bash; the default summary mode is unchanged."""
+    assert agent.Agent(Controller([], now=lambda: 1000.), workspace=tmp_path / "plain", now=lambda: 1000.).system == agent.SYSTEM
+    loop = agent.Agent(Controller([], now=lambda: 1000.), workspace=tmp_path, context="clm", compact_tokens=40000, now=lambda: 1000.)
+    loop.ctx_file = tmp_path / "ctx.txt"
+    assert loop.system == agent.SYSTEM + agent.CLM_TEXT % {"budget": 40000, "file": agent.CLM_FILE}
+    image = {"type": "image_url", "image_url": {"url": "data:image/png;base64," + PNG}}
+    loop.turns = [[{"role": "assistant", "content": "Probe the stick.", "tool_calls": [{"id": "c1", "name": "bash", "arguments": '{"command":"ls"}'}]},
+                   {"role": "tool", "tool_call_id": "c1", "content": [text_part("x" * 3000), image]}],
+                  [{"role": "assistant", "content": "A dead end.", "tool_calls": []}, {"role": "user", "content": "No tool was called."}]]
+    script = tmp_path / "edit.py"  # the model's edit: summarize turn 2 (the long tool output) and empty turn 3 (dropped)
+    script.write_text("import re\np = %r\ns = open(p).read()\n"
+                      "s = re.sub(r'(\\[\\[CTX_TURN 2 [^\\]]*\\]\\]).*?(?=\\n\\[\\[CTX_TURN|\\Z)', r'\\1\\nsummary: 3000 x', s, flags=re.S)\n"
+                      "s = re.sub(r'(\\[\\[CTX_TURN 3 [^\\]]*\\]\\]).*?(?=\\n\\[\\[CTX_TURN|\\Z)', r'\\1\\n', s, flags=re.S)\n"
+                      "open(p, 'w').write(s)\n" % str(loop.ctx_file))
+    parts, _ = loop.execute({"id": "e", "name": "bash", "arguments": json.dumps({"command": "python3 %s" % script})})
+    assert "[context file changed: your context now holds 3 turns (4 before)" in parts[0]["text"], parts[0]["text"]
+    messages = loop.messages()
+    assert [m["role"] for m in messages[2:]] == ["assistant", "user", "user"] and "tool_calls" not in messages[2]
+    assert messages[2]["content"] == 'Probe the stick.\n[tool call bash] {"command":"ls"}'
+    assert messages[3]["content"] == [text_part("[tool result]\nsummary: 3000 x"), image]  # the image stays with its turn
+    InferenceBroker(CONFIG).payload({"op": "inference", "messages": messages, "tools": TOOLS})  # still a valid transcript
+    parts, _ = loop.execute({"id": "f", "name": "bash", "arguments": json.dumps({"command": "true"})})
+    assert parts[0]["text"] == "exit code 0\n"  # unchanged file: no rebuild
+    turn = loop.turns[-1]
+    loop.compact_tokens = 3 * loop.ctx_estimate()
+    loop.manage_context(loop.messages(), None, turn)
+    assert "No action needed" in turn[-1]["content"][-1]["text"] and loop.ctx_nudged == {.25}
+    loop.turns.append([{"role": "assistant", "content": "", "tool_calls": [{"id": "c8", "name": "bash", "arguments": '{"command":"cat log"}'}]},
+                       {"role": "tool", "tool_call_id": "c8", "content": [text_part("z" * 32000)]}])  # a large recent output
+    turn = loop.turns[-1]
+    loop.compact_tokens = loop.ctx_estimate() + 3000  # over half full, headroom under twice that output, above the reserve
+    loop.manage_context(loop.messages(), None, turn)
+    assert "Compact your context file in this turn" in turn[-1]["content"][-1]["text"] and not loop.ctx_rolled
+    loop.turns.append([{"role": "assistant", "content": "", "tool_calls": [{"id": "c9", "name": "observe", "arguments": '{"world":"reference"}'}]},
+                       {"role": "tool", "tool_call_id": "c9", "content": [text_part("y" * 40000)]}])
+    loop.manage_context(loop.messages(), None, loop.turns[-1])
+    assert loop.rollbacks == 1 and "observe" in loop.ctx_rolled[0] and loop.ctx_estimate() <= loop.compact_tokens - 2 * agent.CLM_RESERVE
+    assert loop.messages()[2]["content"].startswith("Context rollbacks (harness notice)")
+    with pytest.raises(AssertionError):
+        agent.Agent(Controller([], now=lambda: 1000.), workspace=tmp_path, context="clm", bash_mode="pausable", now=lambda: 1000.)

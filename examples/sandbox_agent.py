@@ -11,6 +11,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import signal
 import socket
 import subprocess
@@ -196,6 +197,23 @@ LEDGER_TOOL = ("Add or update an entry of your hypothesis and anomaly ledger (/w
                 "evidence": {"type": "string"}}, ["kind"])
 REPLAY_EPISODES, REPLAY_TICKS, REPLAY_SECONDS = 6, 15000, 150  # per load_reconstruction
 NOT_MEASURED = ("width", "height", "time", "ticks", "total_ticks", "frame", "episode", "calibration", "wrist_calibration")
+
+
+# Context modes. "summary" (default): at compact_tokens the model writes a summary that replaces all but the latest keep_turns
+# turns. "clm": the model manages its own context, after Shao et al. 2026, "Context Language Models" (arXiv 2609.37725), zero-shot:
+# before every bash command the editable context (everything after the system prompt and the task message) is mirrored to
+# CLM_FILE as [[CTX_TURN n role=r]] blocks; if a command changes the file, the next context is rebuilt from it. The budget is
+# compact_tokens; nudges at 25/50/75% and an urgent nudge near the limit; over the limit the newest turns are rolled back.
+CLM_FILE = "/tmp/.live_ctx/LIVE_CTX_MAIN.txt"
+CLM_HEADER = re.compile(r"^\[\[CTX_TURN (\d+) role=(\w+)\]\][ \t]*$", re.M)
+CLM_RESERVE, CLM_ROLLBACKS, IMAGE_TOKENS = 2048, 50, 258  # tokens kept free; rollbacks before the session ends; estimate per image
+CLM_TEXT = """
+
+Context management
+- Your context window is limited to about %(budget)d tokens, and you manage it yourself. Before every bash command, the conversation after this system prompt and the first task message is written to %(file)s as a sequence of turns, each starting with a header line `[[CTX_TURN <n> role=<role>]]`. After the command, if the file changed, your next context is rebuilt from it.
+- Free up context by editing that file with your own code (for example a python3 script): replace stale regions (long tool outputs, dead ends, superseded notes) with concise, specific summaries that copy forward the facts you still need (numbers, file paths, conclusions). Keep the header line of every turn you keep; a turn whose text you empty is dropped. Do not print the file. Images are not in the file; an image stays attached to its turn while that turn's header survives.
+- Every edit makes everything after it be read again, so batch your edits: one larger compaction is better than many small ones. Do not delete information you still need; summarize it instead.
+- Each turn reports your context size once it grows. If the context exceeds the limit, the newest turns are rolled back until it fits, and a notice lists the commands whose results were dropped."""
 
 
 def numeric_fields(observation):
@@ -524,7 +542,7 @@ class ControllerChannel:
 
 class Agent:
     def __init__(self, client, workspace="/workspace", compact_tokens=100000, keep_turns=8, max_images=12,
-                 reserve_seconds=360, output_chars=16000, keep_image_files=400, bash_mode="timeout", aids=(), now=time.time):
+                 reserve_seconds=360, output_chars=16000, keep_image_files=400, bash_mode="timeout", aids=(), context="summary", now=time.time):
         self.client, self.task, self.now = client, client.task, now
         assert set(aids) <= set(AIDS) and not (aids and minimal(self.task)), aids
         self.aids = set(aids)
@@ -557,6 +575,13 @@ class Agent:
         self.system, self.compact_text, self.guard = prompts(self.task)
         if self.aids:
             self.system += "\n\nHarness aids\n" + "\n".join(AIDS[aid] for aid in AIDS if aid in self.aids)
+        assert context in ("summary", "clm"), context
+        self.context = context
+        if context == "clm":  # the CLM mirror is maintained around timeout-mode bash only, and two-phase tasks are untested with it
+            assert bash_mode == "timeout" and "phases" not in self.task, "context = clm needs timeout bash and a single-phase task"
+            self.system += CLM_TEXT % {"budget": compact_tokens, "file": CLM_FILE}
+        self.ctx_tokens, self.ctx_ratio, self.ctx_nudged, self.ctx_rolled, self.rollbacks = 0, 4.0, set(), [], 0
+        self.ctx_file, self.ctx_written = Path(CLM_FILE), None
         # Reference-world episodes (physical actions since the session start or a reset) for replay, coverage and the skeptic.
         self.episodes, self.camera_pose = [{"id": 1, "start": 0.0, "camera": None, "steps": [], "ticks": 0, "depth": None}], {}
         self.replays, self.loads, self.ledger = {}, 0, {"hypothesis": [], "anomaly": []}
@@ -585,6 +610,9 @@ class Agent:
 
     def messages(self):
         head = [{"role": "system", "content": self.system}, self.task_message]
+        if self.ctx_rolled:  # CLM: the protected rollback notice
+            head.append({"role": "user", "content": "Context rollbacks (harness notice): the results of these commands were removed because "
+                         "the context exceeded its limit; do not simply rerun them with the same output size:\n" + "\n".join(self.ctx_rolled[-20:])})
         if self.summary is not None:
             head.append({"role": "user", "content": "Summary of earlier work (older turns were removed from context):\n" + self.summary
                          + ("\n\n" + self.phase_text if self.phase_text else "")})
@@ -610,7 +638,8 @@ class Agent:
         while self.left() > self.reserve:
             if self.client.phase is not None:
                 self.start_phase()
-            reply = self.infer(self.messages())
+            sent = self.messages()
+            reply = self.infer(sent)
             if reply.get("budget_stop"):
                 return self.budget_stop(reply["reason"])
             self.turn += 1
@@ -635,7 +664,10 @@ class Agent:
             self.turns.append(turn)
             self.prune_images()
             usage = reply.get("usage")
-            if usage and usage["promptTokens"] + usage["cacheReadTokens"] + usage["cacheWriteTokens"] > self.compact_tokens:
+            tokens = usage["promptTokens"] + usage["cacheReadTokens"] + usage["cacheWriteTokens"] if usage else None
+            if self.context == "clm":
+                self.manage_context(sent, tokens, turn)
+            elif tokens is not None and tokens > self.compact_tokens:
                 self.compact()
         else:
             self.note("Ending the session automatically with %s remaining." % clock(self.left()))
@@ -665,6 +697,100 @@ class Agent:
         last["content"] = ([text(last["content"])] if isinstance(last["content"], str) else last["content"]) + [text(self.phase_text)] \
             + self.render({"observation": phase["observation"]}, "reference") + [text(self.stamp())]
         self.note("Task phase started with %s of wall time." % clock(self.left()))
+
+    def ctx_size(self, messages):
+        """(text characters, images) of messages, counting tool-call arguments as text."""
+        chars = images = 0
+        for message in messages:
+            parts = [text(message["content"])] if isinstance(message["content"], str) else message["content"]
+            chars += sum(len(part["text"]) for part in parts if part["type"] == "text")
+            images += sum(part["type"] == "image_url" for part in parts)
+            chars += sum(len(call["name"]) + len(call["arguments"]) for call in message.get("tool_calls") or [])
+        return chars, images
+
+    def ctx_estimate(self, messages=None):
+        chars, images = self.ctx_size(self.messages() if messages is None else messages)
+        return int(chars / self.ctx_ratio + IMAGE_TOKENS * images)
+
+    def manage_context(self, sent, tokens, turn):
+        """CLM: calibrate characters per token on the provider's count, nudge the model as its context grows, and roll back the
+        newest turns when the next context would exceed the budget."""
+        if tokens:
+            chars, images = self.ctx_size(sent)
+            self.ctx_ratio = min(8.0, max(1.0, chars / max(1, tokens - IMAGE_TOKENS * images)))
+        self.ctx_tokens = self.ctx_estimate()
+        budget, fraction = self.compact_tokens, self.ctx_tokens / self.compact_tokens
+        self.ctx_nudged = {tier for tier in self.ctx_nudged if fraction >= tier}  # a tier fires once and re-arms below it
+        outputs = [self.ctx_estimate([m]) for t in self.turns[-3:] for m in t if m["role"] == "tool"][-3:]
+        headroom = budget - self.ctx_tokens
+        if fraction >= .5 and headroom < max(.1 * budget, 2 * max(outputs or [0])):
+            nudge = ("[context: about %d of %d tokens, %d left. Compact your context file in this turn and do nothing else; do not wipe it: "
+                     "keep the facts, numbers and file paths you still need in the summaries you write.]" % (self.ctx_tokens, budget, headroom))
+        else:
+            fired = [tier for tier in (.25, .5, .75) if fraction >= tier and tier not in self.ctx_nudged]
+            self.ctx_nudged.update(fired)
+            nudge = {.25: "[context: about %d of %d tokens. No action needed.]",
+                     .5: "[context: about %d of %d tokens. Finish the work in flight, then compact the context file once.]",
+                     .75: "[context: about %d of %d tokens. Compact the context file soon, keeping the facts you still need.]"}[max(fired)] \
+                % (self.ctx_tokens, budget) if fired else ""
+        if nudge:
+            last = turn[-1]
+            if isinstance(last["content"], list):
+                last["content"].append(text(nudge))
+            else:
+                last["content"] += "\n" + nudge
+        if self.ctx_tokens > budget - CLM_RESERVE:
+            self.rollback()
+
+    def rollback(self):
+        """CLM overflow: drop the newest turns until the context fits with a reserve, and list their commands in the protected notice."""
+        dropped = []
+        while self.turns and self.ctx_estimate() > self.compact_tokens - 2 * CLM_RESERVE:
+            dropped = [call["name"] + " " + call["arguments"][:200] for m in self.turns.pop() for call in m.get("tool_calls") or []] + dropped
+        self.ctx_rolled.append("rollback %d: %s" % (self.rollbacks + 1, "; ".join(dropped) or "(turns without tool calls)"))
+        self.rollbacks += 1
+        self.note("Context over its limit: rolled back the newest turns (%d tool calls); now about %d tokens." % (len(dropped), self.ctx_estimate()))
+        if self.rollbacks > CLM_ROLLBACKS:
+            self.note("Context rolled back %d times; ending the session." % self.rollbacks)
+            self.deadline = self.now() + self.reserve  # the loop ends now and finishes the session
+
+    def ctx_write(self):
+        """CLM: mirror the editable context (every turn after the system prompt and the task message) to CLM_FILE."""
+        messages = [message for turn in self.turns for message in turn]
+        content = "".join("[[CTX_TURN %d role=%s]]\n%s\n" % (index, message["role"], self.ctx_body(message)) for index, message in enumerate(messages, 1))
+        self.ctx_file.parent.mkdir(parents=True, exist_ok=True)
+        self.ctx_file.write_text(content)
+        self.ctx_written = (content, messages)
+
+    @staticmethod
+    def ctx_body(message):
+        parts = [message["content"]] if isinstance(message["content"], str) else [p["text"] for p in message["content"] if p["type"] == "text"]
+        calls = ["[tool call %s] %s" % (call["name"], call["arguments"]) for call in message.get("tool_calls") or []]
+        return "\n".join(parts + calls)
+
+    def ctx_read(self):
+        """CLM: if the command changed CLM_FILE, rebuild the turns from it (role and text per surviving header; images stay with their
+        turn); returns a note for the command's result."""
+        content, before = self.ctx_written
+        after = self.ctx_file.read_text() if self.ctx_file.is_file() else ""
+        if after == content:
+            return ""
+        pieces = CLM_HEADER.split(after)
+        rebuilt = [{"role": "user", "content": [text("[text outside any turn header]\n" + pieces[0].strip())]}] if pieces[0].strip() else []
+        for number, role, body in zip(pieces[1::3], pieces[2::3], pieces[3::3]):
+            body, index = body.strip("\n"), int(number) - 1
+            if not body.strip():
+                continue  # an emptied turn is dropped
+            if role == "assistant":
+                rebuilt.append({"role": "assistant", "content": body})
+                continue
+            old = before[index] if 0 <= index < len(before) and before[index]["role"] == role else None
+            images = [part for part in old["content"] if part["type"] == "image_url"] if old and isinstance(old["content"], list) else []
+            rebuilt.append({"role": "user", "content": [text(body if role != "tool" or body.startswith("[tool result]") else "[tool result]\n" + body)] + images})
+        self.turns = [[message] for message in rebuilt]
+        self.note("Context file edited: %d turns now (%d before), about %d tokens." % (len(rebuilt), len(before), self.ctx_estimate()))
+        return "\n[context file changed: your context now holds %d turns (%d before), about %d of %d tokens]" % (
+            len(rebuilt), len(before), self.ctx_estimate(), self.compact_tokens)
 
     def compact(self):
         reply = self.infer(self.messages() + [{"role": "user", "content": self.compact_text + " " + self.stamp()}])
@@ -708,6 +834,10 @@ class Agent:
         try:
             if name == "bash" and self.bash_mode == "pausable":
                 return [text(self.bash_start(args["command"], int(args.get("check_seconds", 300))))], False
+            if name == "bash" and self.context == "clm":
+                self.ctx_write()
+                output = self.bash(args["command"], int(args.get("timeout_seconds", 300)))
+                return [text(output + self.ctx_read())], False
             if name == "bash":
                 return [text(self.bash(args["command"], int(args.get("timeout_seconds", 300))))], False
             if name == "bash_resume":
@@ -1137,12 +1267,16 @@ def main(argv=None, client=None):
                              "command's processes are paused between check-ins and while any other tool or model call runs")
     for aid in AIDS:
         parser.add_argument("--" + aid, action="store_true", help="optional harness aid: " + AIDS[aid][2:120] + "...")
+    parser.add_argument("--context", choices=("summary", "clm"), default="summary",
+                        help="summary: compact into a model-written summary at --compact-tokens; clm: the model edits its own context "
+                             "(Context Language Models, zero-shot) within a --compact-tokens budget")
     args = parser.parse_args(argv)
     assert args.compact_tokens > 0 and args.keep_turns > 0 and args.max_images > 1 and args.reserve_seconds > 0 and args.keep_image_files > 0
     check_boundary()
     Agent(client or Client(), workspace=args.workspace, compact_tokens=args.compact_tokens, keep_turns=args.keep_turns,
           max_images=args.max_images, reserve_seconds=args.reserve_seconds, output_chars=args.output_chars,
-          keep_image_files=args.keep_image_files, bash_mode=args.bash_mode, aids=[aid for aid in AIDS if getattr(args, aid)]).run()
+          keep_image_files=args.keep_image_files, bash_mode=args.bash_mode, aids=[aid for aid in AIDS if getattr(args, aid)],
+          context=args.context).run()
 
 
 if __name__ == "__main__":
