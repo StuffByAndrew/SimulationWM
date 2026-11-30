@@ -32,6 +32,32 @@ used" = native wall time ÷ wall limit. How to run experiments: [experiments.md]
   with a scripted local model; prepare-only smoke 64801441 (3 prepared). First request for review:
   `experiments/validation/minimal-prompt/first-request.json`.
 
+## 2026-11-29 — Reports: measured run-clock breakdown, with "running its own simulation" as its own category
+- **Rule** (`build-results-report.py` `run_time`, `TIME`): the run clock is the audit's `wall_elapsed`, with holds excluded.
+  - The controller serves one request at a time. Each action interval (action_begin to action_end) counts by its op: inference
+    is model thinking, submit is scoring, load_reconstruction or a reconstruction-world action is reconstruction, any other
+    world action is the real scene (each `sequence` step counts in its own world), and notes and other ops are harness.
+  - The time between actions goes to the bash calls of the latest model reply that called tools, split evenly between them. A
+    call counts as local simulation when its script kind is `fit_sim` or `simulate`, and as other bash otherwise. When that
+    reply ran no bash, the time is harness.
+  - The categories are exclusive and add up to each run's termination clock within 30 s (all 321 runs).
+  - Only 0.1% of bash time came from replies mixing both kinds.
+  - The earlier reply-to-reply split counted model thinking as tool time.
+- **Script rules:** local simulation now also covers `import x, mujoco`, `MjModel`, `rollout(` and the local controller
+  (`localsim`).
+  - Spot check: 20/20 sampled local-simulation calls ran MuJoCo, 4 of them only compiling a model. Of 20 other-bash calls, 17
+    clearly did not; 3 ran scripts whose content the trace does not hold.
+- **Data:**
+  - Audits rescanned (sapphire 64790296, 64790298 and 64800677) into
+    `experiments/reports/report-work-20261129-time/traces`. Every earlier trace copy matched in replies and actions and was
+    replaced.
+  - `build-results-report.py time OUT TRACES` refreshed each report's latest output (job 64800946). The earlier outputs are in
+    `report-work-20261129-time/before/`.
+- **Reports updated:** plain 11-04 (lab), `results-report-20261124`, `results-gemini-vs-astra-20261124`, `results-new-20261124`,
+  `results-batch-20261127b`, `results-newest-20261129`, `results-w33-20261129`, plus the data-only harness and resets outputs.
+  - The published Gemini comparison https://claude.ai/artifact/Upe4QRrUr9Zn2o3iDmizzW was republished with a per-run chart.
+    Astra spent 44% of its run clock running its own simulations, against 4% for Neon and for Hydrogen.
+
 ## 2026-11-29 — Waves 30 and 36, the 8 wave 33 reruns and w31b hand-spiky finished (all BYCOST)
 - **Wave 30 cable tangle:** all 6 completed with 2–3 submissions each (run clocks 220–234 min of 240). Scoring and
   analysis go to the analysis agent.

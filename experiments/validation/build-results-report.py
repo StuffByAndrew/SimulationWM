@@ -291,7 +291,9 @@ def with_time(T, R):
     note = ("Measured on the controller's audit clock, which serves one request at a time: every controller call counts for its own category "
             "(each step of a batched sequence in the world it ran in), and the time between calls is the agent's container running the "
             "tools of the model's latest reply, split evenly between that reply's bash commands. A command counts as running its own simulation "
-            "when its script (with the scripts it runs and the helpers they import) uses MuJoCo, by the script rules below. "
+            "when its script, with the scripts it runs and the helpers they import, uses MuJoCo (keyword rules: import mujoco, MjModel, "
+            "mj_step, rollout, the public local controller). In a spot check of 20 random such commands all 20 ran MuJoCo (4 of them only "
+            "compiled a model); of 20 other commands, 17 clearly did not, and 3 ran scripts whose content the record does not show. "
             f"{pct(sum(x['time_split'] for x in runs) / max(tot['local_sim'] + tot['bash'], 1))} of all bash time came from replies whose commands "
             "were of both kinds and is split evenly between them. Background processes left running while the model thinks count as model thinking.")
     section = dict(id="time", nav="Time", tag=None, title="Where the agents' time goes", q=None, answer=answer,
