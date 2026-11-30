@@ -6,6 +6,26 @@ details (batch JSON, reports) rather than copying them; never put private scores
 source values or parameter descriptions where an agent could read them. "Budget
 used" = native wall time ÷ wall limit. How to run experiments: [experiments.md](experiments.md).
 
+## 2026-11-30 — Wave 40 sticky dough (two-phase, skills vs world model) launched, 6 runs
+- **Level** `panda_small/dough` (builder handoff b12cb44, fast-forward merged): 116 adhesive particles in clay-like dough,
+  plus a scraper blade.
+  - Targets k = 1..3 are lump moves (−x, −x+y, −y). A-k and B-k share target k.
+  - Image record `trusted-image-isolated-finite.json` (OCI and tests 64988382 passed; text-leak test 64994773 passed).
+- **Arms:** both have explore 10800 s + task 5400 s, no task resets, channel tool, BYCOST and a 64 GiB audit cap.
+  - A: minimal prompt, no reconstruction world.
+  - B: standard prompt, reconstruction world in both phases.
+  - Physics runs at about 1.0–1.25× real time. Expect about 3–4 GB per run.
+- **Runs** `w40-dough-{skills,model}-k-20261130-001`, one pair per allocation on sapphire: 64997634 (k=1), 64997641 (k=2),
+  64997642 (k=3), on netscratch. All six were calling after 2 min.
+- **Outcome after the runs:** `python -m sim2sim.dough RUN_DIRS` on a compute node.
+  - Report IoU raw and normalised as (IoU − start)/(scripted − start), using the per-shape values in
+    `docs/level-designs/dough-shaping-20261130.md`.
+- **Caveats (builder):**
+  - Stickiness is weak: 2–4 particles carried per lift.
+  - The scripted shaper reads private state, so it is a feasibility point, not a ceiling.
+  - Transient overlaps occur when the arm squeezes dough against the table.
+  - Neither arm is told about sticking (pinned by test).
+
 ## 2026-11-30 — NaN client fix merged; w39-bricks-skills-2 rerun as -002 (infrastructure failure)
 - **Fix** (builder 4aeceab, fast-forward merged):
   - `client.py` serialises with `allow_nan=False` in both writers, and `sequence` reports a ValueError as a rejected step.
