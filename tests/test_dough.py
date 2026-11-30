@@ -55,12 +55,13 @@ def test_measure_perfect_partial_and_misplaced():
     h, _ = dough.heights(points, R, TOP, (X0, Y0), CELL, (10, 10))
     goal = target(cells, float(h[4, 4]))
     perfect = dough.measure(points, np.zeros(len(points), bool), TABLE, CELL, goal)
-    assert perfect["iou"] == 1 and perfect["height_error_m"] < .001 and perfect["work_area"] == 1
+    assert perfect["iou"] == 1 and perfect["height_error_m"] < .001 and perfect["work_area"] == 1 and perfect["height_within_diameter"] == 1
     half = dough.measure(points, np.arange(len(points)) % 2 == 0, TABLE, CELL, goal)  # half the particles carried
     assert half["gripper"] == .5 and half["work_area"] == .5
     left = [c for c in cells if c[1] < 5]
     part = dough.measure(layer(left, 2), np.zeros(len(layer(left, 2)), bool), TABLE, CELL, goal)
     assert np.isclose(part["iou"], len(left) / len(cells)) and part["height_error_m"] > .005
+    assert part["height_within_diameter"] == (.5 if h[4, 4] > 2 * R else 1.)
     moved = points + (.25, 0, 0)  # the same shape on the table beside the work area
     away = dough.measure(moved, np.zeros(len(points), bool), TABLE, CELL, goal)
     assert away["iou"] == 0 and away["table"] == 1 and away["work_area"] == 0
@@ -84,3 +85,28 @@ def test_outcome_best_iou_time_and_scraper_visits():
     # sampled every second from 10 s (10.5 is skipped), plus the last state
     assert result["samples"] == 6 and result["iou"] == .5 and result["best_iou"] == .8 and result["time_to_best_iou_s"] == 4.
     assert result["scraper_visits"] == 2 and result["max_gripper"] == .1 and np.isclose(result["scene_seconds"], 4.2)
+
+
+def test_scene_actuators_hold_their_bias_force_without_control():
+    """The public actuator rule on the real scene (MuJoCo: Slurm): actions drive only the robot's actuators, so the dough's
+    cohesion and finger-stickiness actuators keep zero control and exert their constant bias force at load, after arm_target
+    and after reset."""
+    import mujoco
+    from pathlib import Path
+    from sim2sim.robots import actuators
+    from sim2sim.simulation import Simulation
+    sim = Simulation(Path("environments/panda_small/dough/scene.xml"), {"robot": "panda", "width": 64, "height": 48})
+    m = sim._model
+    robot = {m.actuator(name).id for name in [*actuators("panda"), "actuator8"]}  # arm and gripper
+    extra = [a for a in range(m.nu) if a not in robot]
+    assert len(extra) == m.nu - 8 > 100 and all(m.actuator_trntype[a] == mujoco.mjtTrn.mjTRN_BODY for a in extra)
+
+    def check():
+        mujoco.mj_forward(m, sim._data)
+        assert not sim._data.ctrl[extra].any()
+        assert np.array_equal(sim._data.actuator_force[extra], m.actuator_biasprm[extra, 0]) and (m.actuator_biasprm[extra, 0] > 0).all()
+    check()
+    sim.action({"op": "arm_target", "joint_targets": [0, 0, 0, -1.57079, 0, 1.57079, -.7853], "gripper_width_m": 0., "ticks": 50}, render=False)
+    check()
+    sim.action({"op": "reset"}, render=False)
+    check()

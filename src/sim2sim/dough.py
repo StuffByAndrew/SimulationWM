@@ -9,7 +9,8 @@ Measures of one reference state, on the target grid extended by whole cells over
 - cell height: the mean, over SAMPLES x SAMPLES points of the cell, of the highest dough sphere surface above the table top there
   (0 where no particle covers the point); a cell is occupied when particles cover at least FILLED of its points;
 - `iou`: occupied cells vs the target's nonzero cells (dough anywhere on the table counts);
-- `height_error_m`: mean |cell height - target height| over the union of occupied and target cells;
+- `height_error_m`: mean |cell height - target height| over the union of occupied and target cells; `height_within_diameter`:
+  the fraction of those cells within one particle diameter of the target height (the resolution the dough allows);
 - mass fractions (equal particles): `work_area` (centre over the marked square), `table` (elsewhere on the table), `off_table`
   (centre off the table footprint or below its top), `gripper` (carried: particles in contact components, gap contacts
   included, that touch the robot and no other body). Carried particles are left out of the height map.
@@ -85,6 +86,7 @@ def measure(points, carried, table, cell, target):
     n = len(points)
     return {"iou": float((occupied & wanted).sum() / union.sum()),
             "height_error_m": float(np.abs(h - goal)[union].mean()),
+            "height_within_diameter": float((np.abs(h - goal)[union] <= 2 * r).mean()),
             "work_area": float((in_area & ~carried).sum() / n), "table": float((on_table & ~in_area & ~carried).sum() / n),
             "off_table": float((~on_table & ~carried).sum() / n), "gripper": float(carried.sum() / n)}
 
