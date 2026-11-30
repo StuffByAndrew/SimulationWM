@@ -801,6 +801,22 @@ class Transport:
 
 
 PHASE_KEYS = {"explore_seconds", "task_seconds", "task", "task_resets", "task_reconstruction", "private"}
+# [harness] prompt = "minimal" (docs/protocol.md "Minimal prompt"): the harness's minimal texts for two-phase Panda skills runs. The
+# task then has no submission or evaluation and no robot fixture, and public_tool_config keeps only these settings.
+MINIMAL_PUBLIC_CONFIG = ("width", "height", "rgb", "depth", "calibration", "movable_camera", "default_ticks")
+# Its contracts that otherwise name worlds (the model sees them in the tools array and the first message).
+MINIMAL_SCHEMA = {"camera": {"pos": "[x,y,z] in meters, scene frame", "lookat": "[x,y,z] in meters, scene frame; up is +z",
+                             "effect": "re-aims the scene's camera and returns an observation; no physics time passes; the pose persists across resets",
+                             "limits": "each coordinate within +-4 m; pos and lookat at least 0.05 m apart"},
+                  "reset": "Restore the scene to its initial state; time is not refunded"}
+
+
+def minimal_prompt(config):
+    """True for [harness] prompt = "minimal"; an absent [harness] is the default prompt."""
+    harness = config.get("harness", {})
+    if harness not in ({}, {"prompt": "minimal"}):
+        raise RuntimeFailure('[harness] takes only prompt = "minimal"')
+    return bool(harness)
 
 
 def task_placement(table, seed):
@@ -1614,6 +1630,7 @@ def _run(config, supervisor, *, prepared_output=False, backend=None):
         return {"wall_elapsed": now - run_started - supervisor.held_seconds(), "active_elapsed": max(0., active)}
     sandbox = config["sandbox"]
     tools = enabled_tools(config)
+    minimal = minimal_prompt(config)
     if tools and backend is not None:
         raise RuntimeFailure("Optional agent tools are strict_oci only")
     sam3d_relay = None
@@ -1757,6 +1774,15 @@ def _run(config, supervisor, *, prepared_output=False, backend=None):
     public_config["timestep"] = float(sim._model.opt.timestep) if hasattr(sim, "_model") else float(sim_config.get("timestep", .002))
     public_config.setdefault("grasp_solref", [.01, 1])
     public_config.setdefault("grasp_solimp", [.9, .95, .001, .5, 2])
+    if minimal and not (backend is None and phases is not None and sim_config.get("reconstruction") is False and sim_config.get("robot") == "panda"
+                        and not realtime and tools == ("channel",) and not metrics and "submissions" not in limits and not config.get("continuation")
+                        and sim_config["rgb"] and sim_config["depth"] and sim_config["calibration"] and sim_config.get("movable_camera") is True
+                        and sim_config["resets"] and not phases["task_resets"] and sim_config.get("effort", True) and not sim_config["tactile"]
+                        and not sim_config.get("wrist_camera") and sim_config["reference_interaction"] and public_config["timestep"] == .002):
+        raise RuntimeFailure('[harness] prompt = "minimal" describes a strict two-phase Panda run: [phases] without task-phase resets, '
+                             '[simulation] robot = "panda", reconstruction = false, rgb, depth, calibration, movable_camera, effort, resets '
+                             'and reference interaction, no tactile, wrist camera or real time, a 0.002 s timestep, [tools] channel only, '
+                             'and no metrics, submission budget or continuation')
     manifest = json.loads(json.dumps(config))
     manifest["execution_mode"] = "strict_oci" if backend is None else "development_shared_filesystem"
     if backend is not None:
@@ -2032,7 +2058,7 @@ def _run(config, supervisor, *, prepared_output=False, backend=None):
                 save_checkpoint("reference", snapshot_simulation(sim), full_observation(sim), token=initial)
         supervisor.check()
         max_message = int(limits.get("max_message_bytes", 12 * 1024 * 1024))
-        robot_files = public_robot_files(source_root / "robot", sim_config["robot"]) if sim_config.get("robot") else None
+        robot_files = public_robot_files(source_root / "robot", sim_config["robot"]) if sim_config.get("robot") and not minimal else None
         if robot_files is not None:
             audit.record({"kind": "public_fixture", "path": PUBLIC_ROBOT if backend is None else "robot",
                           "files_sha256": {relative: hashlib.sha256(data).hexdigest() for relative, data in robot_files.items()}})
@@ -2066,7 +2092,7 @@ def _run(config, supervisor, *, prepared_output=False, backend=None):
                 "agent_model": config.get("agent_model") or config.get("inference", {}).get("model"),
                 "model_usage": {"tokens_available": backend is None},
                 "deadline_unix": time.time()+supervisor.remaining() if supervisor.deadline != float("inf") else None,
-                "task": config.get("task", "Reconstruct the observed scene as a MuJoCo XML project.") + "".join("\n" + AGENT_TOOLS[name][0] for name in tools),
+                "task": config.get("task", "Reconstruct the observed scene as a MuJoCo XML project.") + "".join("\n" + AGENT_TOOLS[name][0] for name in tools if not minimal),
                 "actions": ["observe", "grasp", "move", "release", "reset", "load_reconstruction", "submit", "inference", "progress", "finish"],
                 "worlds": {"default": "reference", "available": ["reference", "reconstruction"],
                            "reconstruction": "Load your own ZIP project independently of scoring; each world has independent state."},
@@ -2287,6 +2313,15 @@ def _run(config, supervisor, *, prepared_output=False, backend=None):
                                           "reconstruction, actions, worlds and a fresh observation of the reference world). The task "
                                           "statement is revealed only then. Physics ticks are never refunded."}
             audit.record({"kind": "phase_start", "phase": "explore", **clocks(), "world_ticks": dict(charged)})
+        if minimal:  # no submission or evaluation, no robot fixture, no run metadata, and only the settings to act and observe
+            task["actions"].remove("submit")
+            for key in ("submission", "public_robot_path", "execution_mode", "agent_model", "model_usage"):
+                del task[key]
+            del task["action_schema"]["submit"], task["budgets"]["submissions"]
+            task["public_tool_config"] = {key: public_config[key] for key in MINIMAL_PUBLIC_CONFIG}
+            assert task["action_schema"]["camera"].keys() == MINIMAL_SCHEMA["camera"].keys() and isinstance(task["action_schema"]["reset"], str)
+            task["action_schema"].update(MINIMAL_SCHEMA)
+            task["harness"] = {"prompt": "minimal"}
         with audit.reserve(len(json.dumps(task)) * 3 + 65536) as token:
             context["token"] = token
             transport.send(task, min(deadline, supervisor.deadline))
@@ -2331,7 +2366,8 @@ def _run(config, supervisor, *, prepared_output=False, backend=None):
                     raise RuntimeFailure("Shared cumulative physics tick budget exceeded")
                 if op not in ("observe", "move", "release", "arm_target", "hand_target", "release_carriage") and ticks:
                     raise RuntimeFailure("This operation does not accept ticks")
-                if op == "camera" and not sim_config.get("movable_camera") or op == "frames" and not realtime or op == "throw" and not launcher:
+                if op == "camera" and not sim_config.get("movable_camera") or op == "frames" and not realtime or op == "throw" and not launcher \
+                        or op == "submit" and "submit" not in task["actions"]:
                     raise RuntimeFailure("Unknown operation")
                 if realtime and not realtime_reconstruction and (op == "load_reconstruction" or world != "reference"):
                     raise RuntimeFailure("The real-time world has no reconstruction world")

@@ -1161,3 +1161,115 @@ class CableOCITests(unittest.TestCase):
         self.assertTrue(scores["status"] == "ok" and scores["pieces_correct"], scores)
         self.assertTrue(all(scores[k + "_mean_log_error"] < 1e-9 for k in cable.PROPERTIES), scores)
         print("cable: " + json.dumps(wrench))
+
+
+# The scripted model of the minimal-prompt run: one bash call that looks for the robot fixture and runs a code skill over the
+# controller channel, then begin_task, then finish (refused once by the finish guard), then finish.
+MINIMAL_SKILL = ("from sim2sim.client import Channel\n"
+                 "reply = Channel().request('arm_target', joint_targets=[0, 0, 0, -1.57079, 0, 1.57079, -0.7853], gripper_width_m=0.08, ticks=50)\n"
+                 "print('joints', len(reply['observation']['proprioception']['joint_positions_rad']))\n")
+MINIMAL_CALLS = [("bash", {"command": "cat > skill.py <<'EOF'\n" + MINIMAL_SKILL + "EOF\n(test -e /opt/public/robot && echo ROBOT_PRESENT) || echo "
+                                      "ROBOT_ABSENT; find /opt /workspace /tmp -name 'panda*.xml' 2>/dev/null; python3 skill.py"}),
+                 ("begin_task", {}), ("finish", {})]
+
+
+@unittest.skipUnless(os.environ.get("SIM2SIM_OCI_TEST") == "1", "requires explicit rootless OCI integration opt-in")
+class MinimalPromptOCITests(unittest.TestCase):
+    def test_minimal_two_phase_skills_run_end_to_end(self):
+        """The prepared wave-37 config ([harness] prompt = "minimal") end to end with the real harness in the agent image and a
+        scripted local model service (only the inference route and container sizes differ from the prepared config): the
+        model's first request carries exactly SYSTEM_MINIMAL, and neither it, the first user message nor the tools array names
+        MuJoCo, a submission or a reconstruction; the robot fixture is absent from the container; the code channel and the
+        task switch work. Saves the rendered first request as first-request.json beside the run."""
+        import base64, hashlib, http.server, importlib.util, re, tempfile, threading
+        from sim2sim.audit import read_audit
+        from sim2sim.experiments import prepare_experiment, start_experiment
+        root = Path(__file__).resolve().parents[1]
+        spec = importlib.util.spec_from_file_location("sandbox_agent", root / "examples/sandbox_agent.py")
+        agent = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(agent)
+        scratch = root / "experiments/validation/minimal-prompt" / ("oci-" + os.environ.get("SLURM_JOB_ID", "local") + "-" + uuid.uuid4().hex[:8])
+        prepared = prepare_experiment(root / "experiments/configs/wave37-20261129/w37-throw-skills-minimal-1.toml", scratch, "w37-throw-skills-minimal-1-oci")
+        seen = []
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_POST(self):
+                seen.append(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
+                name, args = MINIMAL_CALLS[min(len(seen), len(MINIMAL_CALLS)) - 1]
+                data = json.dumps({"model": "fake-minimal", "choices": [{"index": 0, "finish_reason": "tool_calls", "message": {
+                    "role": "assistant", "content": "Scripted step.", "tool_calls": [{"id": "call-%d" % len(seen), "type": "function",
+                                                                                       "function": {"name": name, "arguments": json.dumps(args)}}]}}],
+                    "usage": {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15}}).encode()
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+            def log_message(self, *args):
+                pass
+
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.shutdown)
+        record = Path(tempfile.mkdtemp()) / "service.json"  # owner-only directory and file, heartbeat kept fresh
+        stop = threading.Event()
+
+        def heartbeat():
+            while True:
+                record.write_text(json.dumps({"endpoint": "http://127.0.0.1:%d/v1/chat/completions" % server.server_port, "model": "fake-minimal",
+                                              "token": "local-test", "heartbeat_unix": time.time()}))
+                os.chmod(record, 0o600)
+                if stop.wait(20):
+                    return
+        threading.Thread(target=heartbeat, daemon=True).start()
+        self.addCleanup(stop.set)
+        while not record.exists():
+            time.sleep(.1)
+        run_dir = Path(prepared["run_dir"])
+        private = json.loads((run_dir / "config-private.json").read_text())
+        private["sandbox"].update(process_limit_backend=BACKEND, image=IMAGE, evaluator_image=EVALUATOR_IMAGE, memory="3g", cpus=2, pids=128,
+                                  worker={"memory": "2g", "cpus": 1})
+        private["inference"] = {"api": "local_openai", "endpoint": str(record), "model": "fake-minimal", "reasoning_effort": "medium",
+                                "max_output_tokens": 16384, "max_request_bytes": 12582912, "max_response_bytes": 1048576, "timeout_seconds": 60}
+        (run_dir / "config-private.json").write_text(json.dumps(private, indent=2))
+        status = start_experiment(prepared["id"], scratch, refresh_dashboard=False)
+        if status["status"] != "completed":
+            for log in run_dir.rglob("*.log"):
+                print(str(log.relative_to(run_dir)) + ":\n" + log.read_text(errors="replace"))
+        self.assertEqual((status["status"], status["result"]["status"], status["result"]["reason"]), ("completed", "finished", "agent_finish"), status)
+        termination = json.loads((run_dir / "termination.json").read_text())
+        self.assertEqual((termination["phases"]["reached"], termination["submissions"]), ("task", 0))
+        events = [event for _, event in read_audit(run_dir)]
+        self.assertFalse([event for event in events if event.get("kind") in ("public_fixture", "evaluation")])
+        wire = [e["payload"] for e in events if e.get("kind") == "boundary" and e["direction"] == "request" and e["payload"].get("op") == "inference"]
+        first = wire[0]
+        self.assertEqual(first["messages"][0], {"role": "system", "content": agent.SYSTEM_MINIMAL})
+        opening = first["messages"][1]["content"]
+        self.assertTrue(opening[0]["text"].startswith(private["task"] + "\n\n{\"actions\":") and opening[3]["type"] == "image_url", opening[0])
+        self.assertEqual([tool["name"] for tool in first["tools"]], list(agent.MINIMAL_TOOLS))
+        # The provider request the model receives: the host's transport note, then exactly SYSTEM_MINIMAL, the first user message
+        # and the same tools.
+        provider = seen[0]
+        systems = ["".join(part["text"] for part in m["content"]) for m in provider["messages"] if m["role"] == "system"]
+        self.assertEqual(systems[1:], [agent.SYSTEM_MINIMAL])
+        self.assertEqual([tool["function"] for tool in provider["tools"]], first["tools"])
+        shown = (agent.SYSTEM_MINIMAL + "".join(part.get("text", "") for part in opening)).lower()
+        self.assertEqual([word for word in ("mujoco", "mjcf", "scene.xml", "submit", "reconstruction") if word in shown], [])
+        self.assertEqual([word for word in agent.MINIMAL_FORBIDDEN if word in json.dumps(provider["tools"]).lower()], [])
+        result = "".join(part.get("text", "") for m in seen[1]["messages"][3:] for part in m["content"] if isinstance(m["content"], list))
+        self.assertIn("ROBOT_ABSENT", result)
+        self.assertIn("joints 7", result)
+        self.assertNotIn("panda.xml", result)
+        self.assertGreaterEqual(len(seen), 4)
+        # Rendered first request for review: images replaced by their size and hash (the first one saved beside it).
+        image = base64.b64decode(opening[3]["image_url"]["url"].split(",", 1)[1])
+        (scratch / "first-observation.png").write_bytes(image)
+        scrub = lambda value: json.loads(re.sub(r"data:image/png;base64,[A-Za-z0-9+/=]+", lambda match: "data:image/png;base64,<%d bytes, sha256 %s>" % (
+            len(base64.b64decode(match.group(0).split(",", 1)[1])), hashlib.sha256(base64.b64decode(match.group(0).split(",", 1)[1])).hexdigest()),
+            json.dumps(value)))
+        (scratch / "first-request.json").write_text(json.dumps({
+            "source": "prepared run %s (experiments/configs/wave37-20261129/w37-throw-skills-minimal-1.toml); only the inference route and "
+                      "container sizes were replaced for this scripted test" % prepared["id"],
+            "harness_request": {"system": first["messages"][0]["content"], "first_user_message": scrub(opening), "tools": first["tools"]},
+            "provider_request": scrub(provider)}, indent=1))
+        print("minimal prompt: first request saved to " + str(scratch / "first-request.json"))

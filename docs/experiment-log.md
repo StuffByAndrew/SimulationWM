@@ -6,6 +6,16 @@ details (batch JSON, reports) rather than copying them; never put private scores
 source values or parameter descriptions where an agent could read them. "Budget
 used" = native wall time ÷ wall limit. How to run experiments: [experiments.md](experiments.md).
 
+## 2026-11-30 — Wave 37 minimal-prompt skills arm prepared (not launched; texts under user review)
+- **Question:** does the w36 skills arm (A) behave differently when its harness no longer suggests MuJoCo models, a
+  scene.xml submission or the robot fixture? `[harness] prompt = "minimal"` (docs/protocol.md "Minimal prompt").
+- **Configs** `experiments/configs/wave37-20261129/w37-throw-skills-minimal-{1,2,3}.toml`: w36 skills k with the switch,
+  `[tools] channel` instead of `sequence`, no model constraints and no metrics; BYCOST, same seeds and phases.
+- **Validation:** unit job 64796310 (94 passed); image record `experiments/images/trusted-image-isolated-minimal.json` (build
+  64796809); OCI 64798761 (16 passed, 1 skipped: the separate tools-image opt-in), including the minimal end-to-end run
+  with a scripted local model; prepare-only smoke 64801441 (3 prepared). First request for review:
+  `experiments/validation/minimal-prompt/first-request.json`.
+
 ## 2026-11-29 — Waves 30 and 36, the 8 wave 33 reruns and w31b hand-spiky finished (all BYCOST)
 - **Wave 30 cable tangle:** all 6 completed with 2–3 submissions each (run clocks 220–234 min of 240). Scoring and
   analysis go to the analysis agent.

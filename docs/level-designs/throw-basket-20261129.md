@@ -128,3 +128,18 @@ period"; agents used only 29–98 min of the 3 h explore phase, so explore stays
   ball that ends in the basket; none if no hit) are co-primary. Secondary as before.
 - **Limitation:** lock-step physics is still deterministic, so once a throw program hits it repeats (the scripted throw lands
   10/10 at every placement); the small basket raises the cost of finding that program, not of repeating it.
+
+## Minimal-prompt skills arm: wave 37 (user, 2026-11-29; prepared, not launched)
+
+In waves 35/36 the skills arm (A) was nudged toward building MuJoCo models: the shared phases system prompt offers python3
+with mujoco "to build and simulate your own models", the task appended the Panda model constraints (a scene.xml ZIP), and the
+contract offered `submit`, the robot fixture (`public_robot_path`) and solver internals. Wave 37 reruns A with the minimal
+prompt (`[harness] prompt = "minimal"`, docs/protocol.md "Minimal prompt"): only the actions, observations, the arm
+controller, Python skills over the controller channel, and that it will throw the balls to targets. It is not told to avoid
+building a model either.
+
+- **Configs** `experiments/configs/wave37-20261129/w37-throw-skills-minimal-{1,2,3}.toml`: w36 skills k with `[harness]
+  prompt = "minimal"`, `[tools] channel` instead of `sequence`, `model_constraints = []`, `evaluation_metrics = []` (and no
+  `[evaluation.reconstruction]`), and the wave label and factor text. Same level, seeds, BYCOST key, phases and texts.
+- **Comparison:** the w36 skills arm differs in the prompt and tool set together (minimal texts, channel instead of
+  sequence, no submit/fixture), so w37 vs w36 A is a "harness framing" contrast, not a single-factor one.

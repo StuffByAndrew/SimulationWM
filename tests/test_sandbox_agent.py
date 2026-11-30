@@ -158,7 +158,7 @@ class Controller(Client):
             return {"ok": True, "submission": 1, "status": "ok"}
         if op == "finish":
             return {"ok": True, "status": "finished"}
-        return {"ok": True, "world": kwargs["world"], "observation": {"rgb": PNG, "time": .04, "grasped": False}, "remaining_ticks": None}
+        return {"ok": True, "world": kwargs.get("world", "reference"), "observation": {"rgb": PNG, "time": .04, "grasped": False}, "remaining_ticks": None}
 
 
 def test_harness_loop_bash_actions_guarded_finish(tmp_path):
@@ -522,3 +522,92 @@ def test_harness_aids_are_separate_switches(tmp_path):
     call("ledger", kind="anomaly", id="A1", status="resolved", evidence="latch modelled")
     assert "you have NOT validated" in call("finish")[0]["text"]
     assert json.loads((tmp_path / "LEDGER.json").read_text())["anomaly"][0]["status"] == "resolved"
+
+
+def test_default_prompts_and_messages_are_pinned(tmp_path):
+    """Every default-mode text, tool description and first message stays byte-identical (hashes taken before the minimal prompt)."""
+    import hashlib
+    names = ("SYSTEM", "COMPACT", "GUARD", "SYSTEM_PREDICTOR", "PREDICTOR_WORLDS", "REALTIME_RECONSTRUCTION", "SYSTEM_REALTIME", "COMPACT_PREDICTOR",
+             "GUARD_PREDICTOR", "SYSTEM_PHASES", "PHASES_WORLDS", "COMPACT_PHASES", "GUARD_PHASES", "PHASE_START", "PARAMETERS", "AIDS", "SKEPTIC",
+             "LEDGER_TOOL", "LOCAL", "PAUSABLE")
+    texts = json.dumps({name: getattr(agent, name) for name in names}, sort_keys=True)
+    assert hashlib.sha256(texts.encode()).hexdigest() == "c62a3eb7666a85557f1a15c7e17874ecf4ec823eba97d9215e014628b9e6f1eb"
+    for index, (cls, pinned) in enumerate(((Controller, "9a460a53616e941980967b761d327c6c44435764ee4417ef09fa90f0ca0bb7eb"),
+                                           (Phased, "c5959f82d7f758c72874b54ad6a728ea934586855b5f07be7cd2550fae460a61"))):
+        workspace = tmp_path / str(index)
+        loop = agent.Agent(cls([], now=lambda: 1000.), workspace=workspace, now=lambda: 1000.)
+        rendered = json.dumps([loop.system, loop.compact_text, loop.guard, loop.tools, loop.task_message], sort_keys=True)
+        assert hashlib.sha256(rendered.replace(str(workspace), "WS").encode()).hexdigest() == pinned
+
+
+class Minimal(Phased):
+    """A two-phase task with [harness] prompt = "minimal", shaped as the runtime sends it (Panda arm, one world, channel)."""
+    PHASE = {**Phased.PHASE, "task": "A basket is now in the scene.", "actions": ["observe", "arm_target", "camera", "inference", "progress", "finish"]}
+
+    def __init__(self, replies, now, socket_path):
+        super().__init__(replies, now)
+        wall = self.task["deadline_unix"] - now()
+        self.task = {"type": "task", "protocol": 1, "task": "Develop code skills.", "deadline_unix": self.task["deadline_unix"],
+                     "actions": ["observe", "arm_target", "camera", "reset", "inference", "progress", "begin_task", "finish"],
+                     "worlds": {"default": "reference", "available": ["reference"]},
+                     "action_schema": {"observe": {"ticks": "optional"}, "arm_target": {"joint_targets": "seven", "gripper_width_m": "width", "ticks": "n"},
+                                       "camera": {"pos": "[x,y,z]", "lookat": "[x,y,z]"}, "reset": "restore", "inference": {"messages": "m"},
+                                       "progress": {"text": "t"}, "begin_task": "end the explore phase", "finish": "end run"},
+                     "observation_contract": {"rgb": "PNG"}, "seconds_per_tick": .002,
+                     "public_tool_config": {"width": 4, "height": 4, "rgb": True, "depth": True, "calibration": True, "movable_camera": True, "default_ticks": 20},
+                     "inference": {"model": "m", "enabled": True},
+                     "budgets": {"wall_only": True, "active_seconds": None, "wall_seconds": wall, "remaining_wall_seconds": wall - .5},
+                     "phases": {"current": "explore", "explore_seconds": 2400, "task_seconds": 1200, "task_resets": False, "task_reconstruction": False,
+                                "protocol": "two phases"},
+                     "code_channel": {"path": socket_path, "ops": ["observe", "arm_target", "camera", "reset"]},
+                     "harness": {"prompt": "minimal"}, "observation": {"rgb": PNG, "time": 0.}}
+
+
+def test_harness_minimal_prompt_first_message_tools_channel_and_phase_switch(tmp_path):
+    socket_path = str(tmp_path / "controller.sock")
+    (tmp_path / "skill.py").write_text("from sim2sim.client import Channel\nreply = Channel(%r).request('arm_target', joint_targets=[0, 0, 0, -1.57, 0, 1.57, "
+                                       "-.78], gripper_width_m=.08, ticks=50)\nprint('skill', reply['ok'])\n" % socket_path)
+    (tmp_path / "project").mkdir()
+    (tmp_path / "project/scene.xml").write_text("<mujoco/>")  # never submitted: the minimal task has no submit
+    command = "PYTHONPATH=%s python3 skill.py" % (Path(agent.__file__).resolve().parents[1] / "src")
+    replies = [[("observe", {})], [("bash", {"command": command})], [("begin_task", {})], [("finish", {})], [("finish", {})]]
+    controller = Minimal(replies, lambda: 1000., socket_path)
+    loop = agent.Agent(controller, workspace=tmp_path, now=lambda: 1000.)
+    assert (loop.system, loop.compact_text, loop.guard) == (agent.SYSTEM_MINIMAL, agent.COMPACT_MINIMAL, agent.GUARD_PHASES)
+    loop.run()
+    assert [r["op"] for r in controller.requests if r["op"] not in ("inference", "progress")] == ["observe", "arm_target", "begin_task", "finish"]
+    assert [r for r in controller.requests if r["op"] == "arm_target"][0]["ticks"] == 50 and loop.channel_requests == 1
+    inferences = [r for r in controller.requests if r["op"] == "inference"]
+    first = inferences[0]
+    assert first["messages"][0] == {"role": "system", "content": agent.SYSTEM_MINIMAL}
+    expected = {"actions": ["observe", "arm_target", "camera", "reset", "begin_task", "finish"],
+                "action_schema": {"observe": {"ticks": "optional"}, "arm_target": {"joint_targets": "seven", "gripper_width_m": "width", "ticks": "n"},
+                                  "camera": {"pos": "[x,y,z]", "lookat": "[x,y,z]"}, "reset": "restore", "begin_task": "end the explore phase", "finish": "end run"},
+                "observation_contract": {"rgb": "PNG"}, "seconds_per_tick": .002, "phases": {"explore_seconds": 2400, "task_seconds": 1200},
+                "code_channel": {"path": socket_path, "ops": ["observe", "arm_target", "camera", "reset"]}, "remaining_wall_seconds": 3599}
+    content = first["messages"][1]["content"]
+    assert content[0]["text"] == "Develop code skills.\n\n" + json.dumps(expected, separators=(",", ":"))
+    assert json.loads(content[1]["text"])["observation"] == {"time": 0.} and content[2]["text"].startswith("rgb image (")
+    assert content[3]["type"] == "image_url" and len(content) == 4
+    assert [tool["name"] for tool in first["tools"]] == list(agent.MINIMAL_TOOLS)
+    descriptions = {tool["name"]: tool["description"] for tool in first["tools"]}
+    assert descriptions["view_image"] == "Show a PNG or JPEG file from the sandbox." and descriptions["bash"] == agent.LOCAL["bash"][0]
+    seen = (agent.SYSTEM_MINIMAL + content[0]["text"] + "".join(descriptions.values())).lower()
+    assert [word for word in ("mujoco", "mjcf", "scene.xml", "submit", "reconstruction") if word in seen] == []
+    assert [word for word in agent.MINIMAL_FORBIDDEN if word in json.dumps(first["tools"]).lower()] == []
+    tools = [m for m in inferences[-1]["messages"] if m["role"] == "tool"]
+    assert "skill True" in tools[1]["content"][0]["text"]
+    switch = tools[2]["content"]
+    statement = next(part["text"] for part in switch if part["type"] == "text" and part["text"].startswith(agent.PHASE_START_MINIMAL))
+    block = json.loads(statement[len(agent.PHASE_START_MINIMAL):])
+    assert tuple(block) == agent.MINIMAL_PHASE_BLOCK and block["actions"] == ["observe", "arm_target", "camera", "finish"]
+    assert block["task"] == "A basket is now in the scene." and "irreversibly ends the task phase" in tools[3]["content"][0]["text"]
+    assert [tool["name"] for tool in inferences[-1]["tools"]] == ["bash", "view_image", "observe", "arm_target", "camera", "finish"]
+    loop.summary = "Earlier work."
+    assert agent.PHASE_START_MINIMAL in loop.messages()[2]["content"]  # the statement survives compaction
+    stopped = agent.Agent(Minimal([], lambda: 1000., socket_path), workspace=tmp_path, now=lambda: 1000.)
+    stopped.run()  # budget stop with an unsubmitted project: nothing to submit in this mode
+    assert [r["op"] for r in stopped.client.requests if r["op"] not in ("inference", "progress")] == ["finish"]
+    for options in ({"aids": ["coverage"]}, {"bash_mode": "pausable"}):  # the minimal texts name exactly MINIMAL_TOOLS
+        with pytest.raises(AssertionError):
+            agent.Agent(Minimal([], lambda: 1000., socket_path), workspace=tmp_path, now=lambda: 1000., **options)
