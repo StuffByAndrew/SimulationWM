@@ -231,8 +231,9 @@ def family(run):
     m = re.match(r"w25-(hand-.+?)(-control)?-\d{8}-\d{3}$", run)
     if m:
         return f"w21-{m.group(1)}"
-    # later single-factor waves on existing levels: 31b (no resets), 33 (one harness aid each), 34 (real-time reference world)
-    m = re.match(r"(?:w31b-(.+)-noreset|w33-(.+)-(?:control|replay|ledger|skeptic|coverage|shortctx)|w34-(.+)-realtime)-\d{8}-\d{3}$", run)
+    # later single-factor waves on existing levels: 31b (no resets), 33 (one harness aid each), 34 (real-time reference world),
+    # 38 (summary compaction vs CLM self-edited context)
+    m = re.match(r"(?:w31b-(.+)-noreset|w33-(.+)-(?:control|replay|ledger|skeptic|coverage|shortctx)|w34-(.+)-realtime|w38-(.+)-(?:summary|clm))-\d{8}-\d{3}$", run)
     if m:
         level = next(g for g in m.groups() if g)
         return f"{LEVEL_ORIGIN[level]}-{level}"

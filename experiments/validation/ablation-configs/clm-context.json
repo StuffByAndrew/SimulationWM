@@ -1,0 +1,133 @@
+{
+ "title": "Wave 38 context management: the same level and config under two arms that differ only in the sandbox agent's command (Gemini 4 Neon, BYCOST, 4 h, strict runs, one run per cell): summary (model-written summary at 100K prompt tokens, latest 8 turns kept) and clm (the model edits its own context file within 100K). The clm arm started about 4 h after its summary pair. Wave 33 control: a second summary sample on an earlier image. Left: the summary run's first camera frame and settings. Each dot is a scored submission; the line holds its value until the next one.\nDotted line: truth (ratios) or no-mechanism error (1). Spring rows: submitted bodies heavier than 10x the hidden movable mass (a table) are excluded from part masses and shown as their own mass.",
+ "data": [
+  "/n/home00/aejxie/sim2sim/experiments/reports/results-w38-20261130/data.js"
+ ],
+ "frames": 1,
+ "conditions": [
+  {
+   "id": "summary",
+   "name": "summary (w38)",
+   "color": "#257de0"
+  },
+  {
+   "id": "clm",
+   "name": "CLM (w38)",
+   "color": "#f47230"
+  },
+  {
+   "id": "control",
+   "name": "summary (w33 control)",
+   "color": "#7a8aa0"
+  }
+ ],
+ "families": {
+  "tetra": [
+   [
+    "abs:com_excl_mm",
+    "COM error, table bodies excluded (mm)",
+    5.0,
+    "log"
+   ],
+   [
+    "r:mass:cluster",
+    "cluster mass ÷ true (table bodies excluded)",
+    0.1,
+    "ratio"
+   ],
+   [
+    "com_mm",
+    "COM error, evaluator (mm; includes table bodies)",
+    5.0,
+    "log"
+   ],
+   [
+    "abs:extra_mass",
+    "excluded table-body mass (kg)",
+    null,
+    "zero"
+   ]
+  ],
+  "marble": [
+   [
+    "traj_mm",
+    "composite COM path error, 4 throws (mm)",
+    5.0,
+    "log"
+   ],
+   [
+    "com_mm",
+    "COM error (mm)",
+    5.0,
+    "log"
+   ],
+   [
+    "r:mass",
+    "total mass ÷ true",
+    0.1,
+    "ratio"
+   ]
+  ],
+  "latch": [
+   [
+    "fp_rel",
+    "force-profile error ÷ true force",
+    0.2,
+    "log1"
+   ],
+   [
+    "chamfer_mm",
+    "stick shape, Chamfer (mm)",
+    2.0,
+    "log"
+   ]
+  ]
+ },
+ "rows": [
+  [
+   "Spring level,\nstiffness stated",
+   "tetra",
+   {
+    "summary": [
+     "w38-tetra-spring-k-summary-20261130-001"
+    ],
+    "clm": [
+     "w38-tetra-spring-k-clm-20261130-002"
+    ],
+    "control": [
+     "w33-tetra-spring-k-control-20261128-001"
+    ]
+   }
+  ],
+  [
+   "Sealed box, heavy ball",
+   "marble",
+   {
+    "summary": [
+     "w38-marble-heavy-hint-summary-20261130-001"
+    ],
+    "clm": [
+     "w38-marble-heavy-hint-clm-20261130-002"
+    ],
+    "control": [
+     "w33-marble-heavy-hint-control-20261128-002"
+    ]
+   }
+  ],
+  [
+   "Tunnel from outside:\npush-push latch",
+   "latch",
+   {
+    "summary": [
+     "w38-latch-out-summary-20261130-001"
+    ],
+    "clm": [
+     "w38-latch-out-clm-20261130-002"
+    ],
+    "control": [
+     "w33-latch-out-control-20261128-001"
+    ]
+   }
+  ]
+ ]
+}
