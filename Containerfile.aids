@@ -1,7 +1,8 @@
 # Derived agent image: the verified agent image of a base record (SIM2SIM_BASE_IMAGE_RECORD) with only examples/sandbox_agent.py
 # replaced; libraries, the evaluator image and every other file are unchanged. Used for the wave-33 replay arm (base
 # trusted-image-isolated-aids.json -> trusted-image-isolated-aids-replay.json) and the wave-38 CLM context arm (base
-# trusted-image-isolated-minimal.json -> trusted-image-isolated-clm.json). Build with
+# trusted-image-isolated-minimal.json -> trusted-image-isolated-clm.json) and the wave-41 world-model arms (base
+# trusted-image-isolated-finite.json -> trusted-image-isolated-jepa.json). Build with
 # SIM2SIM_CONTAINERFILE=Containerfile.aids SIM2SIM_BASE_IMAGE_RECORD=<base record> SIM2SIM_TRUSTED_IMAGE_RECORD=<new record>
 # sbatch scripts/build-image.slurm
 FROM localhost/sim2sim-agent:latest

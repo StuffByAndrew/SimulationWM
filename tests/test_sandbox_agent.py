@@ -696,3 +696,72 @@ def test_harness_clm_context_mode_edits_rolls_back_and_nudges(tmp_path):
     assert loop.messages()[2]["content"].startswith("Context rollbacks (harness notice)")
     with pytest.raises(AssertionError):
         agent.Agent(Controller([], now=lambda: 1000.), workspace=tmp_path, context="clm", bash_mode="pausable", now=lambda: 1000.)
+
+
+def test_harness_jepa_code_cycle_refuses_until_encoder_and_rescores(tmp_path, monkeypatch):
+    """--jepa code: every reference action is wrapped by encode-before, act, encode-after and a dynamics.py prediction."""
+    monkeypatch.setattr(agent, "JEPA_PYTHON", sys.executable)
+    class Clock(Controller):  # each reference action advances the reference clock by 0.04 s
+        def request(self, op, **kwargs):
+            reply = super().request(op, **kwargs)
+            if "observation" in reply and kwargs.get("world") == "reference":
+                self.t = getattr(self, "t", 0.) + .04
+                reply["observation"]["time"] = self.t
+            return reply
+    controller = Clock([], now=lambda: 1000.)
+    controller.task["actions"].insert(4, "sequence")
+    controller.task["action_schema"]["sequence"] = {"steps_file": "path"}
+    loop = agent.Agent(controller, workspace=tmp_path, jepa="code", now=lambda: 1000.)
+    assert loop.system == agent.SYSTEM + agent.JEPA_TEXT["code"] and "jepa_eval" in loop.schemas
+    call = lambda name, **args: loop.execute({"id": "c", "name": name, "arguments": json.dumps(args)})[0]
+    assert call("observe", world="reference", ticks=2)[0]["text"].startswith("ERROR: world-model cycle: the action was not executed")
+    assert [r["op"] for r in controller.requests if r["op"] != "progress"] == []  # refused before reaching the controller
+    jepa = tmp_path / "jepa"
+    (jepa / "encoder.py").write_text("import json, sys\nobs = json.load(open(sys.argv[1]))\n"
+                                     "json.dump([{'t': [o['time'], 's'], 'images': [len(o['images']), 'count']} for o in obs], open(sys.argv[2], 'w'))\n")
+    text = call("observe", world="reference", ticks=2)[-1]["text"]
+    assert "World-model cycle 1 (episode 1): before: images 1 count, t 0 s" in text and "No prediction: /workspace/jepa/dynamics.py does not exist" in text
+    (jepa / "dynamics.py").write_text("import json, sys\nitems = json.load(open(sys.argv[1]))\n"
+                                      "json.dump([{'t': [i['state']['t'][0] + 0.03, 's']} for i in items], open(sys.argv[2], 'w'))\n")
+    (tmp_path / "steps.json").write_text(json.dumps([{"op": "observe", "ticks": 1}, {"op": "observe", "ticks": 1}]))
+    text = call("sequence", world="reference", steps_file=str(tmp_path / "steps.json"))[-1]["text"]
+    assert "predicted - encoded: t -0.05 s" in text  # predicted 0.04 + 0.03 against 0.12 after two steps
+    call("observe", world="reconstruction")  # not a reference action: no cycle
+    call("reset", world="reference")  # a reset is an episode boundary, not a transition
+    transitions = [json.loads(line) for line in (jepa / "transitions.jsonl").read_text().splitlines()]
+    assert [t["action"]["op"] for t in transitions] == ["observe", "sequence"] and len(transitions[1]["action"]["steps"]) == 2
+    assert transitions[0]["predicted"] is None and transitions[1]["predicted"] == {"t": [pytest.approx(.07), "s"]}
+    report = loop.jepa_eval()
+    assert report.startswith("jepa_eval: 2 transitions, 3 observations re-encoded; 2 transitions predicted.") and "t: rms error" in report
+    assert "Encoder check against your own model: skipped" in report
+    (jepa / "encoder.py").write_text("print('broken')\n")  # writes no OUT.json: the next reference action is refused again
+    assert call("observe", world="reference")[0]["text"].startswith("ERROR: world-model cycle")
+
+
+def test_harness_jepa_mjcf_world_model_replays_episode_and_checks_encoder(tmp_path, monkeypatch):
+    """--jepa mjcf: the agent's MuJoCo project is the world model, read through its state.py get_state; jepa_eval also checks the
+    encoder on observations rendered from that model."""
+    monkeypatch.setattr(agent, "JEPA_PYTHON", sys.executable)
+    controller = Controller([], now=lambda: 1000.)
+    controller.task["public_tool_config"] = {"width": 160, "height": 120, "depth": True, "default_ticks": 20, "timestep": .002,
+                                             "grasp_solref": [.01, 1], "grasp_solimp": [.9, .95, .001, .5, 2]}
+    loop = agent.Agent(controller, workspace=tmp_path, jepa="mjcf", now=lambda: 1000.)
+    assert loop.system == agent.SYSTEM + agent.JEPA_TEXT["mjcf"] and (tmp_path / "jepa/mjcf_world.py").read_text() == agent.JEPA_MJCF_HELPER
+    scene = Path(__file__).resolve().parents[1] / "environments/blocks/scene.xml"
+    from sim2sim.simulation import Simulation
+    probe = Simulation(scene, dict(controller.task["public_tool_config"], camera="fixed"))
+    pixel = next([u, v] for v in range(0, 120, 4) for u in range(0, 160, 4) if probe._raycast([u, v]) is not None)  # a movable block
+    probe.close()
+    jepa = tmp_path / "jepa"
+    (jepa / "encoder.py").write_text("import json, sys\nobs = json.load(open(sys.argv[1]))\njson.dump([{'z': [0.5, 'm']} for o in obs], open(sys.argv[2], 'w'))\n")
+    (jepa / "state.py").write_text("def get_state(model, data):\n    return {'z': [float(data.qpos[2]), 'm']}\n")
+    (tmp_path / "project").mkdir()
+    (tmp_path / "project/scene.xml").write_text(scene.read_text())
+    call = lambda name, **args: loop.execute({"id": "c", "name": name, "arguments": json.dumps(args)})[0]
+    assert "No prediction: no reconstruction has been loaded yet" in call("grasp", world="reference", pixel=pixel)[-1]["text"]
+    call("load_reconstruction")
+    text = call("move", world="reference", displacement=[0, 0, .05], ticks=50)[-1]["text"]
+    assert "predicted: z" in text and "predicted - encoded: z" in text, text
+    report = loop.jepa_eval()
+    assert "2 transitions predicted." in report and "z: rms error" in report, report
+    assert "Encoder check against your own model (2 rendered observations at known states" in report and "z: rms" in report, report

@@ -222,6 +222,97 @@ Context management
 - Each turn reports your context size once it grows. If the context exceeds the limit, the newest turns are rolled back until it fits, and a notice lists the commands whose results were dropped."""
 
 
+# World-model protocol (--jepa code|mjcf), after joint-embedding predictive architectures: the agent writes an encoder from an
+# observation to a low-dimensional physical state and a world model of how that state changes under its actions; around every
+# reference-world action the harness encodes the observation before and after it, predicts the after-state, and records the
+# transition; jepa_eval re-scores everything with the current code. "code": the world model is the agent's dynamics.py;
+# "mjcf": it is the agent's MuJoCo project, replayed through the episode in a local copy of the reconstruction world and read by
+# its state.py get_state.
+JEPA_DIR = "jepa"
+JEPA_PYTHON = "python3"  # the sandbox interpreter that runs the agent's scripts and the helper
+JEPA_SECONDS = 120  # per encoder or world-model call within a cycle; jepa_eval allows five times this
+JEPA_COMMON = """
+
+World-model protocol (enforced by the harness)
+- Learn this scene the way a joint-embedding predictive model learns: an encoder maps each observation to a low-dimensional physical state, and a world model predicts how that state changes under an action. Both are judged by how well the predicted state matches the encoder's state of the next observation.
+- Encoder: /workspace/jepa/encoder.py, run as `python3 encoder.py IN.json OUT.json`. IN.json holds a JSON list of observations; each is the controller's observation without images, plus `images`, the paths of its saved PNG images. OUT.json must receive a JSON list with one state per observation: an object mapping each state variable's name to [value, unit], for physical quantities such as {"stick_y": [0.12, "m"], "plunger_engaged": [1, "flag"]}. Choose variables that capture what matters for the scene's behaviour. Every reference-world action is refused until this script exists and works on the current observation.
+- Cycle: around every reference-world action (except reset), the harness encodes the observation before and after the action, predicts the after-state with your world model, appends the transition to /workspace/jepa/transitions.jsonl and reports the encoded and predicted states and their differences in the action's result.
+- jepa_eval re-runs your current encoder and world model over every recorded transition and reports per-variable errors. If /workspace/jepa/state.py defines get_state(model, data) (returning a state in the encoder's format from a MuJoCo model and data) and you have loaded a reconstruction, it also checks the encoder against observations rendered from your own model, where the true state is known.
+- Between cycles, improve the encoder and the world model with the evidence the transitions give you. Your submitted MuJoCo project is still what the hidden tests evaluate."""
+JEPA_TEXT = {
+    "code": JEPA_COMMON + """
+- World model: /workspace/jepa/dynamics.py, run as `python3 dynamics.py IN.json OUT.json`. IN.json holds a JSON list of {"state": ..., "action": ...}, where an action is the action's arguments with its "op" (a sequence is {"op": "sequence", "steps": [...]}). OUT.json must receive the list of predicted next states. Write it as code: rules, equations or fitted functions of the state and the action.""",
+    "mjcf": JEPA_COMMON + """
+- World model: your MuJoCo project. /workspace/jepa/state.py must define get_state(model, data). The harness replays the current episode's recorded actions, including this one, in a local copy of the reconstruction world (the same simulation code and settings as the reconstruction world), loaded from the project directory you most recently passed to load_reconstruction as its files are at prediction time, then calls get_state to read the predicted state. Improving the world model means improving your project."""}
+JEPA_EVAL_TOOL = ("Re-run your current encoder and world model over every recorded reference-world transition and report per-variable "
+                  "prediction errors; with /workspace/jepa/state.py and a loaded reconstruction, also check the encoder against "
+                  "observations rendered from your own MuJoCo model at known states.", {}, [])
+JEPA_MJCF_HELPER = '''"""Harness helper (world-model protocol): replay recorded reference episodes in a local copy of the reconstruction world and read
+your get_state at marked steps, optionally saving the rendered observation there. Usage: python3 mjcf_world.py JOB.json OUT.json"""
+import base64
+import importlib.util
+import json
+import sys
+from pathlib import Path
+
+from sim2sim.candidate_worker import public_observation
+from sim2sim.simulation import Simulation
+
+IMAGE_KEYS = ("rgb", "depth", "wrist_rgb", "wrist_depth")
+job = json.loads(Path(sys.argv[1]).read_text())
+spec = importlib.util.spec_from_file_location("agent_state", job["state_py"])
+agent_state = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(agent_state)
+results = []
+for number, episode in enumerate(job["episodes"]):
+    sim = Simulation(Path(job["project"]) / job["entrypoint"], job["config"])
+    out = {"states": {}, "renders": {}, "error": None}
+    try:
+        if episode.get("camera"):
+            sim.action(dict(episode["camera"], op="camera"), render=False)
+        marks, renders, steps = set(episode["marks"]), set(episode.get("render", [])), episode["steps"]
+        for index in range(len(steps) + 1):
+            if index in marks or index in renders:
+                out["states"][index] = agent_state.get_state(sim._model, sim._data)
+            if index in renders:
+                observation = public_observation(sim.observe(), job["config"])
+                images = {}
+                for key in IMAGE_KEYS:
+                    if isinstance(observation.get(key), str):
+                        path = Path(job["render_dir"]) / ("%d-%d-%s.png" % (number, index, key))
+                        path.write_bytes(base64.b64decode(observation.pop(key)))
+                        images[key] = str(path)
+                record = {k: v for k, v in observation.items() if not k.endswith("_format")}
+                record["images"] = images
+                out["renders"][index] = record
+            if index < len(steps):
+                sim.action(dict(steps[index]), render=False)
+    except Exception as exc:
+        out["error"] = "%s: %s" % (type(exc).__name__, str(exc)[:300])
+    finally:
+        sim.close()
+    results.append(out)
+Path(sys.argv[2]).write_text(json.dumps(results))
+'''
+
+
+def valid_states(states, count):
+    """A list of count states, each {name: [number, unit]}; returns an error text or None."""
+    if not (isinstance(states, list) and len(states) == count):
+        return "expected a JSON list of %d states" % count
+    for state in states:
+        if not (isinstance(state, dict) and state and all(isinstance(k, str) and isinstance(v, list) and len(v) == 2 and isinstance(v[0], (int, float))
+                                                           and not isinstance(v[0], bool) and isinstance(v[1], str) for k, v in state.items())):
+            return "each state must be a nonempty object mapping a name to [number, unit]"
+    return None
+
+
+def state_text(state, limit=24):
+    items = sorted(state.items())
+    shown = ", ".join("%s %.4g %s" % (name, value, unit) for name, (value, unit) in items[:limit])
+    return shown + (", ... (%d more)" % (len(items) - limit) if len(items) > limit else "")
+
+
 def numeric_fields(observation):
     """{path: value} of every numeric (and boolean) leaf of a public observation, without images, formats, clocks or calibration."""
     out = {}
@@ -550,8 +641,11 @@ class ControllerChannel:
 
 class Agent:
     def __init__(self, client, workspace="/workspace", compact_tokens=100000, keep_turns=8, max_images=12,
-                 reserve_seconds=360, output_chars=16000, keep_image_files=400, bash_mode="timeout", aids=(), context="summary", now=time.time):
+                 reserve_seconds=360, output_chars=16000, keep_image_files=400, bash_mode="timeout", aids=(), context="summary", jepa=None,
+                 now=time.time):
         self.client, self.task, self.now = client, client.task, now
+        assert jepa in (None, "code", "mjcf") and not (jepa and ("phases" in self.task or "realtime" in self.task or minimal(self.task))), jepa
+        self.jepa = jepa
         assert set(aids) <= set(AIDS) and not (aids and minimal(self.task)), aids
         self.aids = set(aids)
         assert self.task["inference"]["enabled"], "The host inference broker is not configured"
@@ -572,7 +666,7 @@ class Agent:
         local = PAUSABLE if bash_mode == "pausable" else LOCAL
         if minimal(self.task):
             local = {**local, "view_image": (VIEW_IMAGE_MINIMAL,) + local["view_image"][1:]}
-        self.local = {**local, "ledger": LEDGER_TOOL} if "ledger" in self.aids else local
+        self.local = {**local, **({"ledger": LEDGER_TOOL} if "ledger" in self.aids else {}), **({"jepa_eval": JEPA_EVAL_TOOL} if jepa else {})}
         self.tools = tool_schemas(self.task, self.local)
         # SYSTEM_MINIMAL names exactly these tools and the tick length, and the tools array stays free of MINIMAL_FORBIDDEN.
         assert not minimal(self.task) or ([tool["name"] for tool in self.tools] == list(MINIMAL_TOOLS) and self.task["seconds_per_tick"] == .002
@@ -581,6 +675,13 @@ class Agent:
         self.phase_text = None  # the task-phase statement block, kept in the summary message after compaction
         self.retired = None  # tools the explore phase offered and the task phase does not (history may still name them)
         self.system, self.compact_text, self.guard = prompts(self.task)
+        self.transitions, self.ref_obs, self.ref_obs_file, self.loaded = [], self.task["observation"], None, None
+        if jepa:
+            self.system += JEPA_TEXT[jepa]
+            self.jepa_dir = self.workspace / JEPA_DIR
+            for folder in ("obs", "renders", "io"):
+                (self.jepa_dir / folder).mkdir(parents=True, exist_ok=True)
+            (self.jepa_dir / "mjcf_world.py").write_text(JEPA_MJCF_HELPER)
         if self.aids:
             self.system += "\n\nHarness aids\n" + "\n".join(AIDS[aid] for aid in AIDS if aid in self.aids)
         assert context in ("summary", "clm"), context
@@ -860,6 +961,10 @@ class Agent:
                 return self.finish()
             if name == "sam3d":
                 return [text(self.sam3d(args))], False
+            if name == "jepa_eval":
+                return [text(self.jepa_eval())], False
+            if self.jepa and name in SEQUENCE_OPS + ("sequence",) and name != "reset" and args.get("world") == "reference":
+                return self.jepa_cycle(name, args), False
             if name == "sequence":
                 return self.sequence(args), False
             if name == "ledger":
@@ -879,6 +984,7 @@ class Agent:
                 else:
                     load = dict(entrypoint=args.get("entrypoint", "scene.xml"), camera=args.get("camera", "fixed"))
                     response = self.client.load_reconstruction(project, **load)
+                    self.loaded = (project, load)
                     if "replay" in self.aids:
                         report, response = self.replay(project, load, response)
                         extra.append(text(report))
@@ -889,6 +995,189 @@ class Agent:
             return self.render(response, args.get("world", "reconstruction" if name == "load_reconstruction" else "reference")) + extra, False
         except (RuntimeError, ValueError, OSError) as exc:
             return [text("ERROR: %s" % exc)], False
+
+    def jepa_obs_file(self, observation):
+        """The world-model record of an observation: its non-image fields plus the paths of its images, saved under jepa/obs."""
+        index = len(list((self.jepa_dir / "obs").glob("*.json"))) + 1
+        record, images = {k: v for k, v in observation.items() if k not in IMAGE_KEYS and not k.endswith("_format")}, {}
+        for key in IMAGE_KEYS:
+            if isinstance(observation.get(key), str):
+                path = self.jepa_dir / "obs" / ("%05d-%s.png" % (index, key))
+                path.write_bytes(base64.b64decode(observation[key], validate=True))
+                images[key] = str(path)
+        record["images"] = images
+        path = self.jepa_dir / "obs" / ("%05d.json" % index)
+        path.write_text(json.dumps(record))
+        return str(path)
+
+    def jepa_run(self, argv, payload, timeout):
+        """Run an agent or helper script on a JSON payload; returns (output, None) or (None, error text)."""
+        io = self.jepa_dir / "io"
+        (io / "in.json").write_text(json.dumps(payload))
+        (io / "out.json").unlink(missing_ok=True)
+        process = subprocess.Popen(argv + [str(io / "in.json"), str(io / "out.json")], cwd=self.workspace, stdin=subprocess.DEVNULL,
+                                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True,
+                                   env={**os.environ, "HOME": str(self.workspace), "MPLBACKEND": "Agg"})
+        try:
+            log = process.communicate(timeout=timeout)[0].decode(errors="replace")
+        except subprocess.TimeoutExpired:
+            os.killpg(process.pid, signal.SIGKILL)
+            process.communicate()
+            return None, "%s timed out after %d s" % (Path(argv[-1]).name, timeout)
+        if process.returncode != 0 or not (io / "out.json").is_file():
+            return None, "%s exited %d: %s" % (Path(argv[-1]).name, process.returncode, log[-1500:])
+        try:
+            return json.loads((io / "out.json").read_text()), None
+        except ValueError as exc:
+            return None, "%s wrote invalid JSON: %s" % (Path(argv[-1]).name, exc)
+
+    def jepa_encode(self, files, timeout=JEPA_SECONDS):
+        """States of the observation records in files, from the agent's encoder.py; (states, None) or (None, error)."""
+        if not (self.jepa_dir / "encoder.py").is_file():
+            return None, "/workspace/jepa/encoder.py does not exist"
+        states, error = self.jepa_run([JEPA_PYTHON, str(self.jepa_dir / "encoder.py")], [json.loads(Path(f).read_text()) for f in files], timeout)
+        if error is None and valid_states(states, len(files)):
+            error = "encoder.py: " + valid_states(states, len(files))
+        return (None, error) if error else (states, None)
+
+    def jepa_world(self, episodes, timeout=JEPA_SECONDS):
+        """Run the MuJoCo world-model helper on [{steps, marks, render, camera}]; (results, None) or (None, error)."""
+        if not (self.jepa_dir / "state.py").is_file():
+            return None, "/workspace/jepa/state.py does not exist"
+        if self.loaded is None:
+            return None, "no reconstruction has been loaded yet"
+        (project, load) = self.loaded
+        job = {"project": str(project), "entrypoint": load["entrypoint"], "config": dict(self.task["public_tool_config"], camera=load["camera"]),
+               "state_py": str(self.jepa_dir / "state.py"), "render_dir": str(self.jepa_dir / "renders"), "episodes": episodes}
+        return self.jepa_run([JEPA_PYTHON, str(self.jepa_dir / "mjcf_world.py")], job, timeout)
+
+    def jepa_predict(self, transitions, timeout=JEPA_SECONDS):
+        """Predicted after-states of transitions [{before, action, episode, end}] by the world model; (states or None each, error)."""
+        if self.jepa == "code":
+            if not (self.jepa_dir / "dynamics.py").is_file():
+                return [None] * len(transitions), "/workspace/jepa/dynamics.py does not exist"
+            states, error = self.jepa_run([JEPA_PYTHON, str(self.jepa_dir / "dynamics.py")],
+                                          [{"state": t["before"], "action": t["action"]} for t in transitions], timeout)
+            if error is None and valid_states(states, len(transitions)):
+                error = "dynamics.py: " + valid_states(states, len(transitions))
+            return ([None] * len(transitions), error) if error else (states, None)
+        by_episode = {}
+        for t in transitions:
+            by_episode.setdefault(t["episode"], []).append(t["end"])
+        episodes = [next(e for e in self.episodes if e["id"] == number) for number in by_episode]
+        results, error = self.jepa_world([{"steps": [dict(s["args"], op=s["op"]) for s in e["steps"]], "marks": by_episode[e["id"]],
+                                           "camera": e["camera"]} for e in episodes], timeout)
+        if error:
+            return [None] * len(transitions), error
+        lookup = {(e["id"], int(k)): v for e, r in zip(episodes, results) for k, v in r["states"].items()}
+        problems = [r["error"] for r in results if r["error"]]
+        states = [lookup.get((t["episode"], t["end"])) for t in transitions]
+        invalid = [s for s in states if s is not None and valid_states([s], 1)]
+        return [s if s is not None and not valid_states([s], 1) else None for s in states], \
+            "; ".join(problems + (["get_state: " + valid_states(invalid[:1], 1)] if invalid else [])) or None
+
+    def jepa_cycle(self, name, args):
+        """One world-model cycle around a reference-world action: encode before, act, encode after, predict, record, report."""
+        if self.ref_obs_file is None:
+            self.ref_obs_file = self.jepa_obs_file(self.ref_obs)
+        before_file = self.ref_obs_file
+        before, error = self.jepa_encode([before_file])
+        if error:
+            return [text("ERROR: world-model cycle: the action was not executed because the encoder failed on the current observation "
+                         "(%s): %s" % (before_file, error))]
+        episode, start = self.episodes[-1], len(self.episodes[-1]["steps"])
+        parts = self.sequence(args) if name == "sequence" else self.act(name, args)
+        if len(episode["steps"]) == start or self.episodes[-1] is not episode:
+            return parts + [text("World-model cycle: no transition was recorded (the action did not execute, or it included a reset).")]
+        steps = episode["steps"][start:]
+        action = {"op": "sequence", "steps": [dict(s["args"], op=s["op"]) for s in steps]} if name == "sequence" else dict(steps[0]["args"], op=name)
+        self.ref_obs_file = after_file = self.jepa_obs_file(self.ref_obs)
+        after, error = self.jepa_encode([after_file])
+        transition = {"cycle": len(self.transitions) + 1, "episode": episode["id"], "end": len(episode["steps"]), "action": action,
+                      "before_obs": before_file, "after_obs": after_file, "before": before[0], "after": after[0] if after else None}
+        lines = ["World-model cycle %d (episode %d): before: %s" % (transition["cycle"], episode["id"], state_text(before[0]))]
+        if error:
+            lines.append("The encoder failed on the new observation (%s): %s" % (after_file, error))
+        else:
+            lines.append("after (encoded): %s" % state_text(after[0]))
+            predicted, problem = self.jepa_predict([transition])
+            transition["predicted"] = predicted[0]
+            if predicted[0] is None:
+                lines.append("No prediction: %s" % problem)
+            else:
+                common = sorted(predicted[0].keys() & after[0].keys())
+                lines.append("predicted: %s" % state_text(predicted[0]))
+                lines.append("predicted - encoded: %s%s" % (", ".join("%s %+.4g %s" % (k, predicted[0][k][0] - after[0][k][0], after[0][k][1]) for k in common[:24]),
+                                                           "" if common else "no common variables"))
+        self.transitions.append(transition)
+        with open(self.jepa_dir / "transitions.jsonl", "a") as handle:
+            handle.write(json.dumps(transition) + "\n")
+        return parts + [text("\n".join(lines))]
+
+    def act(self, name, args):
+        """A physical controller action, recorded and rendered (the generic controller path of execute)."""
+        response = self.client.request(name, **args)
+        self.record(args.get("world", "reference"), name, args, response)
+        return self.render(response, args.get("world", "reference"))
+
+    def jepa_eval(self):
+        """Re-score every recorded transition with the current encoder and world model, and check the encoder on own renders."""
+        if not self.transitions:
+            return "No reference-world transition has been recorded yet."
+        files = sorted({t["before_obs"] for t in self.transitions} | {t["after_obs"] for t in self.transitions})
+        states, error = self.jepa_encode(files, 5 * JEPA_SECONDS)
+        if error:
+            return "jepa_eval: the encoder failed: %s" % error
+        encoded = dict(zip(files, states))
+        rescored = [dict(t, before=encoded[t["before_obs"]], after=encoded[t["after_obs"]]) for t in self.transitions]
+        predicted, problem = self.jepa_predict(rescored, 5 * JEPA_SECONDS)
+        errors = {}
+        for t, p in zip(rescored, predicted):
+            for k in (p.keys() & t["after"].keys()) if p else ():
+                errors.setdefault(k, []).append(p[k][0] - t["after"][k][0])
+        units = {k: v[1] for s in states for k, v in s.items()}
+        values = {}
+        for s in states:
+            for k, v in s.items():
+                values.setdefault(k, []).append(v[0])
+        spread = {k: (max(v) - min(v)) for k, v in values.items()}
+        lines = ["jepa_eval: %d transitions, %d observations re-encoded; %d transitions predicted%s." % (
+            len(rescored), len(files), sum(p is not None for p in predicted), "" if not problem else " (" + problem[:400] + ")")]
+        lines += ["  %s: rms error %.4g %s over %d transitions (range of the encoded values %.4g)" % (k, (sum(e * e for e in v) / len(v)) ** .5,
+                  units.get(k, ""), len(v), spread.get(k, 0.)) for k, v in sorted(errors.items())]
+        ground = self.jepa_ground()
+        return "\n".join(lines + [ground])
+
+    def jepa_ground(self):
+        """The encoder against observations rendered from the agent's own model at states get_state reports (up to 12 points)."""
+        if not (self.jepa_dir / "state.py").is_file() or self.loaded is None:
+            return "Encoder check against your own model: skipped (needs /workspace/jepa/state.py and a loaded reconstruction)."
+        marks = [(t["episode"], t["end"]) for t in self.transitions][-12:]
+        episodes = sorted({e for e, _ in marks})
+        chosen = [next(e for e in self.episodes if e["id"] == number) for number in episodes]
+        results, error = self.jepa_world([{"steps": [dict(s["args"], op=s["op"]) for s in e["steps"]], "marks": [], "camera": e["camera"],
+                                           "render": [end for number, end in marks if number == e["id"]]} for e in chosen], 5 * JEPA_SECONDS)
+        if error:
+            return "Encoder check against your own model failed: %s" % error
+        truths, files = [], []
+        for result in results:
+            for index, record in result["renders"].items():
+                path = self.jepa_dir / "renders" / ("render-%d-%s.json" % (len(files), index))
+                path.write_text(json.dumps(record))
+                files.append(str(path))
+                truths.append(result["states"][index])
+        if not files:
+            return "Encoder check against your own model: no rendered observation (%s)." % "; ".join(r["error"] for r in results if r["error"])
+        states, error = self.jepa_encode(files, 5 * JEPA_SECONDS)
+        if error:
+            return "Encoder check against your own model: the encoder failed on rendered observations: %s" % error
+        errors = {}
+        for truth, state in zip(truths, states):
+            for k in truth.keys() & state.keys():
+                errors.setdefault(k, []).append(state[k][0] - truth[k][0])
+        return "Encoder check against your own model (%d rendered observations at known states; encoded minus get_state):\n%s" % (
+            len(files), "\n".join("  %s: rms %.4g over %d" % (k, (sum(e * e for e in v) / len(v)) ** .5, len(v)) for k, v in sorted(errors.items()))
+            or "  no common variables between get_state and the encoder")
 
     def finish(self):
         left = self.left()
@@ -913,10 +1202,12 @@ class Agent:
         return args["ticks"] if isinstance(args.get("ticks"), int) else self.default_ticks if op in ("move", "hand_target", "arm_target") else 0
 
     def record(self, world, op, args, response):
-        """Log a physical action that the controller executed (for the replay, coverage and skeptic aids only)."""
-        if not self.aids & {"replay", "coverage", "skeptic"}:
+        """Log a physical action that the controller executed (for the replay, coverage and skeptic aids and the world-model protocol)."""
+        if not (self.aids & {"replay", "coverage", "skeptic"} or self.jepa):
             return
         args = {key: value for key, value in args.items() if key != "world"}
+        if world == "reference" and isinstance(response.get("observation"), dict):
+            self.ref_obs, self.ref_obs_file = response["observation"], None  # the latest reference observation, with its images
         if op == "camera":
             self.camera_pose[world] = {"pos": args["pos"], "lookat": args["lookat"]}
         if world != "reference":
@@ -1278,13 +1569,16 @@ def main(argv=None, client=None):
     parser.add_argument("--context", choices=("summary", "clm"), default="summary",
                         help="summary: compact into a model-written summary at --compact-tokens; clm: the model edits its own context "
                              "(Context Language Models, zero-shot) within a --compact-tokens budget")
+    parser.add_argument("--jepa", choices=("code", "mjcf"), default=None,
+                        help="world-model protocol: encode before and after every reference-world action and predict the after-state with "
+                             "the agent's dynamics.py (code) or its MuJoCo project (mjcf)")
     args = parser.parse_args(argv)
     assert args.compact_tokens > 0 and args.keep_turns > 0 and args.max_images > 1 and args.reserve_seconds > 0 and args.keep_image_files > 0
     check_boundary()
     Agent(client or Client(), workspace=args.workspace, compact_tokens=args.compact_tokens, keep_turns=args.keep_turns,
           max_images=args.max_images, reserve_seconds=args.reserve_seconds, output_chars=args.output_chars,
           keep_image_files=args.keep_image_files, bash_mode=args.bash_mode, aids=[aid for aid in AIDS if getattr(args, aid)],
-          context=args.context).run()
+          context=args.context, jepa=args.jepa).run()
 
 
 if __name__ == "__main__":
