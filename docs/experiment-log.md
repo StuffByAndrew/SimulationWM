@@ -6,6 +6,23 @@ details (batch JSON, reports) rather than copying them; never put private scores
 source values or parameter descriptions where an agent could read them. "Budget
 used" = native wall time ÷ wall limit. How to run experiments: [experiments.md](experiments.md).
 
+## 2026-11-30 — Wave 38: summary compaction vs CLM self-edited context (user request), 6 runs launched
+- **Question:** does Context-Language-Model-style self-editing of the agent's own context (Shao et al. 2026; `--context
+  clm`) beat the harness's summary compaction? Both arms have the same 100K-token context budget.
+- **Design (harness engineer, branch worktree-clm-harness f2cca2f, fast-forward merged):**
+  - 3 levels × 2 arms, n=1: tetra-spring-k (easy), marble-heavy-hint (medium), latch-out (hard).
+  - Each config is its level's wave 33 control, moved to BYCOST. Only `[sandbox] command` and the name lines differ
+    between arms.
+  - Images: summary arm `trusted-image-isolated-minimal.json`; clm arm `trusted-image-isolated-clm.json`. The clm agent
+    image is the minimal one with only `sandbox_agent.py` replaced; both arms share the same evaluator.
+  - The wave 33 controls (`w33-*-control`) are a second summary sample.
+  - Tests: test_sandbox_agent 22 passed (64809717). Smoke (CLM latch-out, 40K budget, separate root, never reported):
+    the agent compacted its own context from 23 to 11 turns at 327 s and carried on normally.
+- **Runs** `w38-<level>-<arm>-20261130-001` (netscratch, 4 h wall). Each level's two arms were started together.
+  - kempner_cpu: 64811452 (tetra summary), 64811454 (tetra clm), 64811455 (marble summary), 64811456 (marble clm).
+  - test: 64811457 (latch-out summary), 64811458 (latch-out clm).
+  - All six were calling after 2 min.
+
 ## 2026-11-30 — Wave 37 minimal-harness throw launched (priority, user-approved prompt)
 - **What:** a rerun of the wave 36 skills arm (small basket, seeds 24544 / 704593 / 203771, BYCOST, explore 10800 s + task
   5400 s) with `[harness] prompt = "minimal"`.
