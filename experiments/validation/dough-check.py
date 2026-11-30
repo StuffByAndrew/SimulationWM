@@ -189,6 +189,11 @@ class Rig:
         return h, cover >= dough.FILLED
 
     def components(self):
+        labels = self.labels()
+        return sorted(np.bincount(labels).tolist(), reverse=True)
+
+    def labels(self):
+        """Contact-component label of every particle (gap contacts included)."""
         m, d = self.sim._model, self.sim._data
         index = {int(b): k for k, b in enumerate(self.ids)}
         parent = list(range(len(self.ids)))
@@ -202,10 +207,8 @@ class Rig:
             a, b = index.get(int(m.geom_bodyid[c.geom1])), index.get(int(m.geom_bodyid[c.geom2]))
             if a is not None and b is not None:
                 parent[find(a)] = find(b)
-        sizes = {}
-        for k in range(len(self.ids)):
-            sizes[find(k)] = sizes.get(find(k), 0) + 1
-        return sorted(sizes.values(), reverse=True)
+        roots = [find(k) for k in range(len(self.ids))]
+        return np.unique(roots, return_inverse=True)[1]
 
     def snapshot(self):
         data = mujoco.MjData(self.sim._model)
@@ -328,6 +331,25 @@ def physics():
                       "on_table_or_scraper": int(sum(1 for p in rig.pts() if p[2] > TOP - R)), "ms_per_tick": rig.speed()}
     rig.render("wipe")
 
+    # endurance: 60 seeded strokes through the dough (from 3 cm outside its centroid's 6 cm circle, across it), wiping the
+    # fingers when 5 or more particles are carried; contact components (>= 5 particles) and crumbs every 10 strokes
+    rig.restore(base)
+    rng, history = np.random.default_rng(20261130), []
+    for k in range(60):
+        c = rig.pts()[~rig.carried()][:, :2].mean(0)
+        angle = rng.uniform(0, 2 * np.pi)
+        d = np.array([np.cos(angle), np.sin(angle)])
+        rig.stroke(c - d * .09 + rng.uniform(-.03, .03, 2), c + d * rng.uniform(0., .04))
+        if rig.carried().sum() >= 5:
+            rig.wipe()
+        if k % 10 == 9:
+            sizes = rig.components()
+            history.append({"strokes": k + 1, "masses": [n for n in sizes if n >= 5], "crumbs": sum(n for n in sizes if n < 5),
+                            "carried": int(rig.carried().sum())})
+            print("endurance", history[-1], flush=True)
+    RESULT["endurance"] = history
+    rig.render("endurance")
+
     # robustness over everything above: penetration and particles below the table top
     RESULT["robust"] = {"max_penetration": rig.maxpen, "particles": len(rig.ids),
                         "below_table_top": int((rig.pts()[:, 2] < TOP).sum()), "finite": bool(np.isfinite(rig.sim._data.qpos).all())}
@@ -390,7 +412,10 @@ class Shaper:
         p = self.rig.pts()[~self.rig.carried()]
         return p[(p[:, 2] > TOP - R) & (np.linalg.norm(p[:, :2] - np.mean(self.centres, 0), axis=1) < .2)]
 
-    def push(self, select, target, rounds=4):
+    def push(self, select, target, rounds=8, bite=.025):
+        """Slide the selected dough toward target in rounds: three strokes (its centre line, then 2.5 cm either side) each
+        entering the mass's back edge by at most `bite` (a deeper stroke cuts the cohesive mass in two instead of sliding it),
+        until its centroid is within 1 cm."""
         for _ in range(rounds):
             p = select(self.table_dough())
             c = p[:, :2].mean(0)
@@ -398,6 +423,7 @@ class Shaper:
             if np.linalg.norm(off) < .01:
                 return
             d = off / np.linalg.norm(off)
+            off = d * min(np.linalg.norm(off), bite)
             n = np.array([-d[1], d[0]])
             for lateral in (0., -.025, .025):  # a 2 cm finger moves a strip of the mass: its centre line, then either side
                 strip = np.abs((p[:, :2] - c) @ n - lateral) < .015
@@ -405,6 +431,25 @@ class Shaper:
                     edge = float(((p[strip, :2] - c) @ -d).max()) + R
                     self.rig.stroke(c + n * lateral - d * (edge + .025), c + n * lateral - d * edge + off)
                     self.clean()
+
+    def gather(self, rounds=3):
+        """Push every separate mass (a contact component of 5 or more particles on the table, not carried) whose centroid is more
+        than 2 cm from its nearest part centre onto that centre, farthest first."""
+        for _ in range(rounds):
+            r = self.rig
+            p, labels, keep = r.pts(), r.labels(), ~r.carried() & (r.pts()[:, 2] > TOP - R)
+            masses = [k for k in np.unique(labels[keep]) if (labels[keep] == k).sum() >= 5]
+            todo = []
+            for k in masses:
+                c = p[(labels == k) & keep, :2].mean(0)
+                target = min(self.centres, key=lambda t: np.linalg.norm(t - c))
+                if np.linalg.norm(target - c) > .02:
+                    todo.append((np.linalg.norm(target - c), c, target))
+            if not todo:
+                break
+            for _, c, target in sorted(todo, key=lambda t: -t[0]):
+                self.push(lambda q, c=c: q[np.linalg.norm(q[:, :2] - c, axis=1) < .05], target, rounds=4)
+        self.record("gather")
 
     def split(self):
         a, b = self.centres
@@ -434,7 +479,12 @@ class Shaper:
         return presses
 
     def run(self):
-        self.split()
+        if len(self.centres) == 2:
+            self.split()
+        else:
+            self.push(lambda p: p, self.centres[0])
+            self.record("move")
+        self.gather()
         self.flatten()
         return self.finish()
 

@@ -27,8 +27,9 @@ P = dict(
     solimp=(.95, .99, .001),  # hard impedance: a light particle squeezed by the arm penetrates little
     priority=1,          # dough contact parameters win in every dough contact (table, scraper, fingers)
     damping=.0047,       # N s/m slide-joint damping per particle
-    cohesion=.071,       # N constant adhesion force of each particle, shared among its contacts
-    stick=.83,           # N constant adhesion force of each finger, shared among its contacts
+    cohesion=.4,         # N constant adhesion force of each particle, shared among its contacts (clay-like: at 0.071 N
+                         # manipulated dough crumbled into separate particles that never rejoin)
+    stick=2.,            # N constant adhesion force of each finger, shared among its contacts
     reach=.0017,         # m adhesion range: geom margin = gap, so contacts this close attract without colliding
     lump=(-.065, -.165), # m lump centre: the work area's centre (a 2 cm finger cannot plough a whole lump far intact)
     lump_size=(.06, .055),   # m half-width and height of the unsettled dome
@@ -124,18 +125,17 @@ def scene(points, p=P):
 
 
 # Target shapes: heights (m above the table) on the work area's CELLS x CELLS grid of CELL, rows along y and columns along x from
-# the area's corner with the smallest x and y. A shape is the starting lump divided into two parts along an axis through the
-# area's centre (where the lump starts) at a spacing: each part's footprint is the cells within PART of its centre (a plus of
-# five cells), the two touching (a bar, spacing 2 grid steps along the axis) or apart (two lumps, 4 steps; diagonals 2 steps
-# touch only at corners). These are what the robot's press-and-push primitives make reliably from the cohesive lump (design
-# note, "Feasibility"). Every shape holds the settled lump's height-map volume (sim2sim.dough cell heights), rounded to whole
-# millimetres. The three practice shapes are fixed and shown in the explore statement of every run; the three held-out task
-# shapes are the remaining ones, assigned to runs 1-3 by a seeded shuffle (the same shape k in both arms' run k).
-CELL, CELLS, PART = .04, 7, .045
-CENTRE = CELLS * CELL / 2
-AXES = {0: (1., 0.), 45: (1., 1.), 90: (0., 1.), 135: (-1., 1.)}  # axis (degrees) -> grid step between part centres
-SHAPES = ((0, 2), (90, 4), (45, 2), (90, 2), (0, 4), (135, 2))  # (axis, spacing in grid steps)
-PRACTICE = SHAPES[:3]  # a bar along x, two lumps along y, a diagonal pair
+# the area's corner with the smallest x and y. The settled lump, which starts at the area's centre, covers the central 3 x 3
+# cells (sim2sim.dough continuum height map). A shape is what the robot's push-and-press primitives make reliably from that
+# cohesive lump (design note, "Feasibility"): "move" relocates the lump two cells along an axis (the 3 x 3 block there);
+# "split" divides it into two 3 x 2 blocks two and three cells either side of the centre along an axis. Each shape holds the
+# settled lump's volume at a uniform height (30-40 mm), and the starting lump overlaps it at IoU 0.2 or less. The three
+# practice shapes are fixed and shown in the explore statement of every run; the three held-out task shapes are the remaining
+# ones, assigned to runs 1-3 by a seeded shuffle (the same shape k in both arms' run k).
+CELL, CELLS = .04, 7
+AXES = {0: (1, 0), 45: (1, 1), 90: (0, 1), 135: (-1, 1), 270: (0, -1)}  # axis (degrees) -> (column, row) step
+SHAPES = (("move", 0), ("split", 90), ("move", 45), ("move", 270), ("split", 0), ("move", 135))
+PRACTICE = SHAPES[:3]
 TASK_SEED = 20261130
 THIN, TALL = 1.5 * 2 * P["radius"], .042  # no cell thinner than 1.5 particle diameters (overlap limit) or above three layers
 
@@ -147,18 +147,26 @@ def task_shapes():
     return held_out  # run k gets held_out[k - 1]
 
 
+def parts(shape):
+    """Per part: its (row, column) cells."""
+    kind, axis = shape
+    (dx, dy), c = AXES[axis], CELLS // 2
+    if kind == "move":
+        return [[(c + 2 * dy + i, c + 2 * dx + j) for i in (-1, 0, 1) for j in (-1, 0, 1)]]
+    return [[(c + s * a * dy + k * dx, c + s * a * dx - k * dy) for a in (2, 3) for k in (-1, 0, 1)] for s in (-1, 1)]
+
+
 def centres(shape):
-    axis, steps = shape
-    step = np.array(AXES[axis]) * CELL * steps / 2
-    return [CENTRE - step, CENTRE + step]
+    """Part centres in metres from the area's corner (x, y)."""
+    return [np.mean([((j + .5) * CELL, (i + .5) * CELL) for i, j in cells], axis=0) for cells in parts(shape)]
 
 
 def heights(shape, volume):
-    c = (np.arange(CELLS) + .5) * CELL
-    v, u = np.meshgrid(c, c, indexing="ij")
-    inside = np.any([(u - a) ** 2 + (v - b) ** 2 <= PART ** 2 for a, b in centres(shape)], axis=0)
-    h = np.round(np.where(inside, volume / (inside.sum() * CELL ** 2), 0.), 3)
-    assert THIN <= h[inside].min() and h.max() <= TALL, (shape, h.max())
+    cells = [cell for part in parts(shape) for cell in part]
+    assert len(set(cells)) == len(cells) and all(0 <= i < CELLS and 0 <= j < CELLS for i, j in cells), shape
+    h = np.zeros((CELLS, CELLS))
+    h[tuple(np.array(cells).T)] = round(volume / (len(cells) * CELL ** 2), 3)
+    assert THIN <= h.max() <= TALL, (shape, h.max())
     return h
 
 

@@ -46,7 +46,7 @@ def test_extended_grid_covers_the_table_with_the_target_inside():
 def test_heights_of_one_sphere():
     h, cover = dough.heights([(X0 + CELL / 2, Y0 + CELL / 2, TOP + R)], R, TOP, (X0, Y0), CELL, (10, 10))
     assert h[0, 0] > 0 and h[1:].max() == 0 and h[:, 1:].max() == 0
-    assert np.isclose(h.max(), h[0, 0]) and h[0, 0] < 2 * R and 0 < cover[0, 0] < dough.FILLED
+    assert np.isclose(h.max(), h[0, 0]) and h[0, 0] < 2 * R and 0 < cover[0, 0] < 1
 
 
 def test_measure_perfect_partial_and_misplaced():

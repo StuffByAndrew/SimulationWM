@@ -6,8 +6,9 @@ it): `{"cell_m": c, "heights_m": [[...], ...]}`, row i spanning world y in [y0 +
 [x0 + j c, x0 + (j + 1) c], where (x0, y0) is the work area's corner with the smallest x and y; heights above the table top.
 
 Measures of one reference state, on the target grid extended by whole cells over the table:
-- cell height: the mean, over SAMPLES x SAMPLES points of the cell, of the highest dough sphere surface above the table top there
-  (0 where no particle covers the point); a cell is occupied when particles cover at least FILLED of its points;
+- cell height: the mean, over SAMPLES x SAMPLES points of the cell, of the dough height there: the top of the highest particle
+  whose centre is within COVER radii horizontally (0 where none is); a cell is occupied when at least FILLED of its points
+  are covered;
 - `iou`: occupied cells vs the target's nonzero cells (dough anywhere on the table counts);
 - `height_error_m`: mean |cell height - target height| over the union of occupied and target cells; `height_within_diameter`:
   the fraction of those cells within one particle diameter of the target height (the resolution the dough allows);
@@ -27,7 +28,7 @@ import json
 
 import numpy as np
 
-SAMPLES, FILLED, SAMPLE_S = 5, .5, 1.
+SAMPLES, FILLED, SAMPLE_S, COVER = 5, .5, 1., 2 ** .5
 
 
 def parse_target(statement):
@@ -51,20 +52,20 @@ def grid(table, cell, shape):
 
 
 def heights(points, radius, top, origin, cell, shape):
-    """Per cell (rows along y, columns along x): mean highest sphere surface above top, and the covered fraction of its points."""
+    """Per cell (rows along y, columns along x): the mean dough height above top over its sample points, and the covered
+    fraction of them. The dough is taken as a continuum over its particles: a point is covered when a particle centre lies
+    within COVER radii horizontally (half the diagonal of a cubic packing cell, so a packed layer covers every point between
+    its spheres), and its height is the highest such particle's top."""
     rows, cols = shape
     offsets = (np.arange(SAMPLES) + .5) / SAMPLES * cell
     xs = origin[0] + (np.arange(cols)[:, None] * cell + offsets).ravel()
     ys = origin[1] + (np.arange(rows)[:, None] * cell + offsets).ravel()
-    h = np.zeros((len(ys), len(xs)))
+    h, reach = np.zeros((len(ys), len(xs))), COVER * radius
     for x, y, z in points:
-        i0, i1 = np.searchsorted(ys, [y - radius, y + radius])
-        j0, j1 = np.searchsorted(xs, [x - radius, x + radius])
-        if i0 == i1 or j0 == j1:
-            continue
+        i0, i1 = np.searchsorted(ys, [y - reach, y + reach])
+        j0, j1 = np.searchsorted(xs, [x - reach, x + reach])
         d2 = (ys[i0:i1, None] - y) ** 2 + (xs[None, j0:j1] - x) ** 2
-        surface = np.where(d2 < radius ** 2, z + np.sqrt(np.maximum(radius ** 2 - d2, 0)) - top, 0)
-        h[i0:i1, j0:j1] = np.maximum(h[i0:i1, j0:j1], surface)
+        h[i0:i1, j0:j1] = np.maximum(h[i0:i1, j0:j1], np.where(d2 <= reach ** 2, z + radius - top, 0))
     blocks = h.reshape(rows, SAMPLES, cols, SAMPLES)
     return blocks.mean((1, 3)), (blocks > 0).mean((1, 3))
 
