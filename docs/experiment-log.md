@@ -6,6 +6,22 @@ details (batch JSON, reports) rather than copying them; never put private scores
 source values or parameter descriptions where an agent could read them. "Budget
 used" = native wall time ÷ wall limit. How to run experiments: [experiments.md](experiments.md).
 
+## 2026-11-30 — Wave 37 minimal-harness throw launched (priority, user-approved prompt)
+- **What:** a rerun of the wave 36 skills arm (small basket, seeds 24544 / 704593 / 203771, BYCOST, explore 10800 s + task
+  5400 s) with `[harness] prompt = "minimal"`.
+  - The minimal prompt drops the mujoco and "build models" wording, the model constraints, submit, the robot fixture files
+    and solver internals.
+  - The `[tools]` channel replaces `sequence`. There are no metrics and no submissions.
+- **Setup:** builder handoff 7681ca6 (fast-forward merged); image record `trusted-image-isolated-minimal.json` (OCI 64798761
+  passed). The configs diff from w36 skills-k only in those lines.
+- **Runs:** `w37-throw-skills-minimal-{1,2,3}-20261129-001` on sapphire 64801981/82/83 (netscratch). Started about 01:00
+  UTC 11-30.
+- **Analysis caveat (builder):** w37 vs w36 skills changes both the prompt framing and the tool (channel instead of
+  sequence; no submit, no fixture). It is a harness-framing contrast, not a single factor.
+  - Compare against w36 skills-k and model-k with the same seed.
+  - Also report time spent in local simulation (the report's time categories).
+  - Outcome: `sim2sim.throw` after the runs.
+
 ## 2026-11-30 — Wave 37 minimal-prompt skills arm prepared (not launched; texts under user review)
 - **Question:** does the w36 skills arm (A) behave differently when its harness no longer suggests MuJoCo models, a
   scene.xml submission or the robot fixture? `[harness] prompt = "minimal"` (docs/protocol.md "Minimal prompt").
