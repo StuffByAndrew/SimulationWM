@@ -9,9 +9,10 @@ dir) and checkpoints-old.json from checkpoint-index.py on runs-old-cp.txt. Every
 import json, math, re
 from pathlib import Path
 
-VAL = Path(__file__).resolve().parent
+VAL = Path("/n/home00/aejxie/sim2sim/experiments/validation")  # ignored researcher data lives in the main checkout
+LABREPORTS = Path("/n/holylabs/LABS/qianqian_lab/Lab/aejxie/sim2sim-experiments/reports")  # this report's work dirs moved here 2026-11-20
 OLDWORK = Path("/n/holylabs/LABS/qianqian_lab/Lab/aejxie/sim2sim-experiments/report-work-20261103")
-WORK = VAL.parent / "reports" / "report-work-20261104"
+WORK = LABREPORTS / "report-work-20261104"
 SUMMARIES = ("results-wave1-003.json", "results-wave2.json", "results-wave3a.json", "results-wave3c.json", "results-continuations.json",
              "results-rerunA-w5.json", "results-w5-spring-001.json", "results-rerunB-w3.json", "results-rerunB-w4.json", "results-wave6.json",
              "results-wave7.json", "results-wave8.json", "results-wave9.json", "results-wave10.json", "results-rep-r2.json", "results-rep-r3.json")
@@ -22,7 +23,7 @@ MODELS = (OLDWORK / "models.json", VAL / "rerun-analysis" / "models.json", VAL /
 CHECKPOINTS = (VAL / "rerun-analysis" / "checkpoints.json", VAL / "rerun-analysis" / "checkpoints-B.json",
                VAL / "rerun-analysis" / "checkpoints-C.json", VAL / "rerun-analysis" / "checkpoints-D.json", VAL / "rerun-analysis" / "checkpoints-E.json",
                VAL / "rerun-analysis-plain" / "checkpoints-F.json", VAL / "rerun-analysis-plain" / "checkpoints-G.json", WORK / "checkpoints-old.json")
-TRACES = (OLDWORK / "traces", WORK / "traces", VAL.parent / "reports" / "report-work-plain" / "traces")  # last: waves 9-10, repeats (report-scan-audit.py)
+TRACES = (OLDWORK / "traces", WORK / "traces", LABREPORTS / "report-work-plain" / "traces")  # last: waves 9-10, repeats (report-scan-audit.py)
 REPEATS = {  # repeat run of a key condition -> the original run (same prepared scene, same config except the cost pool)
     "w6-blocks-hard-nowrench-r2-20261105-001": "w6-blocks-hard-nowrench-20261104-001", "w6-spring-hard-base-r2-20261104-001": "w6-spring-hard-base-20261104-001",
     "w6-spring-hard-nowrench-mass-r2-20261105-001": "w6-spring-hard-nowrench-mass-20261104-001", "w6-spring-hard-nowrench-r2-20261105-001": "w6-spring-hard-nowrench-20261104-001",
@@ -33,15 +34,14 @@ REPEATS = {  # repeat run of a key condition -> the original run (same prepared 
 REPEATS.update({re.sub(r"-r2-\d{8}-001$", "-r3-20261106-001", r): o for r, o in list(REPEATS.items())})  # third runs, 2026-11-06
 REPEAT_N = lambda r: int(re.search(r"-r(\d)-\d{8}-\d{3}$", r).group(1))
 REPS = {o: sorted((r for r, oo in REPEATS.items() if oo == o), key=REPEAT_N) for o in set(REPEATS.values())}  # original -> [repeat 2, repeat 3]
-EDITS = VAL.parent / "reports" / "report-work-plain" / "edits.json"  # text edits from the report's edit mode (serve-report.py)
-CHAT = VAL.parent / "reports" / "report-work-plain" / "chat"  # report-chat-extract.py output, one directory per run
-RUNROOT = Path("/n/home00/aejxie/sim2sim/experiments/runs")
+EDITS = LABREPORTS / "report-work-plain" / "edits.json"  # text edits from the report's edit mode (serve-report.py)
+CHAT = LABREPORTS / "report-work-plain" / "chat"  # report-chat-extract.py output, one directory per run
 EXPERT_RUNS = ["w10-assembly-base-20261105-001", "w10-tetra-base-20261105-001", "w10-boat-base-20261105-001"]
 
 
 def final_evaluation(run):
     """Private evaluation of the run's final submission: scores and the expert side-by-side video (reference left, candidate right)."""
-    d = RUNROOT / run
+    d = __import__("build-results-report").run_dir(run)  # runs moved off home since this report; search every root
     last = json.loads((d / "metric-history.json").read_text())["checkpoints"][-1]
     v = d / f"version-{last['submission']:03d}"
     e = json.loads((v / "evaluation.json").read_text())
@@ -806,14 +806,14 @@ def strategy(ctx):
     kinds, seconds = Counter(), Counter()
     for v in ctx.runs.values():
         kinds.update(v["taxonomy"]["script_counts"])
-        seconds.update(v["call_seconds"])
+        seconds.update(v["time"])
     share = lambda *ks: round(100 * sum(kinds[k] for k in ks) / sum(kinds.values()))
-    world = sum(seconds[k] for k in ("observe", "grasp", "move", "release", "reset", "arm_target", "load_reconstruction"))
-    tshare = lambda v: round(100 * v / sum(seconds.values()))
+    tshare = lambda *ks: round(100 * sum(seconds[k] for k in ks) / sum(seconds.values()))
     answer = L(f"Mostly systematic fitting, then checking. {share('fit_sim', 'fit_data')}% of all {sum(kinds.values())} bash calls ran an optimizer or parameter "
                f"sweep ({share('fit_sim')}% over local MuJoCo simulations or renders), {share('simulate')}% ran a single local simulation or render to check a "
-               f"candidate, and {share('analytic')}% did closed-form physics. Bash scripts took {tshare(seconds['bash'])}% of the wall time between model turns; "
-               f"actions on the hidden scene and the agent's copy took {tshare(world)}%. The agents re-implemented the grasp interface in their own local "
+               f"candidate, and {share('analytic')}% did closed-form physics. Of the run clock, running their own simulations took {tshare('local_sim')}%, "
+               f"other scripts and commands {tshare('bash')}%, actions on the hidden scene and the agent's copy {tshare('real', 'recon')}%, and "
+               f"waiting for the model {tshare('model')}% (see where the agents' time goes, near the end). The agents re-implemented the grasp interface in their own local "
                f"simulator and fitted masses, inertia, damping, friction and shapes "
                f"by least squares to recorded forces, poses and pixels, then validated candidates on new interactions. When a quantity was unidentifiable they "
                f"did not stop fitting; they filled the gap with a round default (section 1).")

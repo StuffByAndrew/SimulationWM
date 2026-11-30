@@ -177,22 +177,19 @@ function convergence(host, b) {
 const SCRIPT_CATS = [["fit_sim", "fit parameters by optimizer or sweep over local MuJoCo simulations", "--base"], ["fit_data", "fit by optimizer or sweep on images or recorded data", "--fourth"],
   ["simulate", "single local simulation or render of a candidate (check)", "--third"], ["analytic", "closed-form physics or linear algebra", "--abl"], ["image", "image processing only", "--s5"], ["other", "file and project housekeeping", "--faint"]];
 const NOTE_CATS = [["image", "Image measurement"], ["analytic", "Analytic physics"], ["fitting", "Systematic fitting"], ["adjust_check", "Guess–adjust–check"], ["prior", "Priors / defaults / simplicity"]];
+const sum = rows => { const out = {}; for (const r of rows) for (const [k, v] of Object.entries(r)) out[k] = (out[k] || 0) + v; return out; };
+const TIME_COLORS = ["--fourth", "--base", "--third", "--abl", "--s5", "--s6", "--faint"];  // in the order of TIME in build-results-report.py
+function timeChart(host, b) {  // run clock by category: every run, then one bar per run
+  const cats = b.cats.map(([k, label], i) => [k, label, TIME_COLORS[i]]), c = div(host, "card");
+  c.appendChild(html(`<h3 style="margin-top:0">Run clock by what the agent was doing</h3>`));
+  legend(div(c, "legend"), cats.map(x => [x[1], x[2], "blk"]));
+  stackedBars(c, [{ label: `all ${R.order.length} runs`, bold: true, values: sum(R.order.map(r => RUNS[r].time)) }, ...R.order.map(r => ({ label: name(r), run: r, values: RUNS[r].time }))], cats, { unit: "h" });
+  c.appendChild(html(`<p class="note">${b.note}</p>`));
+}
 function strategy(host) {
   const order = R.order, n = order.length;
   host.appendChild(html(`<p class="answer">${R.strategy.answer}</p>`));
-  const timeCats = [["bash", "bash scripts", "--base"], ["view_image", "viewing images", "--s5"], ["ref", "actions on the hidden scene", "--abl"], ["rec", "actions on the agent's copy", "--third"], ["submit", "submit / finish", "--fourth"]];
-  const timeRow = r => { const s = RUNS[r].call_seconds, v = { bash: s.bash || 0, view_image: s.view_image || 0, ref: 0, rec: 0, submit: (s.submit || 0) + (s.finish || 0) };
-    for (const k of ["observe", "grasp", "move", "release", "reset", "arm_target"]) v.ref += s[k] || 0; v.rec += s.load_reconstruction || 0;
-    // controller actions name the world in their arguments only; split physical-action time by the recorded per-world action counts
-    const a = RUNS[r].actions, cnt = suf => Object.entries(a).filter(([k]) => k.endsWith(suf) && !/submit|finish|load_/.test(k)).reduce((x, [, m]) => x + m, 0);
-    const nref = cnt("|reference"), nrec = cnt("|reconstruction"), phys = v.ref;
-    v.ref = phys * nref / Math.max(1, nref + nrec); v.rec += phys * nrec / Math.max(1, nref + nrec); return v; };
-  const sum = rows => { const out = {}; for (const r of rows) for (const [k, v] of Object.entries(r)) out[k] = (out[k] || 0) + v; return out; };
-  let c = div(host, "card"); c.appendChild(html(`<h3 style="margin-top:0">Where the time goes: wall time between model turns, by what the turn called</h3>`));
-  legend(div(c, "legend"), timeCats.map(x => [x[1], x[2], "blk"]));
-  stackedBars(c, [{ label: `all ${n} runs`, bold: true, values: sum(order.map(timeRow)) }, ...order.map(r => ({ label: name(r), run: r, values: timeRow(r) }))], timeCats, { unit: "h" });
-  c.appendChild(html(`<p class="note">Approximate: the time from one model reply to the next is attributed to the tools that reply called (split evenly). The agent's own thinking time is not separated out.</p>`));
-  c = div(host, "card"); c.appendChild(html(`<h3 style="margin-top:0">What their scripts compute: every bash call, classified</h3>`));
+  let c = div(host, "card"); c.appendChild(html(`<h3 style="margin-top:0">What their scripts compute: every bash call, classified</h3>`));
   legend(div(c, "legend"), SCRIPT_CATS.map(x => [x[1], x[2], "blk"]));
   const sall = sum(order.map(r => RUNS[r].taxonomy.script_counts)), tot = Object.values(sall).reduce((a, b) => a + b, 0), sv = R.taxonomy_validation.scripts;
   stackedBars(c, [{ label: `all ${n} runs`, bold: true, values: sall }, ...order.map(r => ({ label: name(r), run: r, values: RUNS[r].taxonomy.script_counts }))], SCRIPT_CATS);
@@ -303,6 +300,7 @@ const BLOCKS = {
     g.appendChild(html(`<div class="card vid"><video controls loop muted playsinline preload="metadata" src="videos/${v.video}"></video><p><b>${runLink(r)}</b></p><p class="muted">the same ${v.actions} actions in both (${v.actions_listed.join(", ")}) · agent's scene from its load #${v.load}</p></div>`)); }
     if (b.note) h.appendChild(html(`<p class="note">${b.note}</p>`)); },
   strategy: (h) => strategy(h),
+  time: (h, b) => timeChart(h, b),
   runs: (h) => runsTable(h),
 };
 // ---------- text edits: edits.js holds {key: html} saved from edit mode; applied to R before rendering ----------

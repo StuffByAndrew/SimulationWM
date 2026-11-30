@@ -1,7 +1,8 @@
-"""Researcher results report builder (reusable template), organized by scientific question. Three steps:
+"""Researcher results report builder (reusable template), organized by scientific question. Steps:
   build-results-report.py data SPEC.py WORK_DIR OUT_DIR   slow (minutes): per-run numbers, 3D models, run pages, videos (rerun when runs change)
   build-results-report.py text SPEC.py OUT_DIR            seconds: all prose, captions, sections, run names and page code (rerun for any edit)
   build-results-report.py zip OUT_DIR                     OUT_DIR.zip for sharing
+  build-results-report.py time OUT_DIR TRACES_DIR         seconds: refresh an existing report's run-clock breakdown from rescanned traces
 SPEC (e.g. report-spec-20261104.py) names the runs, input files, comparisons and sections; this file is generic.
 Inputs are researcher-side JSON made on a compute node: models (report-extract-models.py: MuJoCo-compiled source and
 submissions), checkpoint indexes (checkpoint-index.py: wall minutes and cumulative tokens per scored checkpoint) and traces
@@ -18,8 +19,8 @@ VAL = Path(__file__).resolve().parent
 sys.path.insert(0, str(VAL))
 TAX = __import__("report-taxonomy-rules")
 at = __import__("checkpoint-index").at
-ROOTS = (VAL.parent / "runs", Path("/n/holylabs/LABS/qianqian_lab/Lab/aejxie/sim2sim-experiments/runs"),
-         Path("/n/netscratch/qianqian_lab/Lab/aejxie/sim2sim-experiments/runs"))  # home, lab, replicates
+ROOTS = (Path("/n/home00/aejxie/sim2sim/experiments/runs"), Path("/n/holylabs/LABS/qianqian_lab/Lab/aejxie/sim2sim-experiments/runs"),
+         Path("/n/netscratch/qianqian_lab/Lab/aejxie/sim2sim-experiments/runs"))  # home (the main checkout, also from a worktree), lab, netscratch
 POINTS = ("final", "at_120min", "at_matched_tokens")
 # Metric keys of one submission. "ratio": compiled estimate ÷ true (1 = exact); "err": lower is better.
 METRICS = {"chamfer_mm": ("Chamfer distance (mm)", "err"), "com_mm": ("COM error (mm)", "err"), "rgb_mse": ("image MSE, hidden view", "err"),
@@ -126,20 +127,16 @@ def submission(source, model, hist, truth, est_fn=estimates, no_scene=False):
 
 
 def trace_stats(trace, tools):
-    """Controller actions per world, tool calls by name, approximate wall time each call kind occupies (time from the reply
-    that issued it to the next reply), every bash call (with the scripts it runs, for classification) and agent-tool use."""
+    """Controller actions per world, tool calls by name, every bash call (with the scripts it runs, for classification) and
+    agent-tool use."""
     responses = [e for e in trace if e["kind"] == "response"]
     actions = Counter((e["op"], e["world"]) for e in trace if e["kind"] == "action" and e["op"] not in ("inference", "progress"))
-    calls, seconds, scripts = Counter(), Counter(), []
-    for a, b in zip(responses, responses[1:] + [None]):
-        names = [t["name"] for t in (a["tool_calls"] or [])]
+    calls, scripts = Counter(), []
+    for a in responses:
         for t in a["tool_calls"] or []:
             calls[t["name"]] += 1
             if t["name"] == "bash":
                 scripts.append(dict(t=a["t"], command=json.loads(t["arguments"])["command"]))
-        if b is not None:
-            for n in names:
-                seconds[n] += (b["t"] - a["t"]) / len(names)
     for s, call in zip(scripts, TAX.expand([s["command"] for s in scripts])):
         s["call"] = call
     uptake = {}
@@ -147,8 +144,77 @@ def trace_stats(trace, tools):
         hits = [s for s in scripts if re.search(rule, s["call"][0])]
         uptake[name] = dict(calls=len(hits), help=sum(bool(re.search(r"--help", s["command"])) for s in hits),
                             first_min=hits[0]["t"] / 60 if hits else None)
-    return dict(actions={f"{op}|{w}": n for (op, w), n in actions.items()}, calls=dict(calls), seconds=dict(seconds), scripts=scripts,
+    return dict(actions={f"{op}|{w}": n for (op, w), n in actions.items()}, calls=dict(calls), scripts=scripts,
                 replies=len(responses), tools=uptake)
+
+
+# Where a run's clock goes: mutually exclusive categories that add up to the run clock (key, plain name, glossary definition).
+TIME = [("model", "Model thinking", "Run-clock time spent waiting for the model's reply: each controller inference call, plus the harness's "
+                                    "wait before retrying a failed call. Provider outages held outside the run clock are not in it."),
+        ("local_sim", "Running its own simulation", "Time inside the agent's bash commands whose scripts run MuJoCo in its own container: a "
+                                                    "single local simulation or render, or an optimizer or sweep over local simulations."),
+        ("bash", "Other scripts and commands", "Time inside every other bash command: fits to recorded data, closed-form physics, image "
+                                               "processing, file and project work."),
+        ("real", "Acting on the real scene", "Controller actions in the hidden scene (observe, grasp, move, release, reset, arm or hand "
+                                             "targets, throws), each step of a batched sequence included."),
+        ("recon", "Acting on its reconstruction", "Loading the agent's own model into the reconstruction world, and actions there."),
+        ("scoring", "Scoring submissions", "Receiving each submission and its private evaluation. The agent's clock is paused meanwhile, but "
+                                           "the run clock includes it."),
+        ("harness", "Harness and other tools", "Container start-up and the harness's own work between controller calls: progress notes, "
+                                               "viewing images, turns that ran no bash command, other tools.")]
+LOCAL_SIM = ("fit_sim", "simulate")  # script kinds (report-taxonomy-rules.py) that run MuJoCo locally
+WORLD_OPS = ("observe", "grasp", "move", "release", "reset", "arm_target", "hand_target", "camera", "reset_carriage", "release_carriage",
+             "throw", "frames")
+HARNESS_OPS = ("progress", "finish", "begin_task", "sam3d")
+
+
+def run_time(trace, kinds):
+    """Seconds of the run clock (the audit's wall_elapsed: holds excluded) per TIME category, and the seconds of bash time split
+    between calls of different categories. The controller serves one request at a time, and each action interval (action_begin
+    to action_end) counts by its op: inference -> model, submit -> scoring, load_reconstruction or any reconstruction-world
+    action -> recon, any other world action -> real, notes and other ops -> harness. The time between actions is the agent's
+    container running tools. It belongs to the latest model reply that called tools (a reply without tool calls, e.g. a context
+    compaction or a review inside a tool, changes nothing), split evenly between that reply's bash calls (local_sim when the
+    call's script kind is in LOCAL_SIM, else bash), or to harness when that reply ran no bash. After a failed model call it is
+    the harness's wait before retrying (model); before the first reply it is container start-up (harness).
+    kinds: the script kind of each bash call in trace order; a pausable bash_resume or bash_kill continues the last command."""
+    ends = {e["id"]: e for e in trace if e["kind"] == "end"}
+    replies = {e["id"]: e for e in trace if e["kind"] == "response"}
+    (total,) = [e["t"] for e in trace if e["kind"] == "termination"]
+    kinds, kind = iter(kinds), None
+    out, split, owner, last = {k: 0.0 for k, _, _ in TIME}, 0.0, {"harness": 1.0}, 0.0
+
+    def gap(until):
+        nonlocal split
+        for k, w in owner.items():
+            out[k] += w * (until - last)
+        split += (until - last) * (len(owner) > 1)
+
+    for a in (e for e in trace if e["kind"] == "action"):
+        e, op = ends[a["id"]], a["op"]
+        assert e["op"] == op and last - 1e-3 <= a["t"] <= e["t"], (a, e, last)  # one request at a time
+        assert op in ("inference", "submit", "load_reconstruction") + WORLD_OPS + HARNESS_OPS, op
+        gap(a["t"])
+        out["model" if op == "inference" else "scoring" if op == "submit" else "harness" if op in HARNESS_OPS else
+            "recon" if a["world"] == "reconstruction" or op == "load_reconstruction" else "real"] += e["t"] - a["t"]
+        last = e["t"]
+        if op != "inference":
+            continue
+        assert (a["id"] in replies) == e["ok"], a  # a successful call has exactly one reply
+        if not e["ok"]:
+            owner = {"model": 1.0}
+            continue
+        calls, cats = [t["name"] for t in replies[a["id"]]["tool_calls"] or []], []
+        for name in calls:
+            if name == "bash":
+                kind = next(kinds)
+            if name in ("bash", "bash_resume", "bash_kill"):
+                cats.append("local_sim" if kind in LOCAL_SIM else "bash")
+        if calls:
+            owner = {c: cats.count(c) / len(cats) for c in set(cats)} if cats else {"harness": 1.0}
+    assert next(kinds, None) is None and total >= last, (total, last)
+    gap(total)
+    return out, split
 
 
 def taxonomy(notes, scripts):
@@ -206,13 +272,65 @@ def text(spec_path, out):
     T = dict(meta=S.META, glossary=S.GLOSSARY, sections=S.sections(ctx), strategy=S.strategy(ctx), methods=S.methods(ctx),
              names=S.NAMES, comparisons={cid: {k: c[k] for k in ("label", "base_label", "abl_label", "keys")} for cid, c in S.COMPARISONS.items()},
              example_names={ex["text"]: " · ".join(S.NAMES[ex["run"]]) for items in S.EXAMPLES.values() for ex in items})
-    for src, dst in PAGE_FILES:
-        shutil.copy(VAL / src, out / dst)
     edits = json.loads(Path(S.EDITS).read_text())  # text edits saved from the report's edit mode (serve-report.py)
     assert isinstance(edits, dict) and all(isinstance(v, str) for v in edits.values())
     (out / "edits.js").write_text("window.EDITS=" + json.dumps(edits, ensure_ascii=False) + ";")
-    (out / "text.js").write_text("window.T=" + json.dumps(T, separators=(",", ":"), ensure_ascii=False) + ";")
+    write_text(out, with_time(T, R))
     print(T["strategy"]["answer"])
+
+
+def with_time(T, R):
+    """T with the run-clock section (before the appendix) and one glossary entry per TIME category, replacing earlier ones."""
+    runs = [R["runs"][r] for r in R["order"]]
+    tot = {k: sum(x["time"][k] for x in runs) for k, _, _ in TIME}
+    clock, local = sum(tot.values()), [x["time"]["local_sim"] / sum(x["time"].values()) for x in runs]
+    pct = lambda v: f"{100 * v:.0f}%"
+    answer = (f"Across the {len(runs)} runs ({clock / 3600:.0f} h of run clock): " +
+              ", ".join(f"{name.lower()} {pct(tot[k] / clock)}" + (f" ({pct(min(local))}–{pct(max(local))} per run)" if k == "local_sim" else "")
+                        for k, name, _ in TIME) + ".")
+    note = ("Measured on the controller's audit clock, which serves one request at a time: every controller call counts for its own category "
+            "(each step of a batched sequence in the world it ran in), and the time between calls is the agent's container running the "
+            "tools of the model's latest reply, split evenly between that reply's bash commands. A command counts as running its own simulation "
+            "when its script (with the scripts it runs and the helpers they import) uses MuJoCo, by the script rules below. "
+            f"{pct(sum(x['time_split'] for x in runs) / max(tot['local_sim'] + tot['bash'], 1))} of all bash time came from replies whose commands "
+            "were of both kinds and is split evenly between them. Background processes left running while the model thinks count as model thinking.")
+    section = dict(id="time", nav="Time", tag=None, title="Where the agents' time goes", q=None, answer=answer,
+                   blocks=[dict(type="time", cats=[[k, name] for k, name, _ in TIME], note=note)])
+    sections = [s for s in T["sections"] if s["id"] != "time"]
+    at = next((i for i, s in enumerate(sections) if s.get("appendix")), len(sections))
+    names = {name for _, name, _ in TIME}
+    return {**T, "sections": sections[:at] + [section] + sections[at:],
+            "glossary": [g for g in T["glossary"] if g[0] not in names] + [[name, d] for _, name, d in TIME]}
+
+
+def write_text(out, T):
+    for src, dst in PAGE_FILES:
+        shutil.copy(VAL / src, out / dst)
+    (out / "text.js").write_text("window.T=" + json.dumps(T, separators=(",", ":"), ensure_ascii=False) + ";")
+
+
+def time(out, traces):
+    """Seconds: refresh an existing report's run-clock breakdown and bash-call kinds (current script rules) from rescanned traces
+    (report-scan-audit.py with action ends), then its time section and page code. The traces must match what the report was
+    built from: the same controller actions and bash calls."""
+    out, traces = Path(out), Path(traces)
+    R = json.loads((out / "data.js").read_text()[len("window.R="):-1])
+    labels = json.loads((out / "taxonomy-labels.json").read_text())
+    for run, x in R["runs"].items():
+        trace = json.loads((traces / f"{run}.json").read_text())
+        stats = trace_stats(trace, {})
+        kinds = [TAX.script_kind(s["call"]) for s in stats["scripts"]]
+        assert stats["actions"] == x["actions"] and len(kinds) == x["taxonomy"]["scripts"], run
+        x.pop("call_seconds", None)  # the earlier reply-to-reply approximation
+        x["time"], x["time_split"] = run_time(trace, kinds)
+        assert abs(sum(x["time"].values()) / 60 - x["wall_min"]) < 0.5, (run, sum(x["time"].values()) / 60, x["wall_min"])
+        x["taxonomy"]["script_counts"] = dict(Counter(kinds))
+        labels["labels"][run]["scripts"] = [dict(t=s["t"], kind=k) for s, k in zip(stats["scripts"], kinds)]
+    labels["rules"]["scripts"] = TAX.SCRIPT_RULES
+    (out / "taxonomy-labels.json").write_text(json.dumps(labels, indent=1))
+    (out / "data.js").write_text("window.R=" + json.dumps(R, separators=(",", ":")) + ";")
+    if (out / "text.js").is_file():  # a data-only output gets its section when `text` first runs
+        write_text(out, with_time(json.loads((out / "text.js").read_text()[len("window.T="):-1]), R))
 
 
 def zip_report(out):
@@ -266,7 +384,7 @@ def data(spec_path, work, out):
         runs[run] = dict(scene=S.NAMES[run][0], condition=S.NAMES[run][1], factor=row["factor"], wall_min=row["wall_min"], budget_used=row["budget_used"],
                          cost_usd=row["cost_usd"], reason=row["reason"], budget_stop=row["budget_stop"], submissions=row["submissions"],
                          final_mtok=cps[run]["final_tokens"] / 1e6, truth=truth, subs=subs, actions=stats["actions"], calls=stats["calls"],
-                         call_seconds=stats["seconds"], taxonomy=tax, parts=dict(source=mass_parts(model["source"], model["source"]),
+                         **dict(zip(("time", "time_split"), run_time(trace, script_kinds))), taxonomy=tax, parts=dict(source=mass_parts(model["source"], model["source"]),
                                                                            final=None if not model["submissions"] or "missing" in model["submissions"][-1] else mass_parts(model["source"], model["submissions"][-1])), tools=stats["tools"], flags=flags, replies=stats["replies"])
     comparisons = {}
     for cid, c in S.COMPARISONS.items():
@@ -331,4 +449,4 @@ def data(spec_path, work, out):
 
 if __name__ == "__main__":
     step, args = sys.argv[1], sys.argv[2:]
-    {"data": data, "text": text, "zip": zip_report}[step](*args)
+    {"data": data, "text": text, "zip": zip_report, "time": time}[step](*args)
