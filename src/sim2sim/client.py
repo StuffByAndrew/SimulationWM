@@ -23,7 +23,9 @@ class Client:
         return json.loads(line)
 
     def exchange(self, request):
-        self.writer.write(json.dumps(request, separators=(",", ":")) + "\n")
+        # allow_nan=False: a non-finite value raises ValueError here (the caller's error) instead of reaching the controller,
+        # which rejects non-JSON wire bytes by ending the run.
+        self.writer.write(json.dumps(request, separators=(",", ":"), allow_nan=False) + "\n")
         self.writer.flush()
         return self._read()
 
@@ -113,7 +115,7 @@ class Channel:
         self.stream = self.socket.makefile("rwb")
 
     def request(self, op, **kwargs):
-        self.stream.write(json.dumps({"op": op, **kwargs}, separators=(",", ":")).encode() + b"\n")
+        self.stream.write(json.dumps({"op": op, **kwargs}, separators=(",", ":"), allow_nan=False).encode() + b"\n")
         self.stream.flush()
         line = self.stream.readline()
         if not line:

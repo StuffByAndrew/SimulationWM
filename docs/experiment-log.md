@@ -6,6 +6,46 @@ details (batch JSON, reports) rather than copying them; never put private scores
 source values or parameter descriptions where an agent could read them. "Budget
 used" = native wall time ÷ wall limit. How to run experiments: [experiments.md](experiments.md).
 
+## 2026-11-30 — Wave 39 bricks finished and scored; wave 38 CLM arm (-002) finished
+- **Wave 38 CLM arm** (`w38-*-clm-20261130-002`): all 3 completed. Tetra: 231 min, 4 submissions; marble: 232 min, 2;
+  latch-out: 236 min, 4. The harness engineer owns the summary-vs-CLM analysis.
+- **Wave 39 toy bricks:** `sim2sim.bricks` (sapphire 64977579):
+  `experiments/validation/w39-bricks/bricks-outcomes-20261130.jsonl`.
+
+  | k | Model: correct | Model: complete | Model: task min | Skills: correct | Skills: task min |
+  |---|---|---|---|---|---|
+  | 1 | 5/5 | yes | 66 | 0/5 | 84 |
+  | 2 | 4/4 | yes | 34 | 0/4 (run failed, see below) | 79 |
+  | 3 | 4/5 | no | 17 | 1/5 | 83 |
+
+  Pooled: model 13/14 correct, skills 1/14. The "model" arm is the reconstruction world.
+  - `first_correct_s` exists for every skills run: a brick was correct at some point but did not stay correct.
+  - n=1 per task configuration. See the launch entry for the placement-tolerance and clutch caveats.
+- **w39-bricks-skills-2 failed** at 4764 of 5400 task-phase seconds ("Agent emitted invalid JSON").
+  - Cause: the agent's own channel code sent `{"op":"camera","pos":[NaN,NaN,0.54],...}`.
+  - The runtime rejects non-finite JSON, as it should. The agent-side client (`client.py` request writer and `Channel`)
+    serialises with Python's default `allow_nan=True`, so the agent's NaN bug ended the run instead of raising inside its
+    script.
+  - Scored as-is: 0/4 correct when it ended. Reported to the builder (agent image); no rerun without a decision.
+
+## 2026-11-30 — Wave 39 toy bricks (two-phase, skills vs world model) launched, 6 runs
+- **Level** `panda_small/bricks` (builder handoff ababc00, fast-forward merged): contact-only press-fit clutch, 12 bricks
+  (3× 2×4, 5× 2×2, 4× 1×2).
+- **Arms:** A-k ("skills") and B-k ("model") share task configuration k. Both arms: explore 10800 s + task 5400 s, no task
+  resets, channel tool, BYCOST.
+  - A: minimal prompt with the new `[harness] scene`/`goal` options, no reconstruction world.
+  - B: standard phases prompt, reconstruction world in both phases, metrics dynamics/chamfer/center_of_mass/objects.
+  - Image record `trusted-image-isolated-bricks.json` (OCI 64935030: 17 passed, 1 skipped).
+- **Runs** `w39-bricks-{skills,model}-k-20261130-001`, one pair per allocation on sapphire: 64938442 (k=1), 64938449 (k=2),
+  64938451 (k=3), on netscratch. All six were calling after 2 min.
+- **Outcome after the runs:** `python -m sim2sim.bricks RUN_DIRS`.
+  - Primary: the fraction of target bricks correct (placed and clutched).
+  - Also: complete, extra bricks, time to first correct brick, bricks per task minute.
+- **Caveats (builder):**
+  - Placement tolerance is about 0.3–1.2 mm from 320×240 RGB-D, so floor effects are possible.
+  - Brick-on-brick clutch is about half of brick-on-baseplate (a MuJoCo artefact).
+  - No plates: the gripper can't hold 3.2 mm pieces.
+
 ## 2026-11-30 — Wave 38 CLM arm relaunched as -002; wave 37 minimal throw finished and scored; wave 38 summary arm done
 - **Wave 38 CLM arm:** the three `w38-*-clm-20261130-001` runs were cancelled at about 4 min (harness engineer's request).
   - Reason: the smoke run showed the CLM agent repeatedly wiping its whole context. The nudges were aligned with the paper's
