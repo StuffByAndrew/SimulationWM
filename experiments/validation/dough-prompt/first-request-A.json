@@ -1,0 +1,387 @@
+{
+ "source": "prepared run w40-dough-skills-1-oci (experiments/configs/wave40-20261130/w40-dough-skills-1.toml); only the inference route and container sizes were replaced for this scripted test",
+ "harness_request": {
+  "system": "You control a simulated Franka Panda robot arm at a table with a lump of dough on it. Later in this session you will be tasked with shaping the dough into target shapes.\n\nActions\n- observe returns an observation of the scene: an RGB image, a depth image in millimetres, the camera calibration, and the robot's joint positions, velocities and efforts and its gripper width. Images returned by any tool are also saved under /workspace/observations/.\n- arm_target sets position targets for the seven arm joints (radians) and the gripper opening width (metres), and drives the arm toward them for the given number of ticks (one tick is 0.002 s of scene time); it returns the observation at the end.\n- camera re-aims the camera and returns an observation. reset restores the scene to its initial state (explore phase only).\n- Each action's exact contract is in its tool description and in the first user message.\n\nSkills as code\n- bash runs shell commands in /workspace. Python programs you start with bash can call the same actions while the command runs, so you can write skills as code that chain, time and repeat actions:\n    from sim2sim.client import Channel\n    channel = Channel()\n    reply = channel.request(\"arm_target\", joint_targets=[0, 0, 0, -1.57079, 0, 1.57079, -0.7853], gripper_width_m=0.08, ticks=50)\n  Each request returns the same reply as the corresponding tool. view_image shows a PNG or JPEG file.\n\nSession\n- The session has an explore phase, then a task phase. The explore phase ends when you call begin_task (irreversible) or when its time is up. The scene then restarts from its initial state, set up for the task, and you receive the task statement with a fresh observation. reset is not available in the task phase.\n- Every tool result reports the remaining time. finish irreversibly ends the session.\n- When your context fills, older turns are replaced by a summary.\n- With your tool calls, write one or two sentences saying what you are doing and why.",
+  "first_user_message": [
+   {
+    "type": "text",
+    "text": "Develop skills for shaping the dough: programs that press, push and split it into a target shape on the marked work area. Practise on the targets below. Later in this session you will be given a new target; the scene will then restart from its initial lump and can no longer be reset, so make your skills reliable. Use the permitted observations and interactions to build and test them; you may reset the scene in this phase. Call begin_task when your skills are ready. A target gives cell_m, a cell size c in metres, and heights_m, a grid H of wanted dough heights in metres above the table top: H[i][j] is the height over the square cell spanning x from x0 + j*c to x0 + (j + 1)*c and y from y0 + i*c to y0 + (i + 1)*c, where (x0, y0) is the corner of the marked work area with the smallest x and y in the frame of the camera calibration; 0 means no dough there. Practice targets: (1) cell_m = 0.04, heights_m = [[0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0, 0.039, 0.039, 0.039], [0.0, 0.0, 0.0, 0.0, 0.039, 0.039, 0.039], [0.0, 0.0, 0.0, 0.0, 0.039, 0.039, 0.039], [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]] (2) cell_m = 0.04, heights_m = [[0.0, 0.0, 0.03, 0.03, 0.03, 0.0, 0.0], [0.0, 0.0, 0.03, 0.03, 0.03, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.03, 0.03, 0.03, 0.0, 0.0], [0.0, 0.0, 0.03, 0.03, 0.03, 0.0, 0.0]] (3) cell_m = 0.04, heights_m = [[0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0, 0.039, 0.039, 0.039], [0.0, 0.0, 0.0, 0.0, 0.039, 0.039, 0.039], [0.0, 0.0, 0.0, 0.0, 0.039, 0.039, 0.039]]\n\n{\"actions\":[\"observe\",\"arm_target\",\"camera\",\"reset\",\"begin_task\",\"finish\"],\"action_schema\":{\"observe\":{\"ticks\":\"optional nonnegative integer\"},\"arm_target\":{\"joint_targets\":\"seven finite joint position targets in radians, Panda joints 1 through 7\",\"gripper_width_m\":\"finite parallel-finger opening width in meters, 0 through 0.08\",\"ticks\":\"positive integer; default 20\"},\"camera\":{\"pos\":\"[x,y,z] in meters, scene frame\",\"lookat\":\"[x,y,z] in meters, scene frame; up is +z\",\"effect\":\"re-aims the scene's camera and returns an observation; no physics time passes; the pose persists across resets\",\"limits\":\"each coordinate within +-4 m; pos and lookat at least 0.05 m apart\"},\"reset\":\"Restore the scene to its initial state; time is not refunded\",\"begin_task\":\"irreversibly end the explore phase now; this reply starts the task phase\",\"finish\":\"end run\"},\"observation_contract\":{\"rgb\":\"base64 RGB8 PNG\",\"depth\":\"base64 uint16 PNG millimeters\",\"calibration\":\"intrinsics plus world_from_camera, -Z forward\",\"modalities\":{\"rgb\":true,\"depth\":true,\"calibration\":true,\"wrench\":false},\"proprioception\":\"joint_positions_rad[7], joint_velocities_rad_s[7], actuator_effort_nm[7], finger_positions_m[2], finger_velocities_m_s[2], gripper_width_m, gripper_opening (0..1); robot sensors only\"},\"seconds_per_tick\":0.002,\"phases\":{\"explore_seconds\":10800,\"task_seconds\":5400},\"code_channel\":{\"path\":\"/tmp/sim2sim-controller.sock\",\"availability\":\"only while a bash command runs; one connection at a time\",\"protocol\":\"connect a Unix stream socket; send one JSON request per line, exactly as a controller action ({\\\"op\\\": ..., fields}), and read one JSON reply per line (the controller's reply, with base64 images)\",\"ops\":[\"observe\",\"arm_target\",\"camera\",\"reset\"],\"python\":\"from sim2sim.client import Channel; channel = Channel(); reply = channel.request('observe')\"},\"remaining_wall_seconds\":16188}"
+   },
+   {
+    "type": "text",
+    "text": "{\"observation\":{\"width\":320,\"height\":240,\"time\":0.0,\"ticks\":0,\"total_ticks\":0,\"rgb_format\":\"png_rgb8\",\"depth_format\":\"png_uint16_mm\",\"calibration\":{\"intrinsics\":[[257.34083046114705,0,159.5],[0,257.34083046114705,119.5],[0,0,1]],\"world_from_camera\":[[-0.806404836896171,-0.4850238799517491,0.3383239200928767,0.35],[0.5913638803904581,-0.6613958271259162,0.46135054007767834,0.25],[2.7755575615628914e-17,0.5721078532383354,0.8201783978275845,1.2],[0.0,0.0,0.0,1.0]],\"axes\":\"x_right_y_up_minus_z_forward\",\"width\":320,\"height\":240},\"proprioception\":{\"joint_positions_rad\":[0.0,0.0,0.0,-1.57079,0.0,1.57079,-0.7853],\"joint_velocities_rad_s\":[0.0,0.0,0.0,0.0,0.0,0.0,0.0],\"actuator_effort_nm\":[0.0,0.0,0.0,0.0,0.0,0.0,0.0],\"finger_positions_m\":[0.04,0.04],\"finger_velocities_m_s\":[0.0,0.0],\"gripper_width_m\":0.08,\"gripper_opening\":1.0}},\"saved_images\":[\"/workspace/observations/00001-reference-rgb.png\",\"/workspace/observations/00002-reference-depth.png\"]}"
+   },
+   {
+    "type": "text",
+    "text": "rgb image (/workspace/observations/00001-reference-rgb.png):"
+   },
+   {
+    "type": "image_url",
+    "image_url": {
+     "url": "data:image/png;base64,<28213 bytes, sha256 69367fae01d6ab9ebafc55fbed420017d32c2262faf6d02a3c5b19d7e8d6412d>"
+    }
+   }
+  ],
+  "tools": [
+   {
+    "name": "bash",
+    "description": "Run a bash command in /workspace and return its exit status and combined stdout/stderr (long output is truncated in the middle). Each command runs in its own process group, which is terminated when the command returns or times out (default 300 s).",
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "command": {
+       "type": "string"
+      },
+      "timeout_seconds": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 1800
+      }
+     },
+     "required": [
+      "command"
+     ],
+     "additionalProperties": false
+    }
+   },
+   {
+    "name": "view_image",
+    "description": "Show a PNG or JPEG file from the sandbox.",
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "path": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "path"
+     ],
+     "additionalProperties": false
+    }
+   },
+   {
+    "name": "observe",
+    "description": "Controller action. Contract: {\"ticks\": \"optional nonnegative integer\"}.",
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "ticks": {
+       "type": "integer",
+       "minimum": 0
+      }
+     },
+     "required": [],
+     "additionalProperties": false
+    }
+   },
+   {
+    "name": "arm_target",
+    "description": "Controller action. Contract: {\"joint_targets\": \"seven finite joint position targets in radians, Panda joints 1 through 7\", \"gripper_width_m\": \"finite parallel-finger opening width in meters, 0 through 0.08\", \"ticks\": \"positive integer; default 20\"}.",
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "joint_targets": {
+       "type": "array",
+       "items": {
+        "type": "number"
+       },
+       "minItems": 7,
+       "maxItems": 7
+      },
+      "gripper_width_m": {
+       "type": "number"
+      },
+      "ticks": {
+       "type": "integer",
+       "minimum": 1
+      }
+     },
+     "required": [
+      "joint_targets",
+      "gripper_width_m"
+     ],
+     "additionalProperties": false
+    }
+   },
+   {
+    "name": "camera",
+    "description": "Controller action. Contract: {\"pos\": \"[x,y,z] in meters, scene frame\", \"lookat\": \"[x,y,z] in meters, scene frame; up is +z\", \"effect\": \"re-aims the scene's camera and returns an observation; no physics time passes; the pose persists across resets\", \"limits\": \"each coordinate within +-4 m; pos and lookat at least 0.05 m apart\"}.",
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "pos": {
+       "type": "array",
+       "items": {
+        "type": "number"
+       },
+       "minItems": 3,
+       "maxItems": 3
+      },
+      "lookat": {
+       "type": "array",
+       "items": {
+        "type": "number"
+       },
+       "minItems": 3,
+       "maxItems": 3
+      }
+     },
+     "required": [
+      "pos",
+      "lookat"
+     ],
+     "additionalProperties": false
+    }
+   },
+   {
+    "name": "reset",
+    "description": "Controller action. Contract: \"Restore the scene to its initial state; time is not refunded\".",
+    "parameters": {
+     "type": "object",
+     "properties": {},
+     "required": [],
+     "additionalProperties": false
+    }
+   },
+   {
+    "name": "begin_task",
+    "description": "Controller action. Contract: \"irreversibly end the explore phase now; this reply starts the task phase\". Irreversibly ends the explore phase; the task statement follows.",
+    "parameters": {
+     "type": "object",
+     "properties": {},
+     "required": [],
+     "additionalProperties": false
+    }
+   },
+   {
+    "name": "finish",
+    "description": "Controller action. Contract: \"end run\". Irreversibly ends the session.",
+    "parameters": {
+     "type": "object",
+     "properties": {},
+     "required": [],
+     "additionalProperties": false
+    }
+   }
+  ]
+ },
+ "provider_request": {
+  "model": "fake-minimal",
+  "messages": [
+   {
+    "role": "system",
+    "content": [
+     {
+      "type": "text",
+      "text": "This API transport cannot carry native tool-call or tool-result items, so the host reports each genuine function result in a following user message labelled with the function name, call id and arguments. Treat those labelled results as the real tool outputs. Always invoke tools through the function-calling interface: text that describes or imitates a call does not execute anything."
+     }
+    ]
+   },
+   {
+    "role": "system",
+    "content": [
+     {
+      "type": "text",
+      "text": "You control a simulated Franka Panda robot arm at a table with a lump of dough on it. Later in this session you will be tasked with shaping the dough into target shapes.\n\nActions\n- observe returns an observation of the scene: an RGB image, a depth image in millimetres, the camera calibration, and the robot's joint positions, velocities and efforts and its gripper width. Images returned by any tool are also saved under /workspace/observations/.\n- arm_target sets position targets for the seven arm joints (radians) and the gripper opening width (metres), and drives the arm toward them for the given number of ticks (one tick is 0.002 s of scene time); it returns the observation at the end.\n- camera re-aims the camera and returns an observation. reset restores the scene to its initial state (explore phase only).\n- Each action's exact contract is in its tool description and in the first user message.\n\nSkills as code\n- bash runs shell commands in /workspace. Python programs you start with bash can call the same actions while the command runs, so you can write skills as code that chain, time and repeat actions:\n    from sim2sim.client import Channel\n    channel = Channel()\n    reply = channel.request(\"arm_target\", joint_targets=[0, 0, 0, -1.57079, 0, 1.57079, -0.7853], gripper_width_m=0.08, ticks=50)\n  Each request returns the same reply as the corresponding tool. view_image shows a PNG or JPEG file.\n\nSession\n- The session has an explore phase, then a task phase. The explore phase ends when you call begin_task (irreversible) or when its time is up. The scene then restarts from its initial state, set up for the task, and you receive the task statement with a fresh observation. reset is not available in the task phase.\n- Every tool result reports the remaining time. finish irreversibly ends the session.\n- When your context fills, older turns are replaced by a summary.\n- With your tool calls, write one or two sentences saying what you are doing and why."
+     }
+    ]
+   },
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "text",
+      "text": "Develop skills for shaping the dough: programs that press, push and split it into a target shape on the marked work area. Practise on the targets below. Later in this session you will be given a new target; the scene will then restart from its initial lump and can no longer be reset, so make your skills reliable. Use the permitted observations and interactions to build and test them; you may reset the scene in this phase. Call begin_task when your skills are ready. A target gives cell_m, a cell size c in metres, and heights_m, a grid H of wanted dough heights in metres above the table top: H[i][j] is the height over the square cell spanning x from x0 + j*c to x0 + (j + 1)*c and y from y0 + i*c to y0 + (i + 1)*c, where (x0, y0) is the corner of the marked work area with the smallest x and y in the frame of the camera calibration; 0 means no dough there. Practice targets: (1) cell_m = 0.04, heights_m = [[0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0, 0.039, 0.039, 0.039], [0.0, 0.0, 0.0, 0.0, 0.039, 0.039, 0.039], [0.0, 0.0, 0.0, 0.0, 0.039, 0.039, 0.039], [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]] (2) cell_m = 0.04, heights_m = [[0.0, 0.0, 0.03, 0.03, 0.03, 0.0, 0.0], [0.0, 0.0, 0.03, 0.03, 0.03, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.03, 0.03, 0.03, 0.0, 0.0], [0.0, 0.0, 0.03, 0.03, 0.03, 0.0, 0.0]] (3) cell_m = 0.04, heights_m = [[0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0, 0.039, 0.039, 0.039], [0.0, 0.0, 0.0, 0.0, 0.039, 0.039, 0.039], [0.0, 0.0, 0.0, 0.0, 0.039, 0.039, 0.039]]\n\n{\"actions\":[\"observe\",\"arm_target\",\"camera\",\"reset\",\"begin_task\",\"finish\"],\"action_schema\":{\"observe\":{\"ticks\":\"optional nonnegative integer\"},\"arm_target\":{\"joint_targets\":\"seven finite joint position targets in radians, Panda joints 1 through 7\",\"gripper_width_m\":\"finite parallel-finger opening width in meters, 0 through 0.08\",\"ticks\":\"positive integer; default 20\"},\"camera\":{\"pos\":\"[x,y,z] in meters, scene frame\",\"lookat\":\"[x,y,z] in meters, scene frame; up is +z\",\"effect\":\"re-aims the scene's camera and returns an observation; no physics time passes; the pose persists across resets\",\"limits\":\"each coordinate within +-4 m; pos and lookat at least 0.05 m apart\"},\"reset\":\"Restore the scene to its initial state; time is not refunded\",\"begin_task\":\"irreversibly end the explore phase now; this reply starts the task phase\",\"finish\":\"end run\"},\"observation_contract\":{\"rgb\":\"base64 RGB8 PNG\",\"depth\":\"base64 uint16 PNG millimeters\",\"calibration\":\"intrinsics plus world_from_camera, -Z forward\",\"modalities\":{\"rgb\":true,\"depth\":true,\"calibration\":true,\"wrench\":false},\"proprioception\":\"joint_positions_rad[7], joint_velocities_rad_s[7], actuator_effort_nm[7], finger_positions_m[2], finger_velocities_m_s[2], gripper_width_m, gripper_opening (0..1); robot sensors only\"},\"seconds_per_tick\":0.002,\"phases\":{\"explore_seconds\":10800,\"task_seconds\":5400},\"code_channel\":{\"path\":\"/tmp/sim2sim-controller.sock\",\"availability\":\"only while a bash command runs; one connection at a time\",\"protocol\":\"connect a Unix stream socket; send one JSON request per line, exactly as a controller action ({\\\"op\\\": ..., fields}), and read one JSON reply per line (the controller's reply, with base64 images)\",\"ops\":[\"observe\",\"arm_target\",\"camera\",\"reset\"],\"python\":\"from sim2sim.client import Channel; channel = Channel(); reply = channel.request('observe')\"},\"remaining_wall_seconds\":16188}"
+     },
+     {
+      "type": "text",
+      "text": "{\"observation\":{\"width\":320,\"height\":240,\"time\":0.0,\"ticks\":0,\"total_ticks\":0,\"rgb_format\":\"png_rgb8\",\"depth_format\":\"png_uint16_mm\",\"calibration\":{\"intrinsics\":[[257.34083046114705,0,159.5],[0,257.34083046114705,119.5],[0,0,1]],\"world_from_camera\":[[-0.806404836896171,-0.4850238799517491,0.3383239200928767,0.35],[0.5913638803904581,-0.6613958271259162,0.46135054007767834,0.25],[2.7755575615628914e-17,0.5721078532383354,0.8201783978275845,1.2],[0.0,0.0,0.0,1.0]],\"axes\":\"x_right_y_up_minus_z_forward\",\"width\":320,\"height\":240},\"proprioception\":{\"joint_positions_rad\":[0.0,0.0,0.0,-1.57079,0.0,1.57079,-0.7853],\"joint_velocities_rad_s\":[0.0,0.0,0.0,0.0,0.0,0.0,0.0],\"actuator_effort_nm\":[0.0,0.0,0.0,0.0,0.0,0.0,0.0],\"finger_positions_m\":[0.04,0.04],\"finger_velocities_m_s\":[0.0,0.0],\"gripper_width_m\":0.08,\"gripper_opening\":1.0}},\"saved_images\":[\"/workspace/observations/00001-reference-rgb.png\",\"/workspace/observations/00002-reference-depth.png\"]}"
+     },
+     {
+      "type": "text",
+      "text": "rgb image (/workspace/observations/00001-reference-rgb.png):"
+     },
+     {
+      "type": "image_url",
+      "image_url": {
+       "url": "data:image/png;base64,<28213 bytes, sha256 69367fae01d6ab9ebafc55fbed420017d32c2262faf6d02a3c5b19d7e8d6412d>"
+      }
+     }
+    ]
+   }
+  ],
+  "max_tokens": 16384,
+  "stream": false,
+  "tools": [
+   {
+    "type": "function",
+    "function": {
+     "name": "bash",
+     "description": "Run a bash command in /workspace and return its exit status and combined stdout/stderr (long output is truncated in the middle). Each command runs in its own process group, which is terminated when the command returns or times out (default 300 s).",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "command": {
+        "type": "string"
+       },
+       "timeout_seconds": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1800
+       }
+      },
+      "required": [
+       "command"
+      ],
+      "additionalProperties": false
+     }
+    }
+   },
+   {
+    "type": "function",
+    "function": {
+     "name": "view_image",
+     "description": "Show a PNG or JPEG file from the sandbox.",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "path": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "path"
+      ],
+      "additionalProperties": false
+     }
+    }
+   },
+   {
+    "type": "function",
+    "function": {
+     "name": "observe",
+     "description": "Controller action. Contract: {\"ticks\": \"optional nonnegative integer\"}.",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "ticks": {
+        "type": "integer",
+        "minimum": 0
+       }
+      },
+      "required": [],
+      "additionalProperties": false
+     }
+    }
+   },
+   {
+    "type": "function",
+    "function": {
+     "name": "arm_target",
+     "description": "Controller action. Contract: {\"joint_targets\": \"seven finite joint position targets in radians, Panda joints 1 through 7\", \"gripper_width_m\": \"finite parallel-finger opening width in meters, 0 through 0.08\", \"ticks\": \"positive integer; default 20\"}.",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "joint_targets": {
+        "type": "array",
+        "items": {
+         "type": "number"
+        },
+        "minItems": 7,
+        "maxItems": 7
+       },
+       "gripper_width_m": {
+        "type": "number"
+       },
+       "ticks": {
+        "type": "integer",
+        "minimum": 1
+       }
+      },
+      "required": [
+       "joint_targets",
+       "gripper_width_m"
+      ],
+      "additionalProperties": false
+     }
+    }
+   },
+   {
+    "type": "function",
+    "function": {
+     "name": "camera",
+     "description": "Controller action. Contract: {\"pos\": \"[x,y,z] in meters, scene frame\", \"lookat\": \"[x,y,z] in meters, scene frame; up is +z\", \"effect\": \"re-aims the scene's camera and returns an observation; no physics time passes; the pose persists across resets\", \"limits\": \"each coordinate within +-4 m; pos and lookat at least 0.05 m apart\"}.",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "pos": {
+        "type": "array",
+        "items": {
+         "type": "number"
+        },
+        "minItems": 3,
+        "maxItems": 3
+       },
+       "lookat": {
+        "type": "array",
+        "items": {
+         "type": "number"
+        },
+        "minItems": 3,
+        "maxItems": 3
+       }
+      },
+      "required": [
+       "pos",
+       "lookat"
+      ],
+      "additionalProperties": false
+     }
+    }
+   },
+   {
+    "type": "function",
+    "function": {
+     "name": "reset",
+     "description": "Controller action. Contract: \"Restore the scene to its initial state; time is not refunded\".",
+     "parameters": {
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "additionalProperties": false
+     }
+    }
+   },
+   {
+    "type": "function",
+    "function": {
+     "name": "begin_task",
+     "description": "Controller action. Contract: \"irreversibly end the explore phase now; this reply starts the task phase\". Irreversibly ends the explore phase; the task statement follows.",
+     "parameters": {
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "additionalProperties": false
+     }
+    }
+   },
+   {
+    "type": "function",
+    "function": {
+     "name": "finish",
+     "description": "Controller action. Contract: \"end run\". Irreversibly ends the session.",
+     "parameters": {
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "additionalProperties": false
+     }
+    }
+   }
+  ],
+  "chat_template_kwargs": {
+   "reasoning_effort": "medium"
+  }
+ }
+}

@@ -469,6 +469,10 @@ class Shaper:
             for centre, sign in ((a, -1), (b, 1)):
                 self.push(lambda p, s=sign: p[((p[:, :2] - mid) @ axis) * s > 0], centre, rounds=1)
         self.record("split")
+        self.gather()
+        for centre in self.centres:  # centre each part on the dough within 7 cm of it
+            self.push(lambda p, c=centre: p[np.linalg.norm(p[:, :2] - c, axis=1) < .07], centre, rounds=3)
+        self.record("centre")
 
     def flatten(self, step=.008):
         presses = 0

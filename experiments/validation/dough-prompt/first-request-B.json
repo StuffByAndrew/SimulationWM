@@ -1,0 +1,531 @@
+{
+ "source": "prepared run w40-dough-model-1-oci (experiments/configs/wave40-20261130/w40-dough-model-1.toml); only the inference route and container sizes were replaced for this scripted test",
+ "harness_request": {
+  "system": "You are an autonomous research agent working inside an isolated Linux sandbox. This session has two phases. In the explore phase you study an unknown simulated scene by experiment through the observations and interactions offered by the controller. In the task phase you must accomplish a task in that scene; its statement is revealed only when the task phase begins. The explore-phase statement, the phase plan, the action contract and the first observation follow in the first user message.\n\nEnvironment\n- You act only through function tools. `bash` runs shell commands in /workspace. python3 with mujoco, numpy, scipy and matplotlib is installed; there is no network. Files in /workspace and /tmp cannot be executed directly, so run scripts as `python3 file.py` or `bash file.sh`. Use code freely: analyze observations quantitatively, build and simulate your own models offscreen, and write reusable code.\n- Controller tools act on two independent worlds: \"reference\" (the scene itself) and \"reconstruction\" (your most recently loaded MuJoCo model, if you choose to build one). The same actions are available in both, so you can run identical experiments in each and compare the results directly.\n- Any image a controller tool returns is also saved under /workspace/observations/ for analysis with code; only the most recent files are kept. `view_image` shows you any PNG or JPEG file, including renders you produce yourself.\n- Only recent turns and images stay in your context; older history is replaced by a summary. Keep a running notes file at /workspace/NOTES.md (hypotheses, experiments, measurements, and what is still unverified) and re-read it whenever you need it.\n\nPhases\n- The explore phase ends when you call `begin_task` (irreversible) or automatically when its time is up. The controller then restarts the reference world from its initial state, set up for the task, and sends you the task statement with a fresh observation. The task phase has its own fixed time, and its rules (for example whether reset is available) come with the task statement.\n- Explore so that you can act well on whatever task follows: learn how the scene and your means of acting on it behave, and keep what you learn in /workspace/NOTES.md and in reusable code.\n\nHow your work is evaluated\n- Your task-phase outcome in the reference world is measured as the task statement describes. You never see scores.\n\nHow to work\n- Every tool result reports the remaining wall time; the session ends automatically at the deadline.\n- In the task phase, work toward the task as stated. `finish` is irreversible and ends the session; call it when the task is complete.\n- In each turn, write one or two sentences of public status describing what you are testing or doing and why, alongside your tool calls. Use only the provided tools and your own sandbox.",
+  "first_user_message": [
+   {
+    "type": "text",
+    "text": "Controller task and contract:\n{\n \"execution_mode\": \"strict_oci\",\n \"agent_model\": \"fake-minimal\",\n \"model_usage\": {\n  \"tokens_available\": true\n },\n \"deadline_unix\": 1796070593.958594,\n \"task\": \"Reconstruct the observed scene and its physical behavior as a self-contained MuJoCo scene.xml project, using the permitted observations and interactions: load your candidate into the reconstruction world, run the same experiments in both worlds, compare quantitatively, refine, and submit your reconstruction whenever it improves. Only submitted reconstructions are evaluated, by hidden tests from unobserved viewpoints and under interactions you have not tried. Later in this session you will be given a target shape for the dough and will have to shape it with the robot without resets, planning each motion in your reconstruction, so make sure your reconstruction predicts how the dough responds to pressing, pushing and splitting and whether it sticks to the fingers. Targets of the kind you will get are below. You may reset the world in this phase. Call begin_task when you believe nothing about your reconstruction differs from the reference world. A target gives cell_m, a cell size c in metres, and heights_m, a grid H of wanted dough heights in metres above the table top: H[i][j] is the height over the square cell spanning x from x0 + j*c to x0 + (j + 1)*c and y from y0 + i*c to y0 + (i + 1)*c, where (x0, y0) is the corner of the marked work area with the smallest x and y in the frame of the camera calibration; 0 means no dough there. Practice targets: (1) cell_m = 0.04, heights_m = [[0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0, 0.039, 0.039, 0.039], [0.0, 0.0, 0.0, 0.0, 0.039, 0.039, 0.039], [0.0, 0.0, 0.0, 0.0, 0.039, 0.039, 0.039], [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]] (2) cell_m = 0.04, heights_m = [[0.0, 0.0, 0.03, 0.03, 0.03, 0.0, 0.0], [0.0, 0.0, 0.03, 0.03, 0.03, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.03, 0.03, 0.03, 0.0, 0.0], [0.0, 0.0, 0.03, 0.03, 0.03, 0.0, 0.0]] (3) cell_m = 0.04, heights_m = [[0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0, 0.039, 0.039, 0.039], [0.0, 0.0, 0.0, 0.0, 0.039, 0.039, 0.039], [0.0, 0.0, 0.0, 0.0, 0.039, 0.039, 0.039]]\\nModel constraints:\\n- Model the dough with standard MuJoCo bodies, joints, geoms, actuators and contact parameters; preserve the provided Panda robot fixture unchanged. Robot actions set only the robot fixture's actuator controls; any other actuator in your scene keeps zero control.\\n- Submit a self-contained scene.xml ZIP using only local assets, without native plugins.\\nOptional tool: while a bash command runs, programs it starts can send controller actions and read camera frames with low latency through the controller channel described under code_channel.\",\n \"actions\": [\n  \"observe\",\n  \"arm_target\",\n  \"camera\",\n  \"reset\",\n  \"load_reconstruction\",\n  \"submit\",\n  \"inference\",\n  \"progress\",\n  \"begin_task\",\n  \"finish\"\n ],\n \"worlds\": {\n  \"default\": \"reference\",\n  \"available\": [\n   \"reference\",\n   \"reconstruction\"\n  ],\n  \"reconstruction\": \"Load your own ZIP project independently of scoring; each world has independent state.\"\n },\n \"action_schema\": {\n  \"observe\": {\n   \"ticks\": \"optional nonnegative integer\"\n  },\n  \"reset\": \"Restore selected world; budgets never refunded\",\n  \"load_reconstruction\": {\n   \"project_b64\": \"base64 ZIP\",\n   \"entrypoint\": \"scene.xml\",\n   \"camera\": \"own authored camera, default fixed\",\n   \"robot\": \"Include public robot/panda.xml using <include file=\\\"robot/panda.xml\\\"/>; preserve the supplied robot and copy robot/assets with it\"\n  },\n  \"submit\": {\n   \"project_b64\": \"base64 ZIP; scores stay private\"\n  },\n  \"inference\": {\n   \"messages\": \"system/user/assistant(+tool_calls)/tool(+tool_call_id) messages; text or inline PNG/JPEG parts\",\n   \"tools\": \"optional [{name, description, parameters: JSON object schema}]\"\n  },\n  \"progress\": {\n   \"text\": \"concise public progress note, at most4096characters\",\n   \"origin\": \"model, adapter or agent; never hidden reasoning\"\n  },\n  \"finish\": \"end run\",\n  \"camera\": {\n   \"pos\": \"[x,y,z] world meters\",\n   \"lookat\": \"[x,y,z] world meters; up is +z\",\n   \"effect\": \"re-aims the selected world's observation camera and returns an observation; no physics time passes; the pose persists across resets\",\n   \"limits\": \"each coordinate within +-4 m; pos and lookat at least 0.05 m apart\"\n  },\n  \"arm_target\": {\n   \"joint_targets\": \"seven finite joint position targets in radians, Panda joints 1 through 7\",\n   \"gripper_width_m\": \"finite parallel-finger opening width in meters, 0 through 0.08\",\n   \"ticks\": \"positive integer; default 20\"\n  },\n  \"begin_task\": \"irreversibly end the explore phase now; this reply starts the task phase\"\n },\n \"public_tool_config\": {\n  \"width\": 320,\n  \"height\": 240,\n  \"robot\": \"panda\",\n  \"rgb\": true,\n  \"depth\": true,\n  \"calibration\": true,\n  \"wrench\": false,\n  \"tactile\": false,\n  \"movable_camera\": true,\n  \"default_ticks\": 20,\n  \"timestep\": 0.002,\n  \"grasp_solref\": [\n   0.01,\n   1\n  ],\n  \"grasp_solimp\": [\n   0.9,\n   0.95,\n   0.001,\n   0.5,\n   2\n  ]\n },\n \"seconds_per_tick\": 0.002,\n \"observation_contract\": {\n  \"rgb\": \"base64 RGB8 PNG\",\n  \"depth\": \"base64 uint16 PNG millimeters\",\n  \"calibration\": \"intrinsics plus world_from_camera, -Z forward\",\n  \"modalities\": {\n   \"rgb\": true,\n   \"depth\": true,\n   \"calibration\": true,\n   \"wrench\": false\n  },\n  \"proprioception\": \"joint_positions_rad[7], joint_velocities_rad_s[7], actuator_effort_nm[7], finger_positions_m[2], finger_velocities_m_s[2], gripper_width_m, gripper_opening (0..1); robot sensors only\"\n },\n \"inference\": {\n  \"model\": \"fake-minimal\",\n  \"enabled\": true,\n  \"max_output_tokens\": 16384,\n  \"max_request_bytes\": 12582912\n },\n \"budgets\": {\n  \"wall_only\": true,\n  \"active_seconds\": null,\n  \"wall_seconds\": 16200,\n  \"remaining_wall_seconds\": 16195.809987873014,\n  \"physics_ticks\": null,\n  \"physics_ticks_scope\": \"shared across both worlds; resets/loads never refund; uncertain worker failure conservatively charges requested ticks\",\n  \"submissions\": null,\n  \"audit_bytes\": 68719476736\n },\n \"submission\": {\n  \"format\": \"base64 ZIP\",\n  \"entrypoint\": \"scene.xml\",\n  \"max_bytes\": 8388608\n },\n \"public_robot_path\": \"/opt/public/robot\",\n \"code_channel\": {\n  \"path\": \"/tmp/sim2sim-controller.sock\",\n  \"availability\": \"only while a bash command runs; one connection at a time\",\n  \"protocol\": \"connect a Unix stream socket; send one JSON request per line, exactly as a controller action ({\\\"op\\\": ..., fields}), and read one JSON reply per line (the controller's reply, with base64 images)\",\n  \"ops\": [\n   \"observe\",\n   \"arm_target\",\n   \"camera\",\n   \"reset\"\n  ],\n  \"python\": \"from sim2sim.client import Channel; channel = Channel(); reply = channel.request('observe')\"\n },\n \"phases\": {\n  \"current\": \"explore\",\n  \"explore_seconds\": 10800,\n  \"task_seconds\": 5400,\n  \"task_resets\": false,\n  \"task_reconstruction\": true,\n  \"protocol\": \"The run has an explore phase, then a task phase. The explore phase ends at begin_task or once explore_seconds of wall time have passed; then the task phase lasts task_seconds. At the switch the controller restarts the reference world from its initial state, set up for the task, and the next reply carries a phase block (name, task statement, seconds, remaining_wall_seconds, resets, reconstruction, actions, worlds and a fresh observation of the reference world). The task statement is revealed only then. Physics ticks are never refunded.\"\n }\n}"
+   },
+   {
+    "type": "text",
+    "text": "{\"observation\":{\"width\":320,\"height\":240,\"time\":0.0,\"ticks\":0,\"total_ticks\":0,\"rgb_format\":\"png_rgb8\",\"depth_format\":\"png_uint16_mm\",\"calibration\":{\"intrinsics\":[[257.34083046114705,0,159.5],[0,257.34083046114705,119.5],[0,0,1]],\"world_from_camera\":[[-0.806404836896171,-0.4850238799517491,0.3383239200928767,0.35],[0.5913638803904581,-0.6613958271259162,0.46135054007767834,0.25],[2.7755575615628914e-17,0.5721078532383354,0.8201783978275845,1.2],[0.0,0.0,0.0,1.0]],\"axes\":\"x_right_y_up_minus_z_forward\",\"width\":320,\"height\":240},\"proprioception\":{\"joint_positions_rad\":[0.0,0.0,0.0,-1.57079,0.0,1.57079,-0.7853],\"joint_velocities_rad_s\":[0.0,0.0,0.0,0.0,0.0,0.0,0.0],\"actuator_effort_nm\":[0.0,0.0,0.0,0.0,0.0,0.0,0.0],\"finger_positions_m\":[0.04,0.04],\"finger_velocities_m_s\":[0.0,0.0],\"gripper_width_m\":0.08,\"gripper_opening\":1.0}},\"saved_images\":[\"/workspace/observations/00001-reference-rgb.png\",\"/workspace/observations/00002-reference-depth.png\"]}"
+   },
+   {
+    "type": "text",
+    "text": "rgb image (/workspace/observations/00001-reference-rgb.png):"
+   },
+   {
+    "type": "image_url",
+    "image_url": {
+     "url": "data:image/png;base64,<28213 bytes, sha256 69367fae01d6ab9ebafc55fbed420017d32c2262faf6d02a3c5b19d7e8d6412d>"
+    }
+   }
+  ],
+  "tools": [
+   {
+    "name": "bash",
+    "description": "Run a bash command in /workspace and return its exit status and combined stdout/stderr (long output is truncated in the middle). Each command runs in its own process group, which is terminated when the command returns or times out (default 300 s).",
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "command": {
+       "type": "string"
+      },
+      "timeout_seconds": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 1800
+      }
+     },
+     "required": [
+      "command"
+     ],
+     "additionalProperties": false
+    }
+   },
+   {
+    "name": "view_image",
+    "description": "Show a PNG or JPEG file from the sandbox, for example your own offscreen render.",
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "path": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "path"
+     ],
+     "additionalProperties": false
+    }
+   },
+   {
+    "name": "observe",
+    "description": "Controller action. Contract: {\"ticks\": \"optional nonnegative integer\"}.",
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "world": {
+       "type": "string",
+       "enum": [
+        "reference",
+        "reconstruction"
+       ]
+      },
+      "ticks": {
+       "type": "integer",
+       "minimum": 0
+      }
+     },
+     "required": [
+      "world"
+     ],
+     "additionalProperties": false
+    }
+   },
+   {
+    "name": "arm_target",
+    "description": "Controller action. Contract: {\"joint_targets\": \"seven finite joint position targets in radians, Panda joints 1 through 7\", \"gripper_width_m\": \"finite parallel-finger opening width in meters, 0 through 0.08\", \"ticks\": \"positive integer; default 20\"}.",
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "world": {
+       "type": "string",
+       "enum": [
+        "reference",
+        "reconstruction"
+       ]
+      },
+      "joint_targets": {
+       "type": "array",
+       "items": {
+        "type": "number"
+       },
+       "minItems": 7,
+       "maxItems": 7
+      },
+      "gripper_width_m": {
+       "type": "number"
+      },
+      "ticks": {
+       "type": "integer",
+       "minimum": 1
+      }
+     },
+     "required": [
+      "world",
+      "joint_targets",
+      "gripper_width_m"
+     ],
+     "additionalProperties": false
+    }
+   },
+   {
+    "name": "camera",
+    "description": "Controller action. Contract: {\"pos\": \"[x,y,z] world meters\", \"lookat\": \"[x,y,z] world meters; up is +z\", \"effect\": \"re-aims the selected world's observation camera and returns an observation; no physics time passes; the pose persists across resets\", \"limits\": \"each coordinate within +-4 m; pos and lookat at least 0.05 m apart\"}.",
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "world": {
+       "type": "string",
+       "enum": [
+        "reference",
+        "reconstruction"
+       ]
+      },
+      "pos": {
+       "type": "array",
+       "items": {
+        "type": "number"
+       },
+       "minItems": 3,
+       "maxItems": 3
+      },
+      "lookat": {
+       "type": "array",
+       "items": {
+        "type": "number"
+       },
+       "minItems": 3,
+       "maxItems": 3
+      }
+     },
+     "required": [
+      "world",
+      "pos",
+      "lookat"
+     ],
+     "additionalProperties": false
+    }
+   },
+   {
+    "name": "reset",
+    "description": "Controller action. Contract: \"Restore selected world; budgets never refunded\".",
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "world": {
+       "type": "string",
+       "enum": [
+        "reference",
+        "reconstruction"
+       ]
+      }
+     },
+     "required": [
+      "world"
+     ],
+     "additionalProperties": false
+    }
+   },
+   {
+    "name": "load_reconstruction",
+    "description": "Controller action. Contract: {\"project_b64\": \"base64 ZIP\", \"entrypoint\": \"scene.xml\", \"camera\": \"own authored camera, default fixed\", \"robot\": \"Include public robot/panda.xml using <include file=\\\"robot/panda.xml\\\"/>; preserve the supplied robot and copy robot/assets with it\"}. Packages project_dir (default /workspace/project) as a ZIP and loads it into the reconstruction world.",
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "project_dir": {
+       "type": "string"
+      },
+      "entrypoint": {
+       "type": "string"
+      },
+      "camera": {
+       "type": "string"
+      }
+     },
+     "required": [],
+     "additionalProperties": false
+    }
+   },
+   {
+    "name": "submit",
+    "description": "Controller action. Contract: {\"project_b64\": \"base64 ZIP; scores stay private\"}. Packages project_dir (default /workspace/project) as a ZIP and submits it for hidden evaluation.",
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "project_dir": {
+       "type": "string"
+      }
+     },
+     "required": [],
+     "additionalProperties": false
+    }
+   },
+   {
+    "name": "begin_task",
+    "description": "Controller action. Contract: \"irreversibly end the explore phase now; this reply starts the task phase\". Irreversibly ends the explore phase; the task statement follows.",
+    "parameters": {
+     "type": "object",
+     "properties": {},
+     "required": [],
+     "additionalProperties": false
+    }
+   },
+   {
+    "name": "finish",
+    "description": "Controller action. Contract: \"end run\". Irreversibly ends the session.",
+    "parameters": {
+     "type": "object",
+     "properties": {},
+     "required": [],
+     "additionalProperties": false
+    }
+   }
+  ]
+ },
+ "provider_request": {
+  "model": "fake-minimal",
+  "messages": [
+   {
+    "role": "system",
+    "content": [
+     {
+      "type": "text",
+      "text": "This API transport cannot carry native tool-call or tool-result items, so the host reports each genuine function result in a following user message labelled with the function name, call id and arguments. Treat those labelled results as the real tool outputs. Always invoke tools through the function-calling interface: text that describes or imitates a call does not execute anything."
+     }
+    ]
+   },
+   {
+    "role": "system",
+    "content": [
+     {
+      "type": "text",
+      "text": "You are an autonomous research agent working inside an isolated Linux sandbox. This session has two phases. In the explore phase you study an unknown simulated scene by experiment through the observations and interactions offered by the controller. In the task phase you must accomplish a task in that scene; its statement is revealed only when the task phase begins. The explore-phase statement, the phase plan, the action contract and the first observation follow in the first user message.\n\nEnvironment\n- You act only through function tools. `bash` runs shell commands in /workspace. python3 with mujoco, numpy, scipy and matplotlib is installed; there is no network. Files in /workspace and /tmp cannot be executed directly, so run scripts as `python3 file.py` or `bash file.sh`. Use code freely: analyze observations quantitatively, build and simulate your own models offscreen, and write reusable code.\n- Controller tools act on two independent worlds: \"reference\" (the scene itself) and \"reconstruction\" (your most recently loaded MuJoCo model, if you choose to build one). The same actions are available in both, so you can run identical experiments in each and compare the results directly.\n- Any image a controller tool returns is also saved under /workspace/observations/ for analysis with code; only the most recent files are kept. `view_image` shows you any PNG or JPEG file, including renders you produce yourself.\n- Only recent turns and images stay in your context; older history is replaced by a summary. Keep a running notes file at /workspace/NOTES.md (hypotheses, experiments, measurements, and what is still unverified) and re-read it whenever you need it.\n\nPhases\n- The explore phase ends when you call `begin_task` (irreversible) or automatically when its time is up. The controller then restarts the reference world from its initial state, set up for the task, and sends you the task statement with a fresh observation. The task phase has its own fixed time, and its rules (for example whether reset is available) come with the task statement.\n- Explore so that you can act well on whatever task follows: learn how the scene and your means of acting on it behave, and keep what you learn in /workspace/NOTES.md and in reusable code.\n\nHow your work is evaluated\n- Your task-phase outcome in the reference world is measured as the task statement describes. You never see scores.\n\nHow to work\n- Every tool result reports the remaining wall time; the session ends automatically at the deadline.\n- In the task phase, work toward the task as stated. `finish` is irreversible and ends the session; call it when the task is complete.\n- In each turn, write one or two sentences of public status describing what you are testing or doing and why, alongside your tool calls. Use only the provided tools and your own sandbox."
+     }
+    ]
+   },
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "text",
+      "text": "Controller task and contract:\n{\n \"execution_mode\": \"strict_oci\",\n \"agent_model\": \"fake-minimal\",\n \"model_usage\": {\n  \"tokens_available\": true\n },\n \"deadline_unix\": 1796070593.958594,\n \"task\": \"Reconstruct the observed scene and its physical behavior as a self-contained MuJoCo scene.xml project, using the permitted observations and interactions: load your candidate into the reconstruction world, run the same experiments in both worlds, compare quantitatively, refine, and submit your reconstruction whenever it improves. Only submitted reconstructions are evaluated, by hidden tests from unobserved viewpoints and under interactions you have not tried. Later in this session you will be given a target shape for the dough and will have to shape it with the robot without resets, planning each motion in your reconstruction, so make sure your reconstruction predicts how the dough responds to pressing, pushing and splitting and whether it sticks to the fingers. Targets of the kind you will get are below. You may reset the world in this phase. Call begin_task when you believe nothing about your reconstruction differs from the reference world. A target gives cell_m, a cell size c in metres, and heights_m, a grid H of wanted dough heights in metres above the table top: H[i][j] is the height over the square cell spanning x from x0 + j*c to x0 + (j + 1)*c and y from y0 + i*c to y0 + (i + 1)*c, where (x0, y0) is the corner of the marked work area with the smallest x and y in the frame of the camera calibration; 0 means no dough there. Practice targets: (1) cell_m = 0.04, heights_m = [[0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0, 0.039, 0.039, 0.039], [0.0, 0.0, 0.0, 0.0, 0.039, 0.039, 0.039], [0.0, 0.0, 0.0, 0.0, 0.039, 0.039, 0.039], [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]] (2) cell_m = 0.04, heights_m = [[0.0, 0.0, 0.03, 0.03, 0.03, 0.0, 0.0], [0.0, 0.0, 0.03, 0.03, 0.03, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.03, 0.03, 0.03, 0.0, 0.0], [0.0, 0.0, 0.03, 0.03, 0.03, 0.0, 0.0]] (3) cell_m = 0.04, heights_m = [[0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0, 0.039, 0.039, 0.039], [0.0, 0.0, 0.0, 0.0, 0.039, 0.039, 0.039], [0.0, 0.0, 0.0, 0.0, 0.039, 0.039, 0.039]]\\nModel constraints:\\n- Model the dough with standard MuJoCo bodies, joints, geoms, actuators and contact parameters; preserve the provided Panda robot fixture unchanged. Robot actions set only the robot fixture's actuator controls; any other actuator in your scene keeps zero control.\\n- Submit a self-contained scene.xml ZIP using only local assets, without native plugins.\\nOptional tool: while a bash command runs, programs it starts can send controller actions and read camera frames with low latency through the controller channel described under code_channel.\",\n \"actions\": [\n  \"observe\",\n  \"arm_target\",\n  \"camera\",\n  \"reset\",\n  \"load_reconstruction\",\n  \"submit\",\n  \"inference\",\n  \"progress\",\n  \"begin_task\",\n  \"finish\"\n ],\n \"worlds\": {\n  \"default\": \"reference\",\n  \"available\": [\n   \"reference\",\n   \"reconstruction\"\n  ],\n  \"reconstruction\": \"Load your own ZIP project independently of scoring; each world has independent state.\"\n },\n \"action_schema\": {\n  \"observe\": {\n   \"ticks\": \"optional nonnegative integer\"\n  },\n  \"reset\": \"Restore selected world; budgets never refunded\",\n  \"load_reconstruction\": {\n   \"project_b64\": \"base64 ZIP\",\n   \"entrypoint\": \"scene.xml\",\n   \"camera\": \"own authored camera, default fixed\",\n   \"robot\": \"Include public robot/panda.xml using <include file=\\\"robot/panda.xml\\\"/>; preserve the supplied robot and copy robot/assets with it\"\n  },\n  \"submit\": {\n   \"project_b64\": \"base64 ZIP; scores stay private\"\n  },\n  \"inference\": {\n   \"messages\": \"system/user/assistant(+tool_calls)/tool(+tool_call_id) messages; text or inline PNG/JPEG parts\",\n   \"tools\": \"optional [{name, description, parameters: JSON object schema}]\"\n  },\n  \"progress\": {\n   \"text\": \"concise public progress note, at most4096characters\",\n   \"origin\": \"model, adapter or agent; never hidden reasoning\"\n  },\n  \"finish\": \"end run\",\n  \"camera\": {\n   \"pos\": \"[x,y,z] world meters\",\n   \"lookat\": \"[x,y,z] world meters; up is +z\",\n   \"effect\": \"re-aims the selected world's observation camera and returns an observation; no physics time passes; the pose persists across resets\",\n   \"limits\": \"each coordinate within +-4 m; pos and lookat at least 0.05 m apart\"\n  },\n  \"arm_target\": {\n   \"joint_targets\": \"seven finite joint position targets in radians, Panda joints 1 through 7\",\n   \"gripper_width_m\": \"finite parallel-finger opening width in meters, 0 through 0.08\",\n   \"ticks\": \"positive integer; default 20\"\n  },\n  \"begin_task\": \"irreversibly end the explore phase now; this reply starts the task phase\"\n },\n \"public_tool_config\": {\n  \"width\": 320,\n  \"height\": 240,\n  \"robot\": \"panda\",\n  \"rgb\": true,\n  \"depth\": true,\n  \"calibration\": true,\n  \"wrench\": false,\n  \"tactile\": false,\n  \"movable_camera\": true,\n  \"default_ticks\": 20,\n  \"timestep\": 0.002,\n  \"grasp_solref\": [\n   0.01,\n   1\n  ],\n  \"grasp_solimp\": [\n   0.9,\n   0.95,\n   0.001,\n   0.5,\n   2\n  ]\n },\n \"seconds_per_tick\": 0.002,\n \"observation_contract\": {\n  \"rgb\": \"base64 RGB8 PNG\",\n  \"depth\": \"base64 uint16 PNG millimeters\",\n  \"calibration\": \"intrinsics plus world_from_camera, -Z forward\",\n  \"modalities\": {\n   \"rgb\": true,\n   \"depth\": true,\n   \"calibration\": true,\n   \"wrench\": false\n  },\n  \"proprioception\": \"joint_positions_rad[7], joint_velocities_rad_s[7], actuator_effort_nm[7], finger_positions_m[2], finger_velocities_m_s[2], gripper_width_m, gripper_opening (0..1); robot sensors only\"\n },\n \"inference\": {\n  \"model\": \"fake-minimal\",\n  \"enabled\": true,\n  \"max_output_tokens\": 16384,\n  \"max_request_bytes\": 12582912\n },\n \"budgets\": {\n  \"wall_only\": true,\n  \"active_seconds\": null,\n  \"wall_seconds\": 16200,\n  \"remaining_wall_seconds\": 16195.809987873014,\n  \"physics_ticks\": null,\n  \"physics_ticks_scope\": \"shared across both worlds; resets/loads never refund; uncertain worker failure conservatively charges requested ticks\",\n  \"submissions\": null,\n  \"audit_bytes\": 68719476736\n },\n \"submission\": {\n  \"format\": \"base64 ZIP\",\n  \"entrypoint\": \"scene.xml\",\n  \"max_bytes\": 8388608\n },\n \"public_robot_path\": \"/opt/public/robot\",\n \"code_channel\": {\n  \"path\": \"/tmp/sim2sim-controller.sock\",\n  \"availability\": \"only while a bash command runs; one connection at a time\",\n  \"protocol\": \"connect a Unix stream socket; send one JSON request per line, exactly as a controller action ({\\\"op\\\": ..., fields}), and read one JSON reply per line (the controller's reply, with base64 images)\",\n  \"ops\": [\n   \"observe\",\n   \"arm_target\",\n   \"camera\",\n   \"reset\"\n  ],\n  \"python\": \"from sim2sim.client import Channel; channel = Channel(); reply = channel.request('observe')\"\n },\n \"phases\": {\n  \"current\": \"explore\",\n  \"explore_seconds\": 10800,\n  \"task_seconds\": 5400,\n  \"task_resets\": false,\n  \"task_reconstruction\": true,\n  \"protocol\": \"The run has an explore phase, then a task phase. The explore phase ends at begin_task or once explore_seconds of wall time have passed; then the task phase lasts task_seconds. At the switch the controller restarts the reference world from its initial state, set up for the task, and the next reply carries a phase block (name, task statement, seconds, remaining_wall_seconds, resets, reconstruction, actions, worlds and a fresh observation of the reference world). The task statement is revealed only then. Physics ticks are never refunded.\"\n }\n}"
+     },
+     {
+      "type": "text",
+      "text": "{\"observation\":{\"width\":320,\"height\":240,\"time\":0.0,\"ticks\":0,\"total_ticks\":0,\"rgb_format\":\"png_rgb8\",\"depth_format\":\"png_uint16_mm\",\"calibration\":{\"intrinsics\":[[257.34083046114705,0,159.5],[0,257.34083046114705,119.5],[0,0,1]],\"world_from_camera\":[[-0.806404836896171,-0.4850238799517491,0.3383239200928767,0.35],[0.5913638803904581,-0.6613958271259162,0.46135054007767834,0.25],[2.7755575615628914e-17,0.5721078532383354,0.8201783978275845,1.2],[0.0,0.0,0.0,1.0]],\"axes\":\"x_right_y_up_minus_z_forward\",\"width\":320,\"height\":240},\"proprioception\":{\"joint_positions_rad\":[0.0,0.0,0.0,-1.57079,0.0,1.57079,-0.7853],\"joint_velocities_rad_s\":[0.0,0.0,0.0,0.0,0.0,0.0,0.0],\"actuator_effort_nm\":[0.0,0.0,0.0,0.0,0.0,0.0,0.0],\"finger_positions_m\":[0.04,0.04],\"finger_velocities_m_s\":[0.0,0.0],\"gripper_width_m\":0.08,\"gripper_opening\":1.0}},\"saved_images\":[\"/workspace/observations/00001-reference-rgb.png\",\"/workspace/observations/00002-reference-depth.png\"]}"
+     },
+     {
+      "type": "text",
+      "text": "rgb image (/workspace/observations/00001-reference-rgb.png):"
+     },
+     {
+      "type": "image_url",
+      "image_url": {
+       "url": "data:image/png;base64,<28213 bytes, sha256 69367fae01d6ab9ebafc55fbed420017d32c2262faf6d02a3c5b19d7e8d6412d>"
+      }
+     }
+    ]
+   }
+  ],
+  "max_tokens": 16384,
+  "stream": false,
+  "tools": [
+   {
+    "type": "function",
+    "function": {
+     "name": "bash",
+     "description": "Run a bash command in /workspace and return its exit status and combined stdout/stderr (long output is truncated in the middle). Each command runs in its own process group, which is terminated when the command returns or times out (default 300 s).",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "command": {
+        "type": "string"
+       },
+       "timeout_seconds": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1800
+       }
+      },
+      "required": [
+       "command"
+      ],
+      "additionalProperties": false
+     }
+    }
+   },
+   {
+    "type": "function",
+    "function": {
+     "name": "view_image",
+     "description": "Show a PNG or JPEG file from the sandbox, for example your own offscreen render.",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "path": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "path"
+      ],
+      "additionalProperties": false
+     }
+    }
+   },
+   {
+    "type": "function",
+    "function": {
+     "name": "observe",
+     "description": "Controller action. Contract: {\"ticks\": \"optional nonnegative integer\"}.",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "world": {
+        "type": "string",
+        "enum": [
+         "reference",
+         "reconstruction"
+        ]
+       },
+       "ticks": {
+        "type": "integer",
+        "minimum": 0
+       }
+      },
+      "required": [
+       "world"
+      ],
+      "additionalProperties": false
+     }
+    }
+   },
+   {
+    "type": "function",
+    "function": {
+     "name": "arm_target",
+     "description": "Controller action. Contract: {\"joint_targets\": \"seven finite joint position targets in radians, Panda joints 1 through 7\", \"gripper_width_m\": \"finite parallel-finger opening width in meters, 0 through 0.08\", \"ticks\": \"positive integer; default 20\"}.",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "world": {
+        "type": "string",
+        "enum": [
+         "reference",
+         "reconstruction"
+        ]
+       },
+       "joint_targets": {
+        "type": "array",
+        "items": {
+         "type": "number"
+        },
+        "minItems": 7,
+        "maxItems": 7
+       },
+       "gripper_width_m": {
+        "type": "number"
+       },
+       "ticks": {
+        "type": "integer",
+        "minimum": 1
+       }
+      },
+      "required": [
+       "world",
+       "joint_targets",
+       "gripper_width_m"
+      ],
+      "additionalProperties": false
+     }
+    }
+   },
+   {
+    "type": "function",
+    "function": {
+     "name": "camera",
+     "description": "Controller action. Contract: {\"pos\": \"[x,y,z] world meters\", \"lookat\": \"[x,y,z] world meters; up is +z\", \"effect\": \"re-aims the selected world's observation camera and returns an observation; no physics time passes; the pose persists across resets\", \"limits\": \"each coordinate within +-4 m; pos and lookat at least 0.05 m apart\"}.",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "world": {
+        "type": "string",
+        "enum": [
+         "reference",
+         "reconstruction"
+        ]
+       },
+       "pos": {
+        "type": "array",
+        "items": {
+         "type": "number"
+        },
+        "minItems": 3,
+        "maxItems": 3
+       },
+       "lookat": {
+        "type": "array",
+        "items": {
+         "type": "number"
+        },
+        "minItems": 3,
+        "maxItems": 3
+       }
+      },
+      "required": [
+       "world",
+       "pos",
+       "lookat"
+      ],
+      "additionalProperties": false
+     }
+    }
+   },
+   {
+    "type": "function",
+    "function": {
+     "name": "reset",
+     "description": "Controller action. Contract: \"Restore selected world; budgets never refunded\".",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "world": {
+        "type": "string",
+        "enum": [
+         "reference",
+         "reconstruction"
+        ]
+       }
+      },
+      "required": [
+       "world"
+      ],
+      "additionalProperties": false
+     }
+    }
+   },
+   {
+    "type": "function",
+    "function": {
+     "name": "load_reconstruction",
+     "description": "Controller action. Contract: {\"project_b64\": \"base64 ZIP\", \"entrypoint\": \"scene.xml\", \"camera\": \"own authored camera, default fixed\", \"robot\": \"Include public robot/panda.xml using <include file=\\\"robot/panda.xml\\\"/>; preserve the supplied robot and copy robot/assets with it\"}. Packages project_dir (default /workspace/project) as a ZIP and loads it into the reconstruction world.",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "project_dir": {
+        "type": "string"
+       },
+       "entrypoint": {
+        "type": "string"
+       },
+       "camera": {
+        "type": "string"
+       }
+      },
+      "required": [],
+      "additionalProperties": false
+     }
+    }
+   },
+   {
+    "type": "function",
+    "function": {
+     "name": "submit",
+     "description": "Controller action. Contract: {\"project_b64\": \"base64 ZIP; scores stay private\"}. Packages project_dir (default /workspace/project) as a ZIP and submits it for hidden evaluation.",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "project_dir": {
+        "type": "string"
+       }
+      },
+      "required": [],
+      "additionalProperties": false
+     }
+    }
+   },
+   {
+    "type": "function",
+    "function": {
+     "name": "begin_task",
+     "description": "Controller action. Contract: \"irreversibly end the explore phase now; this reply starts the task phase\". Irreversibly ends the explore phase; the task statement follows.",
+     "parameters": {
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "additionalProperties": false
+     }
+    }
+   },
+   {
+    "type": "function",
+    "function": {
+     "name": "finish",
+     "description": "Controller action. Contract: \"end run\". Irreversibly ends the session.",
+     "parameters": {
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "additionalProperties": false
+     }
+    }
+   }
+  ],
+  "chat_template_kwargs": {
+   "reasoning_effort": "medium"
+  }
+ }
+}
