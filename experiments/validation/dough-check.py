@@ -6,8 +6,8 @@ MODE physics: files equal the generator output; the settled lump rests (30 s); p
   the fingers pick up more dough the deeper they press; the scraper protocol wipes them clean; no particle tunnels through the
   table or explodes (penetration, speed); simulation speed, contacts and audit bytes per tick; sim2sim.dough on real states.
 MODE shape NAME: a scripted Panda program (public arm_target actions; planning reads the private particle state) shapes the
-  initial lump into a practice shape (practice0..2) or a task shape (a TASK_SEEDS seed); IoU and the outcome measures by time.
-MODE recovery: shape practice0, make a deliberate mistake (a deep press lifted away and a stroke out of the work area), recover
+  initial lump into a practice shape (practice0..2) or a task shape (task1..3); IoU and the outcome measures by time.
+MODE recovery: shape practice1, make a deliberate mistake (a deep press lifted away, a lump dragged off its place), recover
   with the same program, and report the cost in time, operations and IoU.
 Results: OUTDIR/<mode>[-ARG].json and previews."""
 import base64
@@ -32,12 +32,13 @@ gen = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(gen)
 OUT, MODE, ARG = Path(sys.argv[1]), sys.argv[2], (sys.argv[3] if len(sys.argv) > 3 else None)
 OUT.mkdir(parents=True, exist_ok=True)
-SCENE = Path("environments/panda_small/dough/scene.xml")
+SCENE = gen.ROOT / "scene.xml"
 TABLE = tomllib.loads((SCENE.parent / "manifest.toml").read_text())["dough"]
 R, TOP, FINGER, CELL = gen.P["radius"], gen.TOP, gen.FINGER, gen.CELL
 HOME = np.array([0, 0, 0, -1.57079, 0, 1.57079, -.7853])
 LOW = TOP + FINGER + .002   # fingertips site for strokes: finger bottom 2 mm above the table
 TRAVEL = TOP + .09
+SAFE = TOP + .16            # fingertips height for moves between operations, well above any dough
 ORIGIN, SHAPE, (BI, BJ) = dough.grid(TABLE, CELL, (gen.CELLS, gen.CELLS))
 CY, CX = np.meshgrid(ORIGIN[1] + (np.arange(SHAPE[0]) + .5) * CELL, ORIGIN[0] + (np.arange(SHAPE[1]) + .5) * CELL, indexing="ij")
 RESULT = {"mode": MODE, "arg": ARG}
@@ -110,8 +111,13 @@ class Rig:
         return paths
 
     def move(self, points, speeds, yaw=0., required=True):
-        """Jump (400 ticks) to points[0], then straight lines to the rest at speeds (m/s); a wrist flip turns at most 1 rad/s.
-        An unreachable motion fails, or with required=False is skipped (returns False)."""
+        """Straight up from the fingertips' current position to SAFE height, across at SAFE height above points[0], down to it,
+        then straight lines through the rest at speeds (m/s); a wrist flip turns at most 1 rad/s. (A joint-space jump between
+        two low poses can sweep the arm through the dough.) An unreachable motion fails, or with required=False is skipped
+        (returns False)."""
+        here = self.planner.pose(self.q)[0]
+        points = [[*here[:2], max(SAFE, here[2])], [*points[0][:2], SAFE], *points]
+        speeds = (.15, .15, *speeds)
         yaw = (yaw + np.pi / 2) % np.pi - np.pi / 2
         paths = self.plan(points, yaw) or self.plan(points, yaw - np.pi if yaw > 0 else yaw + np.pi)
         assert paths or not required, ("unreachable", points, yaw)
@@ -328,116 +334,108 @@ def physics():
 
     # scorer on real states: the initial lump vs practice0, the loaded pick state's carried particles
     rig.restore(base)
-    cell, target = dough.parse_target(json.dumps(gen.shapes(TABLE["volume_m3"])["practice"][0]))
+    cell, target = dough.parse_target(json.dumps(target_of("practice0")[0]))
     initial = rig.scorer.measure(rig.sim._data.qpos.copy(), cell, target)
     rig.restore(loaded)
     picked = rig.scorer.measure(rig.sim._data.qpos.copy(), cell, target)
     RESULT["scorer"] = {"initial_vs_practice0": initial, "loaded_pick": picked}
-    assert initial["iou"] == 0 and initial["gripper"] == 0 and initial["table"] == 1, initial
+    assert initial["gripper"] == 0 and initial["work_area"] == 1, initial
     assert abs(picked["gripper"] * len(rig.ids) - RESULT["pick"]["very_deep"]) < .5, (picked, RESULT["pick"])
     save()
 
 
 def target_of(name):
-    shapes = gen.shapes(TABLE["volume_m3"])
-    return shapes["practice"][int(name[-1])] if name.startswith("practice") else shapes["task"][int(name)]
+    """(public spec, shape) of practice0..2 or task1..3."""
+    k = int(name[-1])
+    shape = gen.PRACTICE[k] if name.startswith("practice") else gen.task_shapes()[k - 1]
+    return {"cell_m": gen.CELL, "heights_m": gen.heights(shape, TABLE["volume_m3"]).tolist()}, shape
 
 
 class Shaper:
-    """Scripted shaping in cycles on the private height map: gather the lump at the target with one sweep, then repeat
-    (herd) plough every occupied cell outside the target, farthest first, to its nearest target cell, skipping cells a stroke
-    of this cycle already crossed; (flatten) press every target cell more than 5 mm above its target height down to it,
-    highest first; wipe the fingers at the scraper when 3 or more particles are carried. Stops when a cycle changes nothing
-    or the IoU reaches stop."""
+    """Scripted shaping on the private state, with the primitives that work on this cohesive dough (a push at an edge slides
+    the whole mass; pressing spreads it): cut the lump along the perpendicular bisector of the two part centres (three
+    adjacent strokes), push each side's dough toward its part centre (strokes into the mass's back edge on its centre line
+    and either side, repeated until its centroid is within 1 cm, at most 4 rounds), then press every target cell more than
+    8 mm above its target height down to it in 8 mm steps. Fingers are wiped at the scraper when 5 or more particles are
+    carried."""
 
-    def __init__(self, rig, spec):
+    def __init__(self, rig, target):
+        spec, shape = target
         self.rig, (self.cell, self.target) = rig, dough.parse_target(json.dumps(spec))
         self.G = np.zeros(SHAPE)
         self.G[BI:BI + gen.CELLS, BJ:BJ + gen.CELLS] = self.target
         self.goal, self.log = self.G > 0, []
+        self.centres = [np.array([ORIGIN[0] + BJ * CELL, ORIGIN[1] + BI * CELL]) + c for c in gen.centres(shape)]
 
-    def record(self, label):
+    def record(self, label, note=None):
         r = self.rig
         m = r.scorer.measure(r.sim._data.qpos.copy(), self.cell, self.target)
         h, occ = r.hmap()
-        rows = slice(max(BI - 4, 0), BI + gen.CELLS + 4)
-        cols = slice(max(BJ - 4, 0), BJ + gen.CELLS + 8)
+        sizes = r.components()
         ascii = ["".join("#" if o and g else "o" if o else "." if g else " " for o, g in zip(orow, grow))
-                 for orow, grow in zip(occ[rows, cols][::-1], self.goal[rows, cols][::-1])]
-        entry = {"op": r.ops, "label": label, "scene_s": round(float(r.sim._data.time), 2),
-                 **{k: round(v, 4) for k, v in m.items() if k != "scraper_contact"}, "map": ascii}
+                 for orow, grow in zip(occ[::-1], self.goal[::-1])]
+        entry = {"op": r.ops, "label": label, "note": note, "scene_s": round(float(r.sim._data.time), 2),
+                 **{k: round(v, 4) for k, v in m.items() if k != "scraper_contact"},
+                 "masses": [n for n in sizes if n >= 5], "crumbs": sum(n for n in sizes if n < 5), "map": ascii}
         self.log.append(entry)
         print(json.dumps({k: v for k, v in entry.items() if k != "map"}), flush=True)
+        print(chr(10).join(ascii), flush=True)
         return entry
 
     def clean(self):
-        if self.rig.carried().sum() >= 3:
+        if self.rig.carried().sum() >= 5:
             self.rig.wipe()
 
-    def centre(self, cell):
-        return np.array([CX[tuple(cell)], CY[tuple(cell)]])
+    def table_dough(self):
+        p = self.rig.pts()[~self.rig.carried()]
+        return p[(p[:, 2] > TOP - R) & (np.linalg.norm(p[:, :2] - np.mean(self.centres, 0), axis=1) < .2)]
 
-    def gather(self, sweeps=4):
-        """Sweeps toward the target until the dough's centroid is within 3 cm of the target's: parallel strokes 15 mm apart
-        across the dough's width, each from behind the dough to 2 cm inside the target's near edge, their lateral offsets
-        clipped to the target's width less a cell."""
-        gc = np.array([CX[self.goal].mean(), CY[self.goal].mean()])
-        for _ in range(sweeps):
-            p = self.rig.pts()[~self.rig.carried()]
-            if np.linalg.norm(p[:, :2].mean(0) - gc) < .03:
+    def push(self, select, target, rounds=4):
+        for _ in range(rounds):
+            p = select(self.table_dough())
+            c = p[:, :2].mean(0)
+            off = target - c
+            if np.linalg.norm(off) < .01:
                 return
-            self.sweep(p, gc)
+            d = off / np.linalg.norm(off)
+            n = np.array([-d[1], d[0]])
+            for lateral in (0., -.025, .025):  # a 2 cm finger moves a strip of the mass: its centre line, then either side
+                strip = np.abs((p[:, :2] - c) @ n - lateral) < .015
+                if strip.any():
+                    edge = float(((p[strip, :2] - c) @ -d).max()) + R
+                    self.rig.stroke(c + n * lateral - d * (edge + .025), c + n * lateral - d * edge + off)
+                    self.clean()
 
-    def sweep(self, p, gc):
-        p = p[p[:, 2] > TOP - R]
-        dc = p[:, :2].mean(0)
-        d = (gc - dc) / np.linalg.norm(gc - dc)
-        n = np.array([-d[1], d[0]])
-        cells = np.stack([CX[self.goal], CY[self.goal]], 1) - gc
-        reach, half = float((cells @ -d).max()), float(np.abs(cells @ n).max()) - CELL / 2
-        back = float(np.percentile((p[:, :2] - dc) @ -d, 95)) + R + .025
-        lateral = (p[:, :2] - dc) @ n
-        for off in np.arange(lateral.min(), lateral.max() + .001, .015):
-            self.rig.stroke(dc - d * back + n * off, gc - d * (reach - .02) + n * np.clip(off, -half, half))
-            self.clean()
-        self.record("gather")
+    def split(self):
+        a, b = self.centres
+        mid, axis = (a + b) / 2, (b - a) / np.linalg.norm(b - a)
+        normal = np.array([-axis[1], axis[0]])
+        for off in (-.012, 0., .012):
+            self.rig.stroke(mid + axis * off - normal * .1, mid + axis * off + normal * .1)
+        for _ in range(2):
+            for centre, sign in ((a, -1), (b, 1)):
+                self.push(lambda p, s=sign: p[((p[:, :2] - mid) @ axis) * s > 0], centre)
+        self.record("split")
 
-    def herd(self):
-        h, occ = self.rig.hmap()
-        gi = np.argwhere(self.goal)
-        outside = np.argwhere(occ & ~self.goal)
-        dist = np.min(np.linalg.norm(outside[:, None] - gi[None], axis=2), axis=1) if len(outside) else []
-        done = []
-        for o in outside[np.argsort(dist)[::-1]]:
-            a = self.centre(o)
-            if any(abs(np.subtract(b, s0)[0] * (a - s0)[1] - np.subtract(b, s0)[1] * (a - s0)[0]) / np.linalg.norm(b - s0) < .012
-                   and -.01 < (a - s0) @ (b - s0) / np.linalg.norm(b - s0) < np.linalg.norm(b - s0) + .01 for s0, b in done):
-                continue
-            b = self.centre(gi[np.argmin(np.linalg.norm(gi - o, axis=1))])
-            d = (b - a) / np.linalg.norm(b - a)
-            self.rig.stroke(a - d * .025, b)
-            done.append((a - d * .025, b))
-            self.clean()
-        return len(done)
-
-    def flatten(self):
-        h, occ = self.rig.hmap()
-        excess = np.where(self.goal, h - self.G, 0)
-        cells = [c for c in np.argwhere(excess > .005)]
-        for c in sorted(cells, key=lambda c: -excess[tuple(c)]):
-            self.rig.press(self.centre(c), TOP + FINGER + self.G[tuple(c)] - .002)
-            self.clean()
-        return len(cells)
-
-    def run(self, cycles=8, stop=.9):
-        self.gather()
-        for k in range(cycles):
-            herded = self.herd()
-            self.record(f"herd{k}")
-            flattened = self.flatten()
-            self.record(f"flatten{k}")
-            if not herded and not flattened or self.log[-1]["iou"] >= stop:
+    def flatten(self, step=.008):
+        presses = 0
+        for _ in range(4):
+            h, occ = self.rig.hmap()
+            excess = np.where(self.goal, h - self.G, 0)
+            cells = np.argwhere(excess > .008)
+            if not len(cells):
                 break
+            for cell in cells:
+                level = max(self.G[tuple(cell)], h[tuple(cell)] - step)
+                self.rig.press([CX[tuple(cell)], CY[tuple(cell)]], TOP + FINGER + level - .002)
+                presses += 1
+                self.clean()
+        self.record("flatten")
+        return presses
+
+    def run(self):
+        self.split()
+        self.flatten()
         return self.finish()
 
     def finish(self):
@@ -460,24 +458,26 @@ def shape(name):
 
 
 def recovery():
+    """Shape practice1 (two lumps), then the mistake: a deep press into one lump lifted and carried 25 cm away (the dough
+    sticks), and a stroke dragging the other lump 8 cm off its place. Recover with the same primitives (push each side's dough
+    back to its centre, then press); report the time, operations and IoU it costs."""
     rig = Rig()
     rig.wait(1.)
-    shaper = Shaper(rig, target_of("practice0"))
+    shaper = Shaper(rig, target_of("practice1"))
     before = shaper.run()
     t0, ops0 = float(rig.sim._data.time), rig.ops
-    # the mistake: a deep press at the shape's centre lifted and carried 25 cm away, then a stroke from the centre out of the area
-    centre = np.array([CX[shaper.goal].mean(), CY[shaper.goal].mean()])
-    rig.press(centre, TOP + FINGER + .004, hold=.5)
-    rig.move([[centre[0] + .25, centre[1] + .1, TOP + .15]], ())
+    a, b = shaper.centres
+    rig.press(a, TOP + FINGER + .004, hold=.5)
+    rig.move([[a[0] + .25, a[1], TOP + .15]], ())
     rig.wait(1.)
-    rig.stroke(centre, centre + [0, .14])
+    rig.stroke(b - (b - a) / np.linalg.norm(b - a) * .03, b + (b - a) / np.linalg.norm(b - a) * .08)
     mistake = shaper.record("mistake")
     rig.render("mistake")
-    for k in range(8):
-        herded, flattened = shaper.herd(), shaper.flatten()
-        shaper.record(f"recover{k}")
-        if not herded and not flattened or shaper.log[-1]["iou"] >= before["iou"]:
-            break
+    mid, axis = (a + b) / 2, (b - a) / np.linalg.norm(b - a)
+    for _ in range(2):
+        for centre, sign in ((a, -1), (b, 1)):
+            shaper.push(lambda p, s=sign: p[((p[:, :2] - mid) @ axis) * s > 0], centre)
+    shaper.flatten()
     after = shaper.finish()
     rig.render("recovered")
     RESULT.update(before=before, mistake=mistake, recovered=after, recovery_scene_seconds=float(rig.sim._data.time) - t0,
@@ -486,4 +486,21 @@ def recovery():
     save()
 
 
-{"physics": physics, "shape": lambda: shape(ARG), "recovery": recovery}[MODE]()
+def debug():
+    rig = Rig()
+    rig.wait(1.)
+    site = mujoco.mj_name2id(rig.sim._model, mujoco.mjtObj.mjOBJ_SITE, "panda_ee")
+    trace = []
+    rig.sim._callback = lambda sim: trace.append(sim._data.site_xpos[site].copy()) if sim.total_ticks % 50 == 0 else None
+    p0 = rig.pts()
+    c = p0[:, :2].mean(0)
+    rig.stroke(c + [.08, 0], c + [.0, 0])
+    p1 = rig.pts()
+    print("centroid", p0.mean(0).round(4).tolist(), "->", p1.mean(0).round(4).tolist())
+    print("stroke from", (c + [.08, 0]).round(4).tolist(), "to", c.round(4).tolist())
+    for t in trace[::4]:
+        print("tip", np.round(t, 4).tolist())
+    rig.render("debug")
+
+
+{"physics": physics, "shape": lambda: shape(ARG), "recovery": recovery, "debug": debug}[MODE]()

@@ -11,6 +11,7 @@ Two steps (all values and reasons below):
                                                            and the arm probes' IK joint targets in SETTLED)
   python experiments/validation/dough-scenes.py            (pure text: scene.xml and manifest.toml from SETTLED)"""
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -29,19 +30,24 @@ P = dict(
     cohesion=.071,       # N constant adhesion force of each particle, shared among its contacts
     stick=.83,           # N constant adhesion force of each finger, shared among its contacts
     reach=.0017,         # m adhesion range: geom margin = gap, so contacts this close attract without colliding
-    lump=(.155, -.165),  # m lump centre on the table
+    lump=(-.065, -.165), # m lump centre: the work area's centre (a 2 cm finger cannot plough a whole lump far intact)
     lump_size=(.06, .055),   # m half-width and height of the unsettled dome
     # Solver: pyramidal cones (MuJoCo's adhesion with elliptic cones let the lump fall apart in tests), CG (twice as fast as
     # Newton here), and noslip iterations, which remove the soft-contact creep that otherwise slumps a pressed shape by ~1 cm
     # in 30 s.
     solver="CG", cone="pyramidal", noslip=10, iterations=20, tolerance=1e-5,
 )
-AREA = ((-.065, -.165), .1)      # work area centre (x, y) and half-width (m), marked on the table
-SCRAPER = ((.265, -.33), (.065, .0025, .025))  # scraper blade centre (x, y) and half-sizes (m), standing on the table
+AREA = ((-.065, -.165), .14)     # work area centre (x, y) and half-width (m), marked on the table
+SCRAPER = ((.18, -.33), (.065, .0025, .025))  # scraper blade centre (x, y) and half-sizes (m), standing on the table
 STICKY = ("left_finger", "right_finger")  # the dough adheres to the fingers
 CENTER, EXTENT = (0., -.15, .4), 1.2
 EYE, TARGET, FOVY = np.array([.35, .25, 1.2]), np.array([.02, -.2, .4]), 50  # high, from the far side of the table
-SETTLED = Path("experiments/validation/dough-settled.json")
+# Researcher-only variant hook for parameter exploration (never set for the level): DOUGH_VARIANT=name and DOUGH_P='{json}'
+# write environments/panda_small/dough_<name>/ and its own settled file instead of the level's.
+VARIANT = os.environ.get("DOUGH_VARIANT")
+P.update(json.loads(os.environ.get("DOUGH_P", "{}")))
+ROOT = Path("environments/panda_small") / (f"dough_{VARIANT}" if VARIANT else "dough")
+SETTLED = ROOT / "settled.json" if VARIANT else Path("experiments/validation/dough-settled.json")
 SETTLE_S = 10.  # s of settling with the robot at home; the settled lump then drifts < 1 mm in 30 s (dough-check.py)
 FINGER = .0089  # m from the public fingertips site (panda_ee) down to the finger bottom, fingers closed and pointing down
 # Private arm probes for the `dynamics` metric (fingers closed, top-down, yaw 0): press the lump's centre to PRESS_DEPTH of its
@@ -118,77 +124,48 @@ def scene(points, p=P):
 
 
 # Target shapes: heights (m above the table) on the work area's CELLS x CELLS grid of CELL, rows along y and columns along x from
-# the area's corner with the smallest x and y. Each holds the settled lump's height-map volume (sim2sim.dough cell heights),
-# rounded to whole millimetres. Practice shapes are fixed and shown in the explore statement of every run; held-out task shapes
-# come from seeded draws (the same seed k in both arms' run k) and must differ from every practice shape (footprint IoU < 0.5).
-CELL, CELLS = .02, 10
-PRACTICE = (("disc", dict(centre=(.1, .1), radius=.065)),
-            ("bar", dict(centre=(.1, .1), half_length=.075, half_width=.035, angle=0.)),
-            ("two_lumps", dict(centres=((.05, .1), (.15, .1)), radius=.04)))
-TASK_SEEDS = (391, 7724, 50163)
-# No target cell is thinner than 1.5 particle diameters: thinner dough can only be made by squeezing particles against the
-# table, where the stiff arm drives transient overlaps of up to ~2.7 cm (design note, "Overlap limit").
-THIN, TALL = 1.5 * 2 * P["radius"], .042  # TALL: at most three particle layers, about the settled lump's height
+# the area's corner with the smallest x and y. A shape is the starting lump divided into two parts along an axis through the
+# area's centre (where the lump starts) at a spacing: each part's footprint is the cells within PART of its centre (a plus of
+# five cells), the two touching (a bar, spacing 2 grid steps along the axis) or apart (two lumps, 4 steps; diagonals 2 steps
+# touch only at corners). These are what the robot's press-and-push primitives make reliably from the cohesive lump (design
+# note, "Feasibility"). Every shape holds the settled lump's height-map volume (sim2sim.dough cell heights), rounded to whole
+# millimetres. The three practice shapes are fixed and shown in the explore statement of every run; the three held-out task
+# shapes are the remaining ones, assigned to runs 1-3 by a seeded shuffle (the same shape k in both arms' run k).
+CELL, CELLS, PART = .04, 7, .045
+CENTRE = CELLS * CELL / 2
+AXES = {0: (1., 0.), 45: (1., 1.), 90: (0., 1.), 135: (-1., 1.)}  # axis (degrees) -> grid step between part centres
+SHAPES = ((0, 2), (90, 4), (45, 2), (90, 2), (0, 4), (135, 2))  # (axis, spacing in grid steps)
+PRACTICE = SHAPES[:3]  # a bar along x, two lumps along y, a diagonal pair
+TASK_SEED = 20261130
+THIN, TALL = 1.5 * 2 * P["radius"], .042  # no cell thinner than 1.5 particle diameters (overlap limit) or above three layers
 
 
-def mask(kind, q):
-    """Footprint (CELLS x CELLS bool) and relative height profile of a parametric shape, at cell centres (m from the corner)."""
+def task_shapes():
+    import random
+    held_out = list(SHAPES[3:])
+    random.Random(TASK_SEED).shuffle(held_out)
+    return held_out  # run k gets held_out[k - 1]
+
+
+def centres(shape):
+    axis, steps = shape
+    step = np.array(AXES[axis]) * CELL * steps / 2
+    return [CENTRE - step, CENTRE + step]
+
+
+def heights(shape, volume):
     c = (np.arange(CELLS) + .5) * CELL
     v, u = np.meshgrid(c, c, indexing="ij")
-    if kind in ("disc", "two_lumps"):
-        centres = [q["centre"]] if kind == "disc" else q["centres"]
-        inside = np.any([(u - a) ** 2 + (v - b) ** 2 <= q["radius"] ** 2 for a, b in centres], axis=0)
-        return inside, np.ones_like(u)
-    a = (u - q["centre"][0]) * np.cos(q["angle"]) + (v - q["centre"][1]) * np.sin(q["angle"])
-    b = -(u - q["centre"][0]) * np.sin(q["angle"]) + (v - q["centre"][1]) * np.cos(q["angle"])
-    inside = (np.abs(a) <= q["half_length"]) & (np.abs(b) <= q["half_width"])
-    return inside, (1 - .35 * np.abs(b) / q["half_width"]) if kind == "ridge" else np.ones_like(u)
-
-
-def apart(q):
-    """Two lumps whose footprints have at least one empty cell between them (no touching, also diagonally)."""
-    one = [mask("disc", dict(centre=c, radius=q["radius"]))[0] for c in q["centres"]]
-    grown = np.zeros_like(one[0])
-    for i, j in np.argwhere(one[0]):
-        grown[max(i - 1, 0):i + 2, max(j - 1, 0):j + 2] = True
-    return not (grown & one[1]).any()
-
-
-def heights(kind, q, volume):
-    inside, profile = mask(kind, q)
-    h = np.where(inside, profile, 0.)
-    return np.round(h * volume / (h.sum() * CELL ** 2), 3)
-
-
-def draw(seed, volume):
-    """A held-out task shape: kind and parameters from random.Random(seed), redrawn until it has at least 28 cells, no cell
-    thinner than THIN, and a footprint that differs from every practice footprint."""
-    import random
-    rng = random.Random(seed)
-    practice = [mask(kind, q)[0] for kind, q in PRACTICE]
-    while True:
-        kind = rng.choice(("disc", "bar", "ridge", "two_lumps"))
-        if kind == "disc":
-            q = dict(centre=(rng.uniform(.07, .13), rng.uniform(.07, .13)), radius=rng.uniform(.05, .068))
-        elif kind == "two_lumps":
-            angle, gap = rng.uniform(0, np.pi), rng.uniform(.1, .12)
-            d = np.array([np.cos(angle), np.sin(angle)]) * gap / 2
-            q = dict(centres=(tuple(.1 - d), tuple(.1 + d)), radius=rng.uniform(.035, .042))
-        else:
-            q = dict(centre=(rng.uniform(.08, .12), rng.uniform(.08, .12)), half_length=rng.uniform(.06, .085),
-                     half_width=rng.uniform(.03, .045), angle=rng.choice((0., np.pi / 4, np.pi / 2, 3 * np.pi / 4)))
-        inside, h = mask(kind, q)[0], heights(kind, q, volume)
-        if (h[inside].min() >= THIN and h.max() <= TALL and inside.sum() >= 20 and (kind != "two_lumps" or apart(q))
-                and all((inside & m).sum() / (inside | m).sum() < .5 for m in practice)):
-            return kind, q
+    inside = np.any([(u - a) ** 2 + (v - b) ** 2 <= PART ** 2 for a, b in centres(shape)], axis=0)
+    h = np.round(np.where(inside, volume / (inside.sum() * CELL ** 2), 0.), 3)
+    assert THIN <= h[inside].min() and h.max() <= TALL, (shape, h.max())
+    return h
 
 
 def shapes(volume):
-    """Practice and task targets as public specs (sim2sim.dough.parse_target format)."""
-    spec = lambda kind, q: {"cell_m": CELL, "heights_m": heights(kind, q, volume).tolist()}  # noqa: E731
-    for kind, q in PRACTICE:
-        assert heights(kind, q, volume)[mask(kind, q)[0]].min() >= THIN and (kind != "two_lumps" or apart(q)), kind
-    return {"practice": [spec(*s) for s in PRACTICE], "task": {seed: spec(*draw(seed, volume)) for seed in TASK_SEEDS}}
+    """Practice and task targets as public specs (sim2sim.dough.parse_target format); task[k - 1] is run k's."""
+    spec = lambda shape: {"cell_m": CELL, "heights_m": heights(shape, volume).tolist()}  # noqa: E731
+    return {"practice": [spec(s) for s in PRACTICE], "task": [spec(s) for s in task_shapes()]}
 
 
 def manifest(settled):
@@ -233,7 +210,7 @@ def settle():
     from plan import Panda
     from sim2sim import dough
     from sim2sim.simulation import Simulation
-    path = Path("environments/panda_small/dough/scene.xml")
+    path = ROOT / "scene.xml"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(scene(lattice()))
     sim = Simulation(path, {"robot": "panda"})
@@ -271,7 +248,7 @@ def settle():
 def outputs():
     settled = json.loads(SETTLED.read_text())
     assert settled["params"] == json.loads(json.dumps(P)), "dough-settled.json is stale: rerun --settle on Slurm"
-    root = Path("environments/panda_small/dough")
+    root = ROOT
     return {root / "scene.xml": scene(settled["points"]), root / "manifest.toml": manifest(settled)}
 
 

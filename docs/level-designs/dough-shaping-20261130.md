@@ -102,3 +102,78 @@ The dough configs therefore set `audit` to 64 GiB instead of the throw's 16 GiB.
 
 Option if this proves too large, not implemented: the per-tick snapshot also stores constant arrays (`ctrl`, `qfrc_applied`,
 `xfrc_applied` of every body), about 40% of the bytes here. Recording them only when they change is a generic audit change.
+
+## Draft texts (no dough properties; configs pending the LEGO minimal-prompt keys)
+
+`FRAME` is the same in every text:
+> A target is a JSON object {"cell_m": c, "heights_m": H}: H[i][j] is the wanted dough height in metres above the table top
+> over the square cell spanning x from x0 + j·c to x0 + (j+1)·c and y from y0 + i·c to y0 + (i+1)·c, where (x0, y0) is the
+> corner of the marked work area with the smallest x and y in the frame of the camera calibration; 0 means no dough there.
+
+`PRACTICE` lists the three practice targets as `Target 1: {…}`, `Target 2: {…}`, `Target 3: {…}` (generated JSON from
+`dough-scenes.py shapes()`, the same in both arms). The scorer parses the task statement's single JSON object.
+
+A, minimal-prompt scene and goal sentences (the user's draft, for the generalised `[harness]` key):
+> You control a simulated Franka Panda robot arm at a table with a lump of dough on it. Later in this session you will be
+> tasked with shaping the dough into target shapes.
+
+A, explore:
+> Develop skills for shaping the dough: programs that press, push and split it into a target shape on the marked work area.
+> Practise on these targets: PRACTICE. FRAME Later in this session you will be given a new target; the scene will then
+> restart from its initial lump and can no longer be reset, so make your skills reliable. Use the permitted observations and
+> interactions to build and test them; you may reset the scene in this phase. Call begin_task when your skills are ready.
+
+A, task:
+> The scene has restarted from its initial lump. Use your skills to shape the dough into this target on the marked work
+> area: {spec}. FRAME Resets are no longer available. Call finish when the dough matches the target as well as you can make it.
+
+B, explore (TASK_CONVERGE style):
+> Reconstruct the observed scene and its physical behavior as a self-contained MuJoCo scene.xml project, using the permitted
+> observations and interactions: load your candidate into the reconstruction world, run the same experiments in both worlds,
+> compare quantitatively, refine, and submit your reconstruction whenever it improves. Only submitted reconstructions are
+> evaluated, by hidden tests from unobserved viewpoints and under interactions you have not tried. Later in this session you
+> will be given a target shape for the dough and will have to shape it with the robot without resets, planning each motion in
+> your reconstruction, so make sure your reconstruction predicts how the dough responds to pressing, pushing and splitting
+> and whether it sticks to the fingers. Targets of the kind you will get: PRACTICE. FRAME You may reset the world in this
+> phase. Call begin_task when you believe nothing about your reconstruction differs from the reference world.
+
+B, task:
+> The scene has restarted from its initial lump. Shape the dough into this target on the marked work area: {spec}. FRAME Plan
+> each motion in your reconstruction first, and execute it in the reference world only once your reconstruction predicts
+> that it brings the dough closer to the target. Resets are no longer available. Call finish when the dough matches the
+> target as well as you can make it.
+
+B model constraints:
+> Model the dough with standard MuJoCo bodies, joints, geoms, actuators and contact parameters; preserve the provided Panda
+> robot fixture unchanged. Robot actions set only the robot fixture's actuator controls; any other actuator in your scene
+> keeps zero control.
+
+Plus the standard ZIP constraint. This states the public control rule. It names actuators as a permitted part of a model
+but no dough property.
+
+Pair difference (as waves 35–37):
+- prompt and tools as in the table above;
+- the explore statements;
+- B tells the agent the dough may stick ("whether it sticks to the fingers"), as the user's B text asks for a model that
+  predicts sticking; A is not told;
+- reconstruction settings, metrics and model constraints (A: none).
+
+## Evals card
+
+- **Primary:** task-phase IoU of the final reference state (`python -m sim2sim.dough RUN_DIR`), paired A-k vs B-k.
+- **Secondary:**
+  - mean height error and `height_within_diameter`;
+  - dough lost (`off_table`, plus `table` outside the area);
+  - dough on the gripper at the end and at most;
+  - recovery actions: scraper visits, and the IoU drops and recoveries over the task phase;
+  - best IoU and the scene time to reach it;
+  - for B, the reconstruction metrics of its last explore submission.
+- **Reference points:**
+  - the trivial baseline (finish at once) is IoU 0;
+  - the scripted shaper (below) is the feasibility point, not a ceiling.
+- **Qualitative:**
+  - whether A builds reusable press/push/wipe primitives, and whether B's model captures stickiness and plasticity and is
+    used before each motion;
+  - how agents notice and clean stuck dough;
+  - task-phase mistakes and their recovery.
+- **Run checking:** dashboard action timeline and video; task-phase states through the scorer (IoU over time).

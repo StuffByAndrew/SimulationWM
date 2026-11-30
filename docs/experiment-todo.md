@@ -89,6 +89,17 @@ with the results once the runs finish.
   - Outcome JSON (sapphire job 64773091): `experiments/validation/w36-throw/throw-outcomes-20261129.jsonl`; wave 35's is
     `experiments/validation/w35-throw/throw-outcomes-20261129.jsonl`.
 
+## Wave 39 dough shaping (user, 2026-11-30): LEVEL BUILT, CONFIGS PENDING
+Design, physics validation and texts: `docs/level-designs/dough-shaping-20261130.md`; level: docs/environments.md,
+"Dough shaping".
+- [ ] Configs: wait for the LEGO branch's minimal-prompt `[harness]` keys (scene and goal sentences from config), then add
+  `RUNS_W39` to `generate-waves.py` (A skills: minimal prompt, no reconstruction world; B world model: phases prompt,
+  reconstruction in both phases; both on the channel tool; explore 10800 + task 5400, `task_resets = false`; BYCOST Neon;
+  provider holds as wave 37; `audit` 64 GiB; A-k and B-k share task seed k from `TASK_SEEDS`).
+- [ ] Prepare-only smoke on a test node; the dashboard lists `panda_small_dough`.
+- [ ] Runner: place the runs on netscratch (lab is at its cap). Expect up to about 26 KB of audit state per tick, one blob
+  file per tick until compaction. Score with `python -m sim2sim.dough RUN_DIR` on a compute node.
+
 ## Wave 35 basket throw (user, 2026-11-29): RUN AND SCORED; builder reports
 - Level `panda_small/throw_basket` (check job `64645331` PASS), design, texts, seeds and evals card:
   [level-designs/throw-basket-20261129.md](level-designs/throw-basket-20261129.md), docs/environments.md "Basket throw".
