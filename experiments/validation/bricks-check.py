@@ -1,7 +1,8 @@
 """Check the toy-brick level on a Slurm test node (never the login node), from the repository root:
 PYTHONPATH=src .venv/bin/python experiments/validation/bricks-check.py OUTDIR PART, PART one of
 - physics: files equal bricks-scenes.py output; masses; the loose bricks rest; ticks/s and contacts of the full scene; per kind,
-  a scripted Franka (public arm_target actions, IK from the public planner) picks the brick, carries it, sets it on the baseplate
+  a scripted Franka (public arm_target actions, IK from the public planner) picks the brick and carries it 10 cm while turning
+  the hand (in-hand slip reported); again, picks it, sets it on the baseplate
   studs (resting unpressed, not seated) and presses it with the closed fingertips (seated); then, from that state, the pull-off,
   tip and shear forces at which it lets go, and whether re-gripping and lifting it pulls it off; a brick pressed half a stud
   off does not seat; previews.
@@ -37,9 +38,7 @@ TABLE = tomllib.loads((SCENE.parent / "manifest.toml").read_text())["bricks"]
 CONFIG = {"robot": "panda", "width": 320, "height": 240, "depth": True, "camera": "fixed", "movable_camera": True}
 HOME = [0, 0, 0, -1.57079, 0, 1.57079, -.7853]
 TIP = .0089      # m, finger tips (collision mesh) below the panda_ee site; the pad boxes end at 8 mm
-# m, finger tips above a held brick's bottom. A plate's sides are 3.2 mm tall and the pads start 0.9 mm above the tips, so a
-# plate is held low (0.6 mm let one tilt and slip in the hand); bricks at 0.3 mm let the tips catch the table.
-GRIP_Z = {"plate_2x2": .0003, "brick_2x4": .0006, "brick_2x2": .0006, "brick_1x2": .0006}
+GRIP_Z = .0006   # m, finger tips above a held brick's bottom (0.3 mm let the tips catch the table)
 HOVER = .0004    # m, released brick bottom above the stud tops
 SAFE_Z = gen.TOP + .12  # m, panda_ee height for moves between places
 PRESS = .0003    # m, closed fingertips pressed below the seated brick's stud tops (deeper presses push hard enough to sink
@@ -133,7 +132,7 @@ class Arm:
         for attempt in range(2):
             p, r = self.pose(name)
             psi = yaw(r) + (np.pi / 2 if closing == "y" else 0) + np.pi / 2
-            grip = np.array([p[0], p[1], p[2] + GRIP_Z[kind] + TIP])
+            grip = np.array([p[0], p[1], p[2] + GRIP_Z + TIP])
             self.transit(grip, psi, span + .008)
             self.goto(grip + [0, 0, .06], psi, span + .008, 600)
             command, _ = self.servo(grip, psi, span + .008, 600, grip, lambda: self.ee()[0])
@@ -179,7 +178,7 @@ class Arm:
 
     def regrip(self, target, span, kind):
         """Grip the brick seated at target (rotation 0) across its y side again and lift the hand 5 cm."""
-        top = np.asarray(target, float) + [0, 0, GRIP_Z[kind] + TIP]
+        top = np.asarray(target, float) + [0, 0, GRIP_Z + TIP]
         self.goto(top + [0, 0, .03], np.pi, span + .008, 400)
         self.goto(top, np.pi, span + .008, 300)
         self.goto(top, np.pi, 0., 300)
@@ -292,17 +291,23 @@ def physics():
     print("rest", json.dumps(result["rest"]), flush=True)
     sim.close()
     result["kinds"] = {}
-    for name in ("brick_2x2_a", "brick_2x4_a", "brick_1x2_a", "plate_2x2_a"):
+    for name in ("brick_2x2_a", "brick_2x4_a", "brick_1x2_a"):
         kind = gen.kind_of(name)
         config = [{"type": kind, "colour": gen.COLOURS[kind][0], "x": 4, "y": 4, "layer": 0, "rotation": 0}]
+        # Carry: picked, then 10 cm sideways and up over 3 s while the hand turns 90 deg; reported (in-hand slip, still held).
+        sim = Simulation(SCENE, CONFIG)
+        arm = Arm(sim)
+        arm.pick(name, "y")
+        in_hand = lambda: arm.ee()[1].T @ (arm.pose(name)[0] - arm.ee()[0])  # noqa: E731
+        grip = in_hand()
+        arm.goto(arm.ee()[0] + [0, .1, .05], arm.psi + np.pi / 2, 0., 1500)
+        arm.observe(200)
+        carry = {"slip_mm": round(float(np.linalg.norm(in_hand() - grip)) * 1e3, 3), "held": bool(np.linalg.norm(in_hand()) < .03),
+                 "tilt_deg": round(tilt(arm.pose(name)[1]), 2)}
+        sim.close()
         sim = Simulation(SCENE, CONFIG)
         arm = Arm(sim)
         _, span = arm.pick(name, "y")
-        in_hand = lambda: arm.ee()[1].T @ (arm.pose(name)[0] - arm.ee()[0])  # noqa: E731
-        grip = in_hand()
-        arm.goto(arm.ee()[0] + [0, .1, .05], np.pi / 2, 0., 800)  # carry 10 cm sideways and up, turning the hand 90 deg
-        arm.observe(200)
-        slip = float(np.linalg.norm(in_hand() - grip))
         target, h = target_of(config, 0), gen.KINDS[kind][2]
         # Released on the studs without pressing: resting, not seated.
         error, _, psi = arm.place(name, target, 0, "y", span, depth=None)
@@ -331,7 +336,7 @@ def physics():
         mujoco.mj_copyData(sim._data, sim._model, snap)
         arm.regrip(target, span, kind)
         regrip = {"brick_rise_mm": round(float(arm.pose(name)[0][2] - z0) * 1e3, 3), "still_correct": score(sim, config)["correct"] == 1}
-        result["kinds"][kind] = {"carry_slip_mm": round(slip * 1e3, 3), "release_error_mm": (error * 1e3).round(3).tolist(), "resting": resting,
+        result["kinds"][kind] = {"carry": carry, "release_error_mm": (error * 1e3).round(3).tolist(), "resting": resting,
                                  "seated": seated, **forces, "regrip_lift": regrip}
         print("kind", kind, json.dumps(result["kinds"][kind]), flush=True)
         sim.close()
@@ -394,7 +399,7 @@ def assemble_all():
 
 def margins():
     """Release offsets (xy, yaw) and press depths that still end correct, from one held-brick snapshot per case."""
-    cases = {"brick_2x2": ([], "brick_2x2_a"), "brick_2x4": ([], "brick_2x4_a"), "brick_1x2": ([], "brick_1x2_a"), "plate_2x2": ([], "plate_2x2_a"),
+    cases = {"brick_2x2": ([], "brick_2x2_a"), "brick_2x4": ([], "brick_2x4_a"), "brick_1x2": ([], "brick_1x2_a"),
              "bridge_2x4": ([{"type": "brick_2x2", "x": 2, "y": 4}, {"type": "brick_2x2", "x": 4, "y": 4}], "brick_2x4_b")}
     result = {}
     for label, (below, name) in cases.items():

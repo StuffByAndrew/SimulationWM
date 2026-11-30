@@ -1,5 +1,5 @@
 """Write the toy-brick level environments/panda_small/bricks/ (2026-11-30): the Franka (unchanged shared fixture) at the
-panda_small table with a fixed studded baseplate and twelve loose LEGO-style bricks of four kinds. Bricks connect only by
+panda_small table with a fixed studded baseplate and twelve loose LEGO-style bricks of three kinds. Bricks connect only by
 contact: each stud is squeezed between the walls and tubes (or pin) of the brick above with a slight geometric interference,
 and the soft contact's normal force times ABS friction holds them (no welds, equalities or adhesion). Pure text generation,
 no MuJoCo: PYTHONPATH=src python experiments/validation/bricks-scenes.py"""
@@ -27,8 +27,11 @@ DENSITY = 1046.                  # kg/m^3, ABS (1.03-1.07 g/cm^3); masses follow
 FRICTION = ".37 .004 .0001"      # ABS on ABS sliding friction ~0.3-0.45
 SOLREF, SOLIMP = ".0094 1", ".99 .99 .001 .5 2"
 OPTION = 'timestep="0.002" integrator="implicitfast" cone="elliptic" impratio="10"'  # elliptic cones, impratio 10: the weak fixture grip
+# Three kinds of brick. No plates: the fixture's finger pads start 0.9 mm above the finger tips, so a 3.2 mm plate is held by a
+# strip under 2.3 mm high and pivots about the jaw axis in the hand (check jobs 64931546, 64931884: a gripped plate ended
+# upright against a finger or stuck to it on release).
 KINDS = {  # name: (studs along the brick's long axis x, studs across y, height)
-    "brick_2x4": (4, 2, BRICK_H), "brick_2x2": (2, 2, BRICK_H), "brick_1x2": (2, 1, BRICK_H), "plate_2x2": (2, 2, PLATE_H)}
+    "brick_2x4": (4, 2, BRICK_H), "brick_2x2": (2, 2, BRICK_H), "brick_1x2": (2, 1, BRICK_H)}
 
 
 def fmt(v):
@@ -82,14 +85,13 @@ def abs_default():
 # deliberately off any round value.
 BASE_STUDS, BASE_CENTRE = 10, (.0137, -.1923)
 BASE_RGBA, TABLE_RGBA = ".72 .74 .76 1", ".65 .52 .37 1"
-COLOURS = {"brick_2x4": ("red", ".80 .13 .11 1"), "brick_2x2": ("blue", ".10 .33 .78 1"), "brick_1x2": ("yellow", ".95 .76 .12 1"),
-           "plate_2x2": ("green", ".16 .58 .26 1")}
+COLOURS = {"brick_2x4": ("red", ".80 .13 .11 1"), "brick_2x2": ("blue", ".10 .33 .78 1"), "brick_1x2": ("yellow", ".95 .76 .12 1")}
 # Twelve loose bricks standing on the table left and right of the baseplate, 0.40-0.52 m from the base axis, at least 48 mm
 # apart (the open jaws of one pick clear the neighbours), turned to assorted yaws (deg). Same layout in both phases.
 LOOSE = (("brick_2x4_a", -.1523, -.2571, 8.), ("brick_2x2_a", -.0912, -.2534, 90.), ("brick_1x2_a", -.1487, -.2047, 95.),
-         ("brick_2x2_b", -.0938, -.1985, 17.), ("plate_2x2_a", -.1532, -.1462, 0.), ("brick_2x4_b", -.0921, -.1448, -12.),
+         ("brick_2x2_b", -.0938, -.1985, 17.), ("brick_2x2_e", -.1532, -.1462, 0.), ("brick_2x4_b", -.0921, -.1448, -12.),
          ("brick_2x2_c", .1196, -.2563, -7.), ("brick_1x2_b", .1788, -.2512, 3.), ("brick_2x4_c", .1213, -.1993, 84.),
-         ("brick_2x2_d", .1802, -.1957, 31.), ("brick_1x2_c", .1224, -.1427, -24.), ("plate_2x2_b", .1795, -.1455, 102.))
+         ("brick_2x2_d", .1802, -.1957, 31.), ("brick_1x2_c", .1224, -.1427, -24.), ("brick_1x2_d", .1795, -.1455, 102.))
 INVENTORY = {kind: sum(name.startswith(kind) for name, *_ in LOOSE) for kind in KINDS}
 # Fixed camera: across the table from the Franka, looking down at the baseplate and both groups of bricks (~1.5 mm per pixel
 # at 320 x 240); the arm reaches in from the far side.

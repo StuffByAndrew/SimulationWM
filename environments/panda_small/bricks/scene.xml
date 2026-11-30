@@ -286,22 +286,22 @@
       <geom name="brick_2x2_b_stud3" class="abs" type="cylinder" pos="0.004 0.004 0.0103" size="0.0024 0.0007" density="1046" rgba=".10 .33 .78 1"/>
       <geom name="brick_2x2_b_stud3_top" class="abs" type="ellipsoid" pos="0.004 0.004 0.011" size="0.002206 0.002206 0.0003" density="1046" rgba=".10 .33 .78 1"/>
     </body>
-    <body name="plate_2x2_a" pos="-0.1532 -0.1462 0.4" quat="1 0 0 0">
-      <freejoint name="plate_2x2_a_free"/>
-      <geom name="plate_2x2_a_top" class="abs" type="box" pos="0 0 0.0027" size="0.0079 0.0079 0.0005" density="1046" rgba=".16 .58 .26 1"/>
-      <geom name="plate_2x2_a_wall_ylo" class="abs" type="box" pos="0 -0.0071015 0.0011" size="0.0079 0.0007985 0.0011" density="1046" rgba=".16 .58 .26 1"/>
-      <geom name="plate_2x2_a_wall_yhi" class="abs" type="box" pos="0 0.0071015 0.0011" size="0.0079 0.0007985 0.0011" density="1046" rgba=".16 .58 .26 1"/>
-      <geom name="plate_2x2_a_wall_xlo" class="abs" type="box" pos="-0.0071015 0 0.0011" size="0.0007985 0.006303 0.0011" density="1046" rgba=".16 .58 .26 1"/>
-      <geom name="plate_2x2_a_wall_xhi" class="abs" type="box" pos="0.0071015 0 0.0011" size="0.0007985 0.006303 0.0011" density="1046" rgba=".16 .58 .26 1"/>
-      <geom name="plate_2x2_a_tube0" class="abs" type="cylinder" pos="0 0 0.0011" size="0.003352 0.0011" density="477.341" rgba=".16 .58 .26 1"/>
-      <geom name="plate_2x2_a_stud0" class="abs" type="cylinder" pos="-0.004 -0.004 0.0039" size="0.0024 0.0007" density="1046" rgba=".16 .58 .26 1"/>
-      <geom name="plate_2x2_a_stud0_top" class="abs" type="ellipsoid" pos="-0.004 -0.004 0.0046" size="0.002206 0.002206 0.0003" density="1046" rgba=".16 .58 .26 1"/>
-      <geom name="plate_2x2_a_stud1" class="abs" type="cylinder" pos="0.004 -0.004 0.0039" size="0.0024 0.0007" density="1046" rgba=".16 .58 .26 1"/>
-      <geom name="plate_2x2_a_stud1_top" class="abs" type="ellipsoid" pos="0.004 -0.004 0.0046" size="0.002206 0.002206 0.0003" density="1046" rgba=".16 .58 .26 1"/>
-      <geom name="plate_2x2_a_stud2" class="abs" type="cylinder" pos="-0.004 0.004 0.0039" size="0.0024 0.0007" density="1046" rgba=".16 .58 .26 1"/>
-      <geom name="plate_2x2_a_stud2_top" class="abs" type="ellipsoid" pos="-0.004 0.004 0.0046" size="0.002206 0.002206 0.0003" density="1046" rgba=".16 .58 .26 1"/>
-      <geom name="plate_2x2_a_stud3" class="abs" type="cylinder" pos="0.004 0.004 0.0039" size="0.0024 0.0007" density="1046" rgba=".16 .58 .26 1"/>
-      <geom name="plate_2x2_a_stud3_top" class="abs" type="ellipsoid" pos="0.004 0.004 0.0046" size="0.002206 0.002206 0.0003" density="1046" rgba=".16 .58 .26 1"/>
+    <body name="brick_2x2_e" pos="-0.1532 -0.1462 0.4" quat="1 0 0 0">
+      <freejoint name="brick_2x2_e_free"/>
+      <geom name="brick_2x2_e_top" class="abs" type="box" pos="0 0 0.0091" size="0.0079 0.0079 0.0005" density="1046" rgba=".10 .33 .78 1"/>
+      <geom name="brick_2x2_e_wall_ylo" class="abs" type="box" pos="0 -0.0071015 0.0043" size="0.0079 0.0007985 0.0043" density="1046" rgba=".10 .33 .78 1"/>
+      <geom name="brick_2x2_e_wall_yhi" class="abs" type="box" pos="0 0.0071015 0.0043" size="0.0079 0.0007985 0.0043" density="1046" rgba=".10 .33 .78 1"/>
+      <geom name="brick_2x2_e_wall_xlo" class="abs" type="box" pos="-0.0071015 0 0.0043" size="0.0007985 0.006303 0.0043" density="1046" rgba=".10 .33 .78 1"/>
+      <geom name="brick_2x2_e_wall_xhi" class="abs" type="box" pos="0.0071015 0 0.0043" size="0.0007985 0.006303 0.0043" density="1046" rgba=".10 .33 .78 1"/>
+      <geom name="brick_2x2_e_tube0" class="abs" type="cylinder" pos="0 0 0.0043" size="0.003352 0.0043" density="477.341" rgba=".10 .33 .78 1"/>
+      <geom name="brick_2x2_e_stud0" class="abs" type="cylinder" pos="-0.004 -0.004 0.0103" size="0.0024 0.0007" density="1046" rgba=".10 .33 .78 1"/>
+      <geom name="brick_2x2_e_stud0_top" class="abs" type="ellipsoid" pos="-0.004 -0.004 0.011" size="0.002206 0.002206 0.0003" density="1046" rgba=".10 .33 .78 1"/>
+      <geom name="brick_2x2_e_stud1" class="abs" type="cylinder" pos="0.004 -0.004 0.0103" size="0.0024 0.0007" density="1046" rgba=".10 .33 .78 1"/>
+      <geom name="brick_2x2_e_stud1_top" class="abs" type="ellipsoid" pos="0.004 -0.004 0.011" size="0.002206 0.002206 0.0003" density="1046" rgba=".10 .33 .78 1"/>
+      <geom name="brick_2x2_e_stud2" class="abs" type="cylinder" pos="-0.004 0.004 0.0103" size="0.0024 0.0007" density="1046" rgba=".10 .33 .78 1"/>
+      <geom name="brick_2x2_e_stud2_top" class="abs" type="ellipsoid" pos="-0.004 0.004 0.011" size="0.002206 0.002206 0.0003" density="1046" rgba=".10 .33 .78 1"/>
+      <geom name="brick_2x2_e_stud3" class="abs" type="cylinder" pos="0.004 0.004 0.0103" size="0.0024 0.0007" density="1046" rgba=".10 .33 .78 1"/>
+      <geom name="brick_2x2_e_stud3_top" class="abs" type="ellipsoid" pos="0.004 0.004 0.011" size="0.002206 0.002206 0.0003" density="1046" rgba=".10 .33 .78 1"/>
     </body>
     <body name="brick_2x4_b" pos="-0.0921 -0.1448 0.4" quat="0.994522 0 0 -0.104528">
       <freejoint name="brick_2x4_b_free"/>
@@ -417,22 +417,18 @@
       <geom name="brick_1x2_c_stud1" class="abs" type="cylinder" pos="0.004 0 0.0103" size="0.0024 0.0007" density="1046" rgba=".95 .76 .12 1"/>
       <geom name="brick_1x2_c_stud1_top" class="abs" type="ellipsoid" pos="0.004 0 0.011" size="0.002206 0.002206 0.0003" density="1046" rgba=".95 .76 .12 1"/>
     </body>
-    <body name="plate_2x2_b" pos="0.1795 -0.1455 0.4" quat="0.62932 0 0 0.777146">
-      <freejoint name="plate_2x2_b_free"/>
-      <geom name="plate_2x2_b_top" class="abs" type="box" pos="0 0 0.0027" size="0.0079 0.0079 0.0005" density="1046" rgba=".16 .58 .26 1"/>
-      <geom name="plate_2x2_b_wall_ylo" class="abs" type="box" pos="0 -0.0071015 0.0011" size="0.0079 0.0007985 0.0011" density="1046" rgba=".16 .58 .26 1"/>
-      <geom name="plate_2x2_b_wall_yhi" class="abs" type="box" pos="0 0.0071015 0.0011" size="0.0079 0.0007985 0.0011" density="1046" rgba=".16 .58 .26 1"/>
-      <geom name="plate_2x2_b_wall_xlo" class="abs" type="box" pos="-0.0071015 0 0.0011" size="0.0007985 0.006303 0.0011" density="1046" rgba=".16 .58 .26 1"/>
-      <geom name="plate_2x2_b_wall_xhi" class="abs" type="box" pos="0.0071015 0 0.0011" size="0.0007985 0.006303 0.0011" density="1046" rgba=".16 .58 .26 1"/>
-      <geom name="plate_2x2_b_tube0" class="abs" type="cylinder" pos="0 0 0.0011" size="0.003352 0.0011" density="477.341" rgba=".16 .58 .26 1"/>
-      <geom name="plate_2x2_b_stud0" class="abs" type="cylinder" pos="-0.004 -0.004 0.0039" size="0.0024 0.0007" density="1046" rgba=".16 .58 .26 1"/>
-      <geom name="plate_2x2_b_stud0_top" class="abs" type="ellipsoid" pos="-0.004 -0.004 0.0046" size="0.002206 0.002206 0.0003" density="1046" rgba=".16 .58 .26 1"/>
-      <geom name="plate_2x2_b_stud1" class="abs" type="cylinder" pos="0.004 -0.004 0.0039" size="0.0024 0.0007" density="1046" rgba=".16 .58 .26 1"/>
-      <geom name="plate_2x2_b_stud1_top" class="abs" type="ellipsoid" pos="0.004 -0.004 0.0046" size="0.002206 0.002206 0.0003" density="1046" rgba=".16 .58 .26 1"/>
-      <geom name="plate_2x2_b_stud2" class="abs" type="cylinder" pos="-0.004 0.004 0.0039" size="0.0024 0.0007" density="1046" rgba=".16 .58 .26 1"/>
-      <geom name="plate_2x2_b_stud2_top" class="abs" type="ellipsoid" pos="-0.004 0.004 0.0046" size="0.002206 0.002206 0.0003" density="1046" rgba=".16 .58 .26 1"/>
-      <geom name="plate_2x2_b_stud3" class="abs" type="cylinder" pos="0.004 0.004 0.0039" size="0.0024 0.0007" density="1046" rgba=".16 .58 .26 1"/>
-      <geom name="plate_2x2_b_stud3_top" class="abs" type="ellipsoid" pos="0.004 0.004 0.0046" size="0.002206 0.002206 0.0003" density="1046" rgba=".16 .58 .26 1"/>
+    <body name="brick_1x2_d" pos="0.1795 -0.1455 0.4" quat="0.62932 0 0 0.777146">
+      <freejoint name="brick_1x2_d_free"/>
+      <geom name="brick_1x2_d_top" class="abs" type="box" pos="0 0 0.0091" size="0.0079 0.0039 0.0005" density="1046" rgba=".95 .76 .12 1"/>
+      <geom name="brick_1x2_d_wall_ylo" class="abs" type="box" pos="0 -0.0031015 0.0043" size="0.0079 0.0007985 0.0043" density="1046" rgba=".95 .76 .12 1"/>
+      <geom name="brick_1x2_d_wall_yhi" class="abs" type="box" pos="0 0.0031015 0.0043" size="0.0079 0.0007985 0.0043" density="1046" rgba=".95 .76 .12 1"/>
+      <geom name="brick_1x2_d_wall_xlo" class="abs" type="box" pos="-0.0071015 0 0.0043" size="0.0007985 0.002303 0.0043" density="1046" rgba=".95 .76 .12 1"/>
+      <geom name="brick_1x2_d_wall_xhi" class="abs" type="box" pos="0.0071015 0 0.0043" size="0.0007985 0.002303 0.0043" density="1046" rgba=".95 .76 .12 1"/>
+      <geom name="brick_1x2_d_tube0" class="abs" type="cylinder" pos="0 0 0.0043" size="0.001697 0.0043" density="1046" rgba=".95 .76 .12 1"/>
+      <geom name="brick_1x2_d_stud0" class="abs" type="cylinder" pos="-0.004 0 0.0103" size="0.0024 0.0007" density="1046" rgba=".95 .76 .12 1"/>
+      <geom name="brick_1x2_d_stud0_top" class="abs" type="ellipsoid" pos="-0.004 0 0.011" size="0.002206 0.002206 0.0003" density="1046" rgba=".95 .76 .12 1"/>
+      <geom name="brick_1x2_d_stud1" class="abs" type="cylinder" pos="0.004 0 0.0103" size="0.0024 0.0007" density="1046" rgba=".95 .76 .12 1"/>
+      <geom name="brick_1x2_d_stud1_top" class="abs" type="ellipsoid" pos="0.004 0 0.011" size="0.002206 0.002206 0.0003" density="1046" rgba=".95 .76 .12 1"/>
     </body>
   </worldbody>
   <include file="../robot/panda.xml"/>
