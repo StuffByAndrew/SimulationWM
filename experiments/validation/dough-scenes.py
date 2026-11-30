@@ -133,8 +133,8 @@ def scene(points, p=P):
 # practice shapes are fixed and shown in the explore statement of every run; the three held-out task shapes are the remaining
 # ones, assigned to runs 1-3 by a seeded shuffle (the same shape k in both arms' run k).
 CELL, CELLS = .04, 7
-AXES = {0: (1, 0), 45: (1, 1), 90: (0, 1), 135: (-1, 1), 270: (0, -1)}  # axis (degrees) -> (column, row) step
-SHAPES = (("move", 0), ("split", 90), ("move", 45), ("move", 270), ("split", 0), ("move", 135))
+AXES = {0: (1, 0), 45: (1, 1), 90: (0, 1), 135: (-1, 1), 180: (-1, 0), 270: (0, -1)}  # axis (degrees) -> (column, row) step
+SHAPES = (("move", 0), ("split", 0), ("move", 45), ("move", 270), ("move", 180), ("move", 135))  # a split along y (parts toward and away from the robot) reached only IoU 0.56 scripted
 PRACTICE = SHAPES[:3]
 TASK_SEED = 20261130
 THIN, TALL = 1.5 * 2 * P["radius"], .042  # no cell thinner than 1.5 particle diameters (overlap limit) or above three layers

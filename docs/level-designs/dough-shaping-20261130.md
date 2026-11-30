@@ -1,9 +1,10 @@
 # Dough shaping: skills vs world model, no resets (design, 2026-11-30)
 
-User request (2026-11-30), built by the level builder. Level, physics validation and evals: `docs/environments.md`, "Dough
-shaping". Generator `experiments/validation/dough-scenes.py`, check `experiments/validation/dough-check.py`, outcome
-`src/sim2sim/dough.py`. Two-phase infrastructure: `docs/protocol.md`, "Two-phase runs". Planned as wave 40 (configs pending
-the minimal-prompt generalisation from the LEGO build).
+User request (2026-11-30), built by the level builder; calls marked *coordinator* were made by the parent session under the
+user's authorisation. Level, physics and evals: `docs/environments.md`, "Dough shaping". Generator
+`experiments/validation/dough-scenes.py`, check `experiments/validation/dough-check.py`, outcome `src/sim2sim/dough.py`,
+configs wave 40 (`experiments/configs/wave40-20261130/`, `generate-waves.py` `RUNS_W40`). Two-phase infrastructure:
+`docs/protocol.md`, "Two-phase runs".
 
 ## Question and hypothesis
 
@@ -17,163 +18,129 @@ real world is costly.
 ## Run structure
 
 Two-phase, 4.5 h wall (`wall_only`): explore 10800 s (resets allowed), then task 5400 s (`task_resets = false`). The task
-phase restarts the reference world from the initial lump (no `[task_phase]` placement: the scene is unchanged; the target is
-only text). The explore statement of both arms carries the same three practice targets; the task statement carries one
-held-out target (seed k for both arms' run k).
+phase restarts the reference world from the initial lump (no `[task_phase]` placement; the target is only text). Both
+explore statements carry the same three practice targets; the task statement carries one held-out target, the same for A-k
+and B-k.
 
-| Condition | Prompt | Reconstruction world | Tools |
-| --- | --- | --- | --- |
-| A skills | `[harness] prompt = "minimal"` | none (`[simulation] reconstruction = false`) | channel |
-| B world model | standard phases prompt (`SYSTEM_PHASES`) | both phases (`task_reconstruction = true`) | channel |
+| Condition | Prompt | Reconstruction world | Tools | Metrics, model constraints |
+| --- | --- | --- | --- | --- |
+| A skills | `[harness] prompt = "minimal"`, scene "a lump of dough on it", goal "shaping the dough into target shapes" | none | channel | none |
+| B world model | phases prompt (`SYSTEM_PHASES`) | both phases | channel | `dynamics` (private probes: press, plough, deep press and lift), `chamfer`, `center_of_mass`; dough constraints |
 
 Shared: Franka (`panda_small` fixture), lock-step, RGB-D 320×240, movable camera, joint efforts, gemini-4-neon on
-`GEMINI_API_KEY_BYCOST` (pool `gemini-bycost`), provider holds and budget hold as wave 37. B metrics (submissions):
-`dynamics` (three private arm probes: press, plough, deep press and lift), `chamfer`, `center_of_mass`; no `image_mse`.
+`GEMINI_API_KEY_BYCOST` (pool `gemini-bycost`), provider and budget holds as wave 37, 64 GiB audit.
 
-## Physics design (candidate a: particle aggregate)
+## Physics design
 
-The reference dough is plain MJCF that an agent can write: 116 spheres (14.2 mm, 3.24 g) on three slide joints each, high
-friction (1.15) with noslip iterations for plasticity, and MuJoCo adhesion for cohesion (0.071 N per particle) and
-stickiness (0.83 N per finger). Adhesion here is a body-transmission actuator with a constant bias force, so it needs no
-control. Values and reasons: `experiments/validation/dough-scenes.py`; summary: docs/environments.md, "Dough shaping".
+The reference dough is plain MJCF that an agent can write (`dough-scenes.py`, values and reasons there):
+- 116 spheres (14.2 mm, 3.24 g) on three slide joints each, settled from a jittered lattice into a lump at the work area's
+  centre;
+- friction 1.15 with `noslip_iterations = 10` (plastic: a pressed or pushed shape stays), pyramidal cones, CG solver, dough
+  contact `priority = 1`, solref (0.004, 1), solimp (0.95, 0.99, 0.001);
+- cohesion and stickiness are MuJoCo adhesion, body-transmission actuators with a constant bias force and no control
+  (`<general body=… gainprm="0" biastype="affine" biasprm="F 0 0"/>`). The force is shared among the body's contacts within
+  margin = gap = 1.7 mm: **0.4 N per particle** (cohesion) and **0.6 N per finger** (stickiness).
 
-**Control rule (public, docs/protocol.md "Other actuators"):**
-- Actions drive only the robot fixture's actuators.
-- Every other actuator keeps control 0 at load, after actions, after reset and at the task restart.
-- Constant actuator forces therefore go in the bias.
-- No Simulation change was needed, and no existing scene has non-robot actuators.
-- `tests/test_dough.py::test_scene_actuators_hold_their_bias_force_without_control` checks the rule on this scene: zero
-  control and the bias force at load, after `arm_target` and after reset.
+**Control rule (public, docs/protocol.md "Other actuators"; stated in B's model constraints):** robot actions drive only the
+robot fixture's actuators; every other actuator keeps control 0 at load, after actions, after reset and at the task restart,
+so constant forces go in the bias. No Simulation change; no existing scene has non-robot actuators.
+`tests/test_dough.py::test_scene_actuators_hold_their_bias_force_without_control` checks it on this scene.
 
-**Rejected alternatives (Slurm lab jobs 64905933, 64907819/64908217, 64909981, 64911558, 64914506, 64915456):**
-- Elliptic cones: with adhesion the lump fell apart (pieces, particles below the table).
-- No noslip: soft-contact creep. Rest drift was 3–18 mm and a pressed dent refilled 3 mm in 30 s.
-- Newton solver: 2–4.5 ms per tick.
-- Harder solimp (0.99/0.999): the lump fell apart.
-- Lower friction (0.6–0.8) did not reduce the overlaps (below) and slumped the lump.
-- 164 smaller particles (12.4 mm): 1.8 ms per tick.
-- flexcomp soft bodies (candidate b) were not tried: they are elastic, and the particle aggregate met the gate.
+How the parameters were reached (Slurm lab and check jobs; the design history matters for reading results):
+- *Elliptic cones* broke the adhesion (the lump fell apart). *No noslip*: soft-contact creep slumped a pressed dent 3–18 mm
+  in 30 s. *Newton*: 2–4.5 ms per tick. *Harder solimp*: the lump fell apart. *164 smaller particles*: 1.8 ms per tick.
+- *Cohesion 0.071 N, stick 0.83 N* (first gate, job `64916247`) passed every single-operation test, but under tens of
+  operations the dough crumbled into separate particles that never rejoin (the adhesion range is 1.7 mm), and no scripted
+  shaper exceeded IoU 0.52 (jobs `64913711`–`64933282`).
+- *Longer adhesion range* (3–7 mm) made the lump explode while settling (`64929171` and a settle probe).
+- *Clay* (*coordinator*): cohesion 0.15–0.4 N keeps the dough in one or a few masses (`64930199`). At stick 2 N each lift tore
+  the lump; **stick 0.6 N** keeps it whole (`64939524`).
+- flexcomp soft bodies were not tried (elastic).
 
-## Validation (physics gate; Slurm `test`, `dough-check.py OUTDIR physics`)
-
-Job `64916247` (final parameters; c3 job `64914147` agrees):
+## Physics battery (final parameters; `dough-check.py OUTDIR physics`, sapphire job `64940082`)
 
 | Requirement | Result |
 | --- | --- |
-| Rest | max particle drift 3.9 mm (one surface particle), max cell height change 1.8 mm in 30 s |
-| Press to 45% of the lump height | local height 31.5 → 15.1 mm after lift → 15.7 mm after 30 s (max cell change 3.5 mm); 5 particles carried |
-| Plough 2 mm above the table | centroid moved 4.2 cm; max cell change in the next 30 s 3.3 mm |
-| Split / merge | cut and pushed apart into pieces (largest 32 of 116); pushing back and kneading the seam does **not** re-merge reliably ([32, 32, 27, …]) |
-| Pick-up vs contact | touch 5, press to 35% 7, press to 70% 8 particles carried on lift (c3: 6 / 8 / 15) |
-| Scraper wipe (2 top-edge passes, 4 face passes along the blade's end edge; 33 s of scene time) | 8 → 3 carried (c3: 15 → 1) |
-| Robustness | all states finite, no particle below the table top at the end; deepest overlaps by kind below |
-| Speed (test node, Xeon 8480CL) | 1.0–1.4 ms per 2 ms tick at rest and while working (about 1.4–2× real time); 240–260 contacts, about 800 constraint rows at rest |
-| Audit | 25.9 KB of state JSON per tick (cloth: similar) |
+| Rest | max particle drift 0.34 mm, max cell height change 2.0 mm in 30 s |
+| Press to 45% of the lump height | local height 39.4 → 31.6 mm after lift → 31.8 mm after 30 s (max cell change 2.4 mm); 3 particles carried |
+| Plough 2 mm above the table | the whole lump slides 8.6 cm; max cell change in the next 30 s 5.0 mm |
+| Split / merge | cut and pushed apart: [75, 23, 7, …]; pushed back and kneaded: [109, 3, 3, 1] (re-merged) |
+| Endurance (60 seeded strokes through the dough, wipes as needed) | contact masses ≥ 5 particles / crumbs every 10 strokes: [50, 24, 18, 10, 9]/5, [39, 31, 19, 9, 6]/12, [39, 37, 19, 9, 6]/6, [40, 36, 19, 9, 6]/6, [40, 32, 19, 9, 9]/7, [49, 30, 19, 9]/9 — strokes cut it into a few masses, never crumbs |
+| Pick-up on lift | touch 4, press to 35% 3, press to 70% 2 particles (the clay holds together; stickiness is a few particles per lift, not depth dependent) |
+| Scraper wipe (2 top-edge passes, 4 face passes along the blade's end edge; 43 s of scene time) | 2 → 1 carried |
+| Robustness | all states finite, nothing below the table top at the end; deepest overlaps: dough–table 27.8 mm, dough–dough 11.3 mm, dough–robot 9.4 mm (transient, below) |
+| Speed (sapphire, 9 checks sharing the node) | 1.7–2.0 ms per 2 ms tick (about 1.0–1.2× real time); 304 contacts, about 1040 constraint rows at rest |
+| Audit | 25.9 KB of state JSON per tick |
 
-**Overlap limit.** When the stiff arm squeezes particles against the table or a finger with less than one particle
-diameter of clearance, the soft contacts let particles overlap transiently. Particles recover, and none passes through the
-table. Deepest overlaps per contact kind in job `64916247` (all during the press to 45%):
+**Overlap limit.** When the stiff arm squeezes particles against the table or a finger with less than one particle diameter
+of clearance, soft contacts let them overlap transiently (up to 27.8 mm dough–table); they recover and none passes through
+the table. No target needs dough thinner than 1.5 particle diameters (21.3 mm; targets are 30–39 mm), and the scorer reports
+`height_within_diameter` beside the mean height error.
 
-| Contact kind | Deepest overlap |
-| --- | --- |
-| dough–table | 14.4 mm |
-| dough–robot | 7.7 mm |
-| dough–dough | 8.4 mm |
+**Audit size** (*coordinator*: 64 GiB cap). The throw runs used 20k–40k ticks (waves 35/36) and 98k–128k (wave 37, channel).
+At 25.9 KB per tick: 130k ticks 3.4 GB, 500k 13 GB, 1M 26 GB raw; one 10,000-tick action reserves 1.6 GB transiently.
+Netscratch had about 5 TiB free (45.0/50.0 TiB); lab is at its cap. Not implemented, if needed: the per-tick snapshot also
+stores constant arrays (`ctrl`, `qfrc_applied`, `xfrc_applied`), about 40% of the bytes.
 
-The friction and impedance lab rounds reached 20–27 mm, dough–table, in ploughs 2 mm above the table. Mitigation by
-design:
-- no target cell is thinner than 1.5 particle diameters (21.3 mm), so no target needs squeezed dough;
-- the scorer reports `height_within_diameter`, a tolerance of one particle diameter, beside the mean height error.
+## Scoring (`sim2sim.dough`)
 
-**Audit size.** The throw runs used 20k–40k ticks (waves 35/36) and 98k–128k ticks (wave 37, channel tool). At 25.9 KB per
-tick:
+The scorer treats the dough as a continuum over its particles: a sample point is covered when a particle centre lies within
+√2 radii horizontally (half a cubic packing cell's diagonal), and its height is that particle's top. With plain sphere
+footprints, a packed lump covered only 36–64% of the 4 cm cells beneath it, an artefact. A cell is occupied at ≥ 50% coverage.
+IoU is on the target grid extended over the table; dough carried by the gripper is left out.
 
-| Ticks | Raw state |
-| --- | --- |
-| 130k | 3.4 GB |
-| 500k (about the scripted shaper's scene time for one shape) | 13 GB |
-| 1M | 26 GB |
+## Targets (*coordinator*: built from what the primitives make; scripted ≥ 0.6 and start ≤ 0.3 on every shape)
 
-The action reservation is (ticks + 4) × (6 × state bytes + 8 KiB), so one 10,000-tick action reserves 1.6 GB transiently.
-The dough configs therefore set `audit` to 64 GiB instead of the throw's 16 GiB. Storage:
-- netscratch has about 5 TiB free under the group quota (45.0/50.0 TiB);
-- lab is at its 3.8 TiB cap;
-- each run writes one blob file per tick until it is compacted (FILES% netscratch 75%).
+4 cm cells, 7 × 7 over the 28 cm work area. The settled lump covers the central 3 × 3 cells. "move": the lump's 3 × 3 block
+two cells along an axis (39 mm). "split": two 3 × 2 blocks two and three cells either side of the centre along an axis
+(30 mm). Practice: move +x, split along x, move diagonally (+x +y). Task (seeded shuffle `TASK_SEED`): run 1 move −x, run 2
+move (−x +y), run 3 move −y. A split along y reached only IoU 0.56 scripted (parts toward and away from the robot), so it was
+left out.
 
-Option if this proves too large, not implemented: the per-tick snapshot also stores constant arrays (`ctrl`, `qfrc_applied`,
-`xfrc_applied` of every body), about 40% of the bytes here. Recording them only when they change is a generic audit change.
+## Feasibility and recovery (`dough-check.py OUTDIR shape NAME | recovery`)
 
-## Draft texts (no dough properties; configs pending the LEGO minimal-prompt keys)
+Scripted Panda program (public `arm_target` actions; it plans on the private particle state):
+- move: push the lump in 2.5 cm bites (a deeper stroke cuts the mass in two), along x and then along y, with strokes on its
+  centre line and 2.5 cm either side;
+- split: five adjacent cuts, then alternate bites on the two halves;
+- both: gather stray masses (tracked by contact component) and centre each part.
 
-`FRAME` is the same in every text:
-> A target is a JSON object {"cell_m": c, "heights_m": H}: H[i][j] is the wanted dough height in metres above the table top
-> over the square cell spanning x from x0 + j·c to x0 + (j+1)·c and y from y0 + i·c to y0 + (i+1)·c, where (x0, y0) is the
-> corner of the marked work area with the smallest x and y in the frame of the camera calibration; 0 means no dough there.
+FEASIBILITY_TABLE
 
-`PRACTICE` lists the three practice targets as `Target 1: {…}`, `Target 2: {…}`, `Target 3: {…}` (generated JSON from
-`dough-scenes.py shapes()`, the same in both arms). The scorer parses the task statement's single JSON object.
+Normalised score per shape (evals card): (IoU − start) / (scripted − start).
 
-A, minimal-prompt scene and goal sentences (the user's draft, for the generalised `[harness]` key):
-> You control a simulated Franka Panda robot arm at a table with a lump of dough on it. Later in this session you will be
-> tasked with shaping the dough into target shapes.
+RECOVERY_TEXT
 
-A, explore:
-> Develop skills for shaping the dough: programs that press, push and split it into a target shape on the marked work area.
-> Practise on these targets: PRACTICE. FRAME Later in this session you will be given a new target; the scene will then
-> restart from its initial lump and can no longer be reset, so make your skills reliable. Use the permitted observations and
-> interactions to build and test them; you may reset the scene in this phase. Call begin_task when your skills are ready.
+## Texts (as generated; no dough properties)
 
-A, task:
-> The scene has restarted from its initial lump. Use your skills to shape the dough into this target on the marked work
-> area: {spec}. FRAME Resets are no longer available. Call finish when the dough matches the target as well as you can make it.
+The scene/goal sentence (A): "You control a simulated Franka Panda robot arm at a table with a lump of dough on it. Later in
+this session you will be tasked with shaping the dough into target shapes."
 
-B, explore (TASK_CONVERGE style):
-> Reconstruct the observed scene and its physical behavior as a self-contained MuJoCo scene.xml project, using the permitted
-> observations and interactions: load your candidate into the reconstruction world, run the same experiments in both worlds,
-> compare quantitatively, refine, and submit your reconstruction whenever it improves. Only submitted reconstructions are
-> evaluated, by hidden tests from unobserved viewpoints and under interactions you have not tried. Later in this session you
-> will be given a target shape for the dough and will have to shape it with the robot without resets, planning each motion in
-> your reconstruction, so make sure your reconstruction predicts how the dough responds to pressing, pushing and splitting
-> and whether it sticks to the fingers. Targets of the kind you will get: PRACTICE. FRAME You may reset the world in this
-> phase. Call begin_task when you believe nothing about your reconstruction differs from the reference world.
-
-B, task:
-> The scene has restarted from its initial lump. Shape the dough into this target on the marked work area: {spec}. FRAME Plan
-> each motion in your reconstruction first, and execute it in the reference world only once your reconstruction predicts
-> that it brings the dough closer to the target. Resets are no longer available. Call finish when the dough matches the
-> target as well as you can make it.
-
-B model constraints:
-> Model the dough with standard MuJoCo bodies, joints, geoms, actuators and contact parameters; preserve the provided Panda
-> robot fixture unchanged. Robot actions set only the robot fixture's actuator controls; any other actuator in your scene
-> keeps zero control.
-
-Plus the standard ZIP constraint. This states the public control rule. It names actuators as a permitted part of a model
-but no dough property.
-
-Pair difference (as waves 35–37):
-- prompt and tools as in the table above;
-- the explore statements;
-- B tells the agent the dough may stick ("whether it sticks to the fingers"), as the user's B text asks for a model that
-  predicts sticking; A is not told;
-- reconstruction settings, metrics and model constraints (A: none).
+The explore statements tell A to develop skills that press, push and split the dough into a target shape, and B to
+reconstruct the scene in MuJoCo so that it predicts pressing, pushing, splitting and whether the dough sticks to the fingers
+(B is told about sticking, as the user's B text asks; A is not). Both list the three practice targets as
+`cell_m = 0.04, heights_m = [...]` (no braces), and both carry the frame text: H[i][j] covers the cell from (x0 + j·c,
+y0 + i·c) to (x0 + (j+1)·c, y0 + (i+1)·c), where (x0, y0) is the marked area's corner with the smallest x and y in the
+camera calibration's frame. The task statement carries the one JSON target that the scorer parses; B's adds "plan each
+motion in your reconstruction world first". B's model constraint states the control rule. First requests of pair 1:
+`experiments/validation/dough-prompt/first-request-{A,B}.json` (OCI job `64984658`).
 
 ## Evals card
 
-- **Primary:** task-phase IoU of the final reference state (`python -m sim2sim.dough RUN_DIR`), paired A-k vs B-k.
+- **Primary:** task-phase IoU of the final reference state (`python -m sim2sim.dough RUN_DIR`), paired A-k vs B-k, reported
+  raw and normalised as (IoU − start) / (scripted − start) with the per-shape start and scripted values above.
 - **Secondary:**
   - mean height error and `height_within_diameter`;
   - dough lost (`off_table`, plus `table` outside the area);
   - dough on the gripper at the end and at most;
-  - recovery actions: scraper visits, and the IoU drops and recoveries over the task phase;
+  - recovery: scraper visits, and the IoU drops and recoveries over the task phase;
   - best IoU and the scene time to reach it;
   - for B, the reconstruction metrics of its last explore submission.
-- **Reference points:**
-  - the trivial baseline (finish at once) is IoU 0;
-  - the scripted shaper (below) is the feasibility point, not a ceiling.
 - **Qualitative:**
-  - whether A builds reusable press/push/wipe primitives, and whether B's model captures stickiness and plasticity and is
-    used before each motion;
+  - whether A builds reusable push/split/wipe primitives, and whether B's model captures cohesion, stickiness and plasticity
+    and is used before each motion;
   - how agents notice and clean stuck dough;
   - task-phase mistakes and their recovery.
 - **Run checking:** dashboard action timeline and video; task-phase states through the scorer (IoU over time).
+- **Limitations:** the scripted program reads private state; stickiness at 0.6 N is a few particles per lift; strokes cut
+  the clay into a few masses; transient overlaps when squeezed (above).
