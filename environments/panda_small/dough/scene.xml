@@ -1,0 +1,262 @@
+<mujoco model="panda_small_dough">
+  <!-- Researcher-only. Dough-shaping level (experiments/validation/dough-scenes.py): 116 dough particles of 14.2 mm
+       on slide joints; cohesion and finger stickiness from constant-force body-transmission (adhesion) actuators. -->
+  <compiler angle="radian" autolimits="true" meshdir="../robot/assets"/>
+  <option timestep="0.002" integrator="implicitfast" solver="CG" cone="pyramidal" noslip_iterations="10" iterations="20" tolerance="1e-05"/>
+  <statistic center="0.000000 -0.150000 0.400000" extent="1.2"/>
+  <visual><map znear=".01" zfar="10"/></visual>
+  <default>
+    <geom friction=".8 .01 .001"/>
+    <default class="dough">
+      <joint type="slide" damping="0.0047"/>
+      <geom type="sphere" size="0.0071" mass="0.00323552" friction="1.15 .005 .0001" condim="3" priority="1" solref="0.004000 1.000000" solimp="0.950000 0.990000 0.001000" margin="0.0017" gap="0.0017" rgba=".93 .83 .6 1"/>
+    </default>
+  </default>
+  <worldbody>
+    <light name="key" directional="true" pos="-1 -2 3" dir="1 1 -2" diffuse=".8 .78 .74"/>
+    <light name="fill" directional="true" pos="2 1 3" dir="-1 -.5 -2" diffuse=".3 .34 .4" castshadow="false"/>
+    <camera name="fixed" pos="0.350000 0.250000 1.200000" xyaxes="-0.806405 0.591364 0.000000 -0.485024 -0.661396 0.572108" fovy="50"/>
+    <geom name="floor" type="plane" size="3 3 .1" rgba=".15 .17 .2 1"/>
+    <geom name="table" type="box" pos="0 -0.08 0.35" size="0.38 0.34 .05" rgba=".65 .52 .37 1"/>
+    <geom name="panda_pedestal" type="box" pos="0 -.65 0.2" size=".13 .13 0.2" rgba=".25 .28 .32 1"/>
+    <geom name="work_area" type="box" pos="-0.065 -0.165 0.4003" size="0.14 0.14 .0003" contype="0" conaffinity="0" rgba=".86 .88 .9 1"/>
+    <geom name="scraper" type="box" pos="0.18 -0.33 0.425" size="0.065000 0.002500 0.025000" rgba=".55 .58 .62 1"/>
+    <body name="dough0" pos="-0.117675 -0.199217 0.408756" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough0_geom"/></body>
+    <body name="dough1" pos="-0.117548 -0.181891 0.408845" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough1_geom"/></body>
+    <body name="dough2" pos="-0.117615 -0.164558 0.408617" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough2_geom"/></body>
+    <body name="dough3" pos="-0.117133 -0.147184 0.408753" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough3_geom"/></body>
+    <body name="dough4" pos="-0.117541 -0.129853 0.408820" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough4_geom"/></body>
+    <body name="dough5" pos="-0.099779 -0.217696 0.408790" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough5_geom"/></body>
+    <body name="dough6" pos="-0.100225 -0.200158 0.408689" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough6_geom"/></body>
+    <body name="dough7" pos="-0.099724 -0.182651 0.408672" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough7_geom"/></body>
+    <body name="dough8" pos="-0.100230 -0.165227 0.408534" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough8_geom"/></body>
+    <body name="dough9" pos="-0.099683 -0.147248 0.408663" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough9_geom"/></body>
+    <body name="dough10" pos="-0.100348 -0.129303 0.408778" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough10_geom"/></body>
+    <body name="dough11" pos="-0.100126 -0.111753 0.408801" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough11_geom"/></body>
+    <body name="dough12" pos="-0.082497 -0.217523 0.408802" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough12_geom"/></body>
+    <body name="dough13" pos="-0.081835 -0.200131 0.408765" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough13_geom"/></body>
+    <body name="dough14" pos="-0.082236 -0.182561 0.408750" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough14_geom"/></body>
+    <body name="dough15" pos="-0.082836 -0.164889 0.408688" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough15_geom"/></body>
+    <body name="dough16" pos="-0.082210 -0.147405 0.408749" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough16_geom"/></body>
+    <body name="dough17" pos="-0.082917 -0.129632 0.408710" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough17_geom"/></body>
+    <body name="dough18" pos="-0.082758 -0.111939 0.408670" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough18_geom"/></body>
+    <body name="dough19" pos="-0.064925 -0.216887 0.408776" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough19_geom"/></body>
+    <body name="dough20" pos="-0.064424 -0.199490 0.408645" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough20_geom"/></body>
+    <body name="dough21" pos="-0.064742 -0.182186 0.408684" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough21_geom"/></body>
+    <body name="dough22" pos="-0.065346 -0.164841 0.408735" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough22_geom"/></body>
+    <body name="dough23" pos="-0.064611 -0.147533 0.408758" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough23_geom"/></body>
+    <body name="dough24" pos="-0.065495 -0.130185 0.408685" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough24_geom"/></body>
+    <body name="dough25" pos="-0.065465 -0.112999 0.408616" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough25_geom"/></body>
+    <body name="dough26" pos="-0.047607 -0.217526 0.408744" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough26_geom"/></body>
+    <body name="dough27" pos="-0.046894 -0.200099 0.408754" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough27_geom"/></body>
+    <body name="dough28" pos="-0.047319 -0.182372 0.408747" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough28_geom"/></body>
+    <body name="dough29" pos="-0.047952 -0.164957 0.408840" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough29_geom"/></body>
+    <body name="dough30" pos="-0.047080 -0.147792 0.408732" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough30_geom"/></body>
+    <body name="dough31" pos="-0.047381 -0.130403 0.408665" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough31_geom"/></body>
+    <body name="dough32" pos="-0.048251 -0.113094 0.408832" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough32_geom"/></body>
+    <body name="dough33" pos="-0.030251 -0.217214 0.408685" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough33_geom"/></body>
+    <body name="dough34" pos="-0.029392 -0.199913 0.408733" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough34_geom"/></body>
+    <body name="dough35" pos="-0.029902 -0.182462 0.408748" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough35_geom"/></body>
+    <body name="dough36" pos="-0.029883 -0.164946 0.408755" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough36_geom"/></body>
+    <body name="dough37" pos="-0.029849 -0.147437 0.408740" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough37_geom"/></body>
+    <body name="dough38" pos="-0.029646 -0.129978 0.408760" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough38_geom"/></body>
+    <body name="dough39" pos="-0.030821 -0.112534 0.408636" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough39_geom"/></body>
+    <body name="dough40" pos="-0.011900 -0.200356 0.408665" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough40_geom"/></body>
+    <body name="dough41" pos="-0.011690 -0.182945 0.408713" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough41_geom"/></body>
+    <body name="dough42" pos="-0.012449 -0.165614 0.408807" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough42_geom"/></body>
+    <body name="dough43" pos="-0.012486 -0.148033 0.408655" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough43_geom"/></body>
+    <body name="dough44" pos="-0.012226 -0.130587 0.408788" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough44_geom"/></body>
+    <body name="dough45" pos="-0.117720 -0.181958 0.426110" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough45_geom"/></body>
+    <body name="dough46" pos="-0.117673 -0.164582 0.426188" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough46_geom"/></body>
+    <body name="dough47" pos="-0.117902 -0.147204 0.425931" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough47_geom"/></body>
+    <body name="dough48" pos="-0.099674 -0.199916 0.426117" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough48_geom"/></body>
+    <body name="dough49" pos="-0.100228 -0.182662 0.426176" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough49_geom"/></body>
+    <body name="dough50" pos="-0.100228 -0.165066 0.426134" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough50_geom"/></body>
+    <body name="dough51" pos="-0.099739 -0.147689 0.426146" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough51_geom"/></body>
+    <body name="dough52" pos="-0.100042 -0.130335 0.426050" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough52_geom"/></body>
+    <body name="dough53" pos="-0.081582 -0.217466 0.426165" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough53_geom"/></body>
+    <body name="dough54" pos="-0.082309 -0.199971 0.426280" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough54_geom"/></body>
+    <body name="dough55" pos="-0.082785 -0.182593 0.426255" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough55_geom"/></body>
+    <body name="dough56" pos="-0.082699 -0.164944 0.426254" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough56_geom"/></body>
+    <body name="dough57" pos="-0.082355 -0.147193 0.426235" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough57_geom"/></body>
+    <body name="dough58" pos="-0.082464 -0.129825 0.426012" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough58_geom"/></body>
+    <body name="dough59" pos="-0.082827 -0.112488 0.426046" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough59_geom"/></body>
+    <body name="dough60" pos="-0.064313 -0.217531 0.426109" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough60_geom"/></body>
+    <body name="dough61" pos="-0.064958 -0.200223 0.426034" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough61_geom"/></body>
+    <body name="dough62" pos="-0.065164 -0.182563 0.426129" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough62_geom"/></body>
+    <body name="dough63" pos="-0.064713 -0.165009 0.426256" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough63_geom"/></body>
+    <body name="dough64" pos="-0.064967 -0.147553 0.426200" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough64_geom"/></body>
+    <body name="dough65" pos="-0.065081 -0.130046 0.426092" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough65_geom"/></body>
+    <body name="dough66" pos="-0.065325 -0.112498 0.426151" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough66_geom"/></body>
+    <body name="dough67" pos="-0.047013 -0.217841 0.426071" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough67_geom"/></body>
+    <body name="dough68" pos="-0.047392 -0.200453 0.426153" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough68_geom"/></body>
+    <body name="dough69" pos="-0.047455 -0.182828 0.426151" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough69_geom"/></body>
+    <body name="dough70" pos="-0.047187 -0.165267 0.426166" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough70_geom"/></body>
+    <body name="dough71" pos="-0.047395 -0.147656 0.426212" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough71_geom"/></body>
+    <body name="dough72" pos="-0.047406 -0.130086 0.426117" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough72_geom"/></body>
+    <body name="dough73" pos="-0.047845 -0.112518 0.426297" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough73_geom"/></body>
+    <body name="dough74" pos="-0.030136 -0.200330 0.426114" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough74_geom"/></body>
+    <body name="dough75" pos="-0.029932 -0.182870 0.426165" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough75_geom"/></body>
+    <body name="dough76" pos="-0.029770 -0.165468 0.426196" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough76_geom"/></body>
+    <body name="dough77" pos="-0.029425 -0.147866 0.426219" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough77_geom"/></body>
+    <body name="dough78" pos="-0.030030 -0.130413 0.426144" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough78_geom"/></body>
+    <body name="dough79" pos="-0.012650 -0.182092 0.426171" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough79_geom"/></body>
+    <body name="dough80" pos="-0.011495 -0.164717 0.426150" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough80_geom"/></body>
+    <body name="dough81" pos="-0.012040 -0.147443 0.425966" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough81_geom"/></body>
+    <body name="dough82" pos="-0.100012 -0.200293 0.443519" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough82_geom"/></body>
+    <body name="dough83" pos="-0.100604 -0.182199 0.443658" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough83_geom"/></body>
+    <body name="dough84" pos="-0.100546 -0.164815 0.443527" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough84_geom"/></body>
+    <body name="dough85" pos="-0.100260 -0.147259 0.443460" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough85_geom"/></body>
+    <body name="dough86" pos="-0.099632 -0.129847 0.443441" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough86_geom"/></body>
+    <body name="dough87" pos="-0.082590 -0.200169 0.443691" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough87_geom"/></body>
+    <body name="dough88" pos="-0.083251 -0.182958 0.443724" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough88_geom"/></body>
+    <body name="dough89" pos="-0.082808 -0.165509 0.443660" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough89_geom"/></body>
+    <body name="dough90" pos="-0.082703 -0.147747 0.443724" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough90_geom"/></body>
+    <body name="dough91" pos="-0.082372 -0.130233 0.443422" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough91_geom"/></body>
+    <body name="dough92" pos="-0.065111 -0.200203 0.443399" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough92_geom"/></body>
+    <body name="dough93" pos="-0.064568 -0.182723 0.443685" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough93_geom"/></body>
+    <body name="dough94" pos="-0.065343 -0.164602 0.443725" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough94_geom"/></body>
+    <body name="dough95" pos="-0.064940 -0.147022 0.443713" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough95_geom"/></body>
+    <body name="dough96" pos="-0.064925 -0.129520 0.443492" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough96_geom"/></body>
+    <body name="dough97" pos="-0.047694 -0.199830 0.443539" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough97_geom"/></body>
+    <body name="dough98" pos="-0.047100 -0.182501 0.443609" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough98_geom"/></body>
+    <body name="dough99" pos="-0.047832 -0.164618 0.443541" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough99_geom"/></body>
+    <body name="dough100" pos="-0.047208 -0.146700 0.443686" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough100_geom"/></body>
+    <body name="dough101" pos="-0.047559 -0.129320 0.443526" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough101_geom"/></body>
+    <body name="dough102" pos="-0.030226 -0.199922 0.443454" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough102_geom"/></body>
+    <body name="dough103" pos="-0.029661 -0.182552 0.443597" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough103_geom"/></body>
+    <body name="dough104" pos="-0.029505 -0.165124 0.443670" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough104_geom"/></body>
+    <body name="dough105" pos="-0.029886 -0.147743 0.443637" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough105_geom"/></body>
+    <body name="dough106" pos="-0.030249 -0.130350 0.443430" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough106_geom"/></body>
+    <body name="dough107" pos="-0.082261 -0.181864 0.461073" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough107_geom"/></body>
+    <body name="dough108" pos="-0.082991 -0.164560 0.461094" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough108_geom"/></body>
+    <body name="dough109" pos="-0.082389 -0.147357 0.461027" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough109_geom"/></body>
+    <body name="dough110" pos="-0.065014 -0.182559 0.461123" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough110_geom"/></body>
+    <body name="dough111" pos="-0.065352 -0.165039 0.461224" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough111_geom"/></body>
+    <body name="dough112" pos="-0.065089 -0.147534 0.461171" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough112_geom"/></body>
+    <body name="dough113" pos="-0.047623 -0.181724 0.460985" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough113_geom"/></body>
+    <body name="dough114" pos="-0.047524 -0.164437 0.460994" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough114_geom"/></body>
+    <body name="dough115" pos="-0.047882 -0.147098 0.460994" childclass="dough"><joint axis="1 0 0"/><joint axis="0 1 0"/><joint axis="0 0 1"/><geom name="dough115_geom"/></body>
+  </worldbody>
+  <include file="../robot/panda.xml"/>
+  <actuator>
+    <general name="cohesion0" body="dough0" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="cohesion1" body="dough1" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="cohesion2" body="dough2" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="cohesion3" body="dough3" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="cohesion4" body="dough4" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="cohesion5" body="dough5" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="cohesion6" body="dough6" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="cohesion7" body="dough7" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="cohesion8" body="dough8" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="cohesion9" body="dough9" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="cohesion10" body="dough10" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="cohesion11" body="dough11" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="cohesion12" body="dough12" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="cohesion13" body="dough13" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="cohesion14" body="dough14" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="cohesion15" body="dough15" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="cohesion16" body="dough16" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="cohesion17" body="dough17" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="cohesion18" body="dough18" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="cohesion19" body="dough19" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="cohesion20" body="dough20" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="cohesion21" body="dough21" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="cohesion22" body="dough22" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="cohesion23" body="dough23" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="cohesion24" body="dough24" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="cohesion25" body="dough25" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="cohesion26" body="dough26" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="cohesion27" body="dough27" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="cohesion28" body="dough28" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="cohesion29" body="dough29" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="cohesion30" body="dough30" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="cohesion31" body="dough31" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="cohesion32" body="dough32" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="cohesion33" body="dough33" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="cohesion34" body="dough34" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="cohesion35" body="dough35" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="cohesion36" body="dough36" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="cohesion37" body="dough37" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="cohesion38" body="dough38" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="cohesion39" body="dough39" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="cohesion40" body="dough40" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="cohesion41" body="dough41" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="cohesion42" body="dough42" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="cohesion43" body="dough43" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="cohesion44" body="dough44" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="cohesion45" body="dough45" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="cohesion46" body="dough46" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="cohesion47" body="dough47" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="cohesion48" body="dough48" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="cohesion49" body="dough49" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="cohesion50" body="dough50" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="cohesion51" body="dough51" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="cohesion52" body="dough52" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="cohesion53" body="dough53" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="cohesion54" body="dough54" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="cohesion55" body="dough55" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="cohesion56" body="dough56" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="cohesion57" body="dough57" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="cohesion58" body="dough58" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="cohesion59" body="dough59" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="cohesion60" body="dough60" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="cohesion61" body="dough61" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="cohesion62" body="dough62" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="cohesion63" body="dough63" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="cohesion64" body="dough64" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="cohesion65" body="dough65" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="cohesion66" body="dough66" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="cohesion67" body="dough67" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="cohesion68" body="dough68" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="cohesion69" body="dough69" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="cohesion70" body="dough70" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="cohesion71" body="dough71" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="cohesion72" body="dough72" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="cohesion73" body="dough73" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="cohesion74" body="dough74" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="cohesion75" body="dough75" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="cohesion76" body="dough76" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="cohesion77" body="dough77" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="cohesion78" body="dough78" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="cohesion79" body="dough79" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="cohesion80" body="dough80" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="cohesion81" body="dough81" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="cohesion82" body="dough82" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="cohesion83" body="dough83" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="cohesion84" body="dough84" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="cohesion85" body="dough85" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="cohesion86" body="dough86" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="cohesion87" body="dough87" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="cohesion88" body="dough88" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="cohesion89" body="dough89" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="cohesion90" body="dough90" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="cohesion91" body="dough91" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="cohesion92" body="dough92" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="cohesion93" body="dough93" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="cohesion94" body="dough94" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="cohesion95" body="dough95" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="cohesion96" body="dough96" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="cohesion97" body="dough97" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="cohesion98" body="dough98" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="cohesion99" body="dough99" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="cohesion100" body="dough100" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="cohesion101" body="dough101" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="cohesion102" body="dough102" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="cohesion103" body="dough103" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="cohesion104" body="dough104" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="cohesion105" body="dough105" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="cohesion106" body="dough106" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="cohesion107" body="dough107" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="cohesion108" body="dough108" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="cohesion109" body="dough109" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="cohesion110" body="dough110" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="cohesion111" body="dough111" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="cohesion112" body="dough112" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="cohesion113" body="dough113" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="cohesion114" body="dough114" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="cohesion115" body="dough115" gainprm="0" biastype="affine" biasprm="0.4 0 0"/>
+    <general name="stick_left_finger" body="left_finger" gainprm="0" biastype="affine" biasprm="0.6 0 0"/>
+    <general name="stick_right_finger" body="right_finger" gainprm="0" biastype="affine" biasprm="0.6 0 0"/>
+  </actuator>
+</mujoco>

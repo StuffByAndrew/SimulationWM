@@ -922,3 +922,66 @@ Scorer tests (`tests/test_bricks.py`, job `64933494`, 91 passed with the sandbox
 states of task configuration 1 count 0 (initial layout), 2 (first two seated) and 5 (all); a brick 1.5 mm high (resting on
 the studs), half a stud off, 1.2 mm off or moving is not counted; a spare brick on the baseplate is extra; the first-correct
 time and correct bricks per minute; the wave-39 pair diff; the A config through the controller with the bricks sentence.
+
+## Dough shaping (`panda_small/dough`, wave 40)
+
+Design, hypothesis, texts, history and evals card: [level-designs/dough-shaping-20261130.md](level-designs/dough-shaping-20261130.md).
+Two-phase runs: explore 3 h with three practice targets (resets), then task 1.5 h with one held-out target, no resets.
+Condition A practises shaping skills (minimal prompt, no reconstruction world); B builds a model of the dough (reconstruction
+world in both phases). Configs: `experiments/configs/wave40-20261130/w40-dough-{skills,model}-{1,2,3}.toml`.
+
+`experiments/validation/dough-scenes.py` has two steps. `--settle` (Slurm) records `experiments/validation/dough-settled.json`:
+the settled particles, the height-map volume and the IK joint targets of the probes. The plain run writes `scene.xml` and
+`manifest.toml` from it. All values and reasons are in the generator.
+
+- **Scene.** The unchanged Franka fixture on the `panda_small` table and pedestal. A marked 0.28 m square work area (visual
+  only) centred at (−0.065, −0.165), where the lump of dough starts. A fixed scraper blade (130 × 5 × 50 mm) at
+  (0.18, −0.33).
+- **Dough.** 116 spheres of 14.2 mm (3.24 g), each on three slide joints, settled for 10 s from a jittered lattice dome.
+  - Contacts: friction 1.15, condim 3, `priority = 1`, solref (0.004, 1), solimp (0.95, 0.99, 0.001), margin = gap = 1.7 mm.
+  - Solver: pyramidal cones, CG, `noslip_iterations = 10`.
+- **Cohesion and stickiness** are MuJoCo adhesion: body-transmission actuators with a constant bias force and no control
+  (`<general body=… gainprm="0" biastype="affine" biasprm="F 0 0"/>`).
+  - Each particle has 0.4 N, which makes the dough clay-like; each finger has 0.6 N.
+  - The force is shared among the body's contacts within the margin, and each pair is pulled together.
+  - Actions never drive these actuators (docs/protocol.md, "Other actuators").
+- **Private manifest.** `[dough]` holds the outcome geometry and the settled volume. Three `[[arm_probes]]` serve the
+  `dynamics` metric: press to 45% and lift; plough 2 mm above the table; press to 70% and lift.
+- **Camera.** Fixed, high on the far side, at (0.35, 0.25, 1.2) looking at (0.02, −0.2, 0.4). The movable camera avoids arm
+  occlusion.
+
+**Outcome** (`src/sim2sim/dough.py`; `python -m sim2sim.dough RUN_DIR`, compute node). The target is parsed from the run's
+own task statement, `{"cell_m": 0.04, "heights_m": 7 × 7}` over the work area. Every 1 s of the task phase's audited states,
+and at the last, the scorer measures:
+- **Coverage:** the dough is taken as a continuum over its particles. A point is covered when a centre lies within √2 radii,
+  and its height is that particle's top. A cell is occupied at ≥ 50% coverage.
+- **Shape match:** IoU over the target grid extended over the table, mean height error and `height_within_diameter`.
+- **Where the dough is:** fractions in the work area, elsewhere on the table, off the table, and carried. Carried dough is a
+  contact component touching only the robot, and it is left out of the height map.
+- **Over time:** best IoU and the time it was reached, most dough carried, scraper visits.
+
+**Targets.** The lump covers the central 3 × 3 cells. A "move" is that block two cells along an axis; a "split" is two 3 × 2
+blocks two and three cells either side along an axis.
+- Practice (the same in every run): move +x, split along x, move (+x +y).
+- Task, by seeded shuffle: run 1 move −x, run 2 move (−x +y), run 3 move −y.
+
+**Validation (Slurm).**
+
+Physics battery, sapphire `64940082`:
+- rest drift 0.34 mm in 30 s;
+- a press to 45% leaves a dent that holds for 30 s;
+- a plough slides the whole lump 8.6 cm;
+- split and re-merge: [75, 23, …] → [109, …];
+- 60 strokes leave 4–5 masses and ≤ 12 crumbs;
+- 2–4 particles are carried per lift, and the scraper protocol takes 2 → 1;
+- transient overlaps up to 27.8 mm;
+- 1.7–2.0 ms per tick on a shared node;
+- 25.9 KB of audit state per tick.
+
+Scripted feasibility and recovery, sapphire `64987627` (table in the design note).
+
+Tests:
+- `tests/test_dough.py`, 8 passed (srun test): the scorer on scripted states; the actuator rule; the wave-40 pair diff; a
+  recorded two-phase run through the controller scored by `analyse`.
+- OCI first requests of pair 1, `64984658`.
+- Full OCI suite plus test_dough, test_sandbox_agent and test_phases on `trusted-image-isolated-finite.json`, job `64988382`: 58 passed, 1 skipped (the tools-image test, not opted in).

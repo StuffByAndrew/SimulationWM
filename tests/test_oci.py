@@ -1307,3 +1307,20 @@ class MinimalPromptOCITests(unittest.TestCase):
         self.assertTrue([event for event in events if event.get("kind") == "public_fixture"])
         for arm in ("A", "B"):
             (out / f"first-request-{arm}.json").write_text((out / arm / "first-request.json").read_text())
+
+    def test_wave40_dough_first_requests(self):
+        """The prepared wave-40 pair 1 end to end (scripted_run), as wave 39: A the minimal system prompt with only the dough
+        sentence changed, no fixture, channel works; B the lock-step phases prompt with the fixture. Saves both first requests
+        for review as experiments/validation/dough-prompt/first-request-{A,B}.json."""
+        agent, root = self.agent(), Path(__file__).resolve().parents[1]
+        out = root / "experiments/validation/dough-prompt"
+        first, seen, events, private = self.scripted_run("experiments/configs/wave40-20261130/w40-dough-skills-1.toml", "w40-dough-skills-1-oci", out / "A")
+        dough = agent.SYSTEM_MINIMAL.replace("balls on it", private["harness"]["scene"]).replace("throwing the balls to targets", private["harness"]["goal"])
+        self.assertNotEqual(dough, agent.SYSTEM_MINIMAL)
+        self.assert_minimal(agent, first, seen, events, dough, private["task"])
+        first, seen, events, _ = self.scripted_run("experiments/configs/wave40-20261130/w40-dough-model-1.toml", "w40-dough-model-1-oci", out / "B")
+        self.assertEqual(first["messages"][0]["content"], agent.SYSTEM_PHASES % agent.PHASES_WORLDS["lockstep"])
+        self.assertIn("load_reconstruction", [tool["name"] for tool in first["tools"]])
+        self.assertTrue([event for event in events if event.get("kind") == "public_fixture"])
+        for arm in ("A", "B"):
+            (out / f"first-request-{arm}.json").write_text((out / arm / "first-request.json").read_text())

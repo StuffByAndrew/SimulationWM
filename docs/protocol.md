@@ -706,6 +706,14 @@ joint/control bounds and charges every executed tick across both worlds.
 cumulative ticks. Candidate scenes use the same arm action. The client exposes
 `Client.arm_target(joint_targets, gripper_width_m, ticks, world=...)`.
 
+**Other actuators (scene actuators).** Robot actions drive only the robot fixture's actuators. Any other actuator in a
+scene (reference or candidate) is never driven: its control is 0 at load, after every action, after `reset` and at the
+two-phase task-phase restart (MuJoCo's `mj_resetData` zeroes `ctrl`; the simulation sets only the robot's controls; keyframes
+are not applied). A scene that needs a constant actuator force writes it as a bias, which needs no control: for example
+`<general body="..." gainprm="0" biastype="affine" biasprm="F 0 0"/>` is a constant-force body-transmission (adhesion)
+actuator. The dough level uses exactly this (docs/environments.md, "Dough shaping"); no existing scene has other
+actuators, so this rule changes nothing for them.
+
 `observation.proprioception` contains `joint_positions_rad[7]`,
 `joint_velocities_rad_s[7]`, `actuator_effort_nm[7]`,
 `finger_positions_m[2]`, `finger_velocities_m_s[2]`, `gripper_width_m` and

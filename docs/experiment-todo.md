@@ -127,6 +127,48 @@ with the results once the runs finish.
   place within about 0.6–1.2 mm); MuJoCo's mass-scaled contact softness makes brick-on-brick clutch about half the
   brick-on-baseplate clutch; the re-grip of a seated 2x2 or 1x2 pulls it partly off.
 
+## Wave 40 dough shaping (user, 2026-11-30): READY TO LAUNCH after the user reviews the first requests; builder reports
+- **Level:** `panda_small/dough`, clay-like sticky dough: 116 particles with constant-force adhesion actuators. Design,
+  history, texts and evals card: [level-designs/dough-shaping-20261130.md](level-designs/dough-shaping-20261130.md);
+  docs/environments.md "Dough shaping".
+- **Validation:**
+  - physics battery: sapphire `64940082`, reproduced in `64987627`;
+  - scripted feasibility and recovery: `64987627`. On every shape the start IoU is ≤ 0.2 and the scripted IoU is ≥ 0.64.
+    Recovering from a deliberate mistake costs 95 s of scene time and leaves 0.35 IoU of the 0.69 lost;
+  - OCI and focused tests: `64988382`, 58 passed and 1 skipped (the tools-image test, not opted in); after removing the
+    sticking hint from B (*coordinator*), `64994773`: test_dough plus the wave-40 first-request OCI test, 9 passed;
+  - `--prepare-only` smoke of all six configs: `64992136`, prepared.
+- **Known limits:** transient particle overlaps up to 2.8 cm when the arm squeezes dough against the table;
+  stickiness is only 2–4 particles per lift; simulation runs at 1.6–1.9 ms per 2 ms tick on a busy node.
+- [ ] **User review first:** `experiments/validation/dough-prompt/first-request-{A,B}.json`, from OCI `64988382`.
+- [ ] **Launch** 6 two-phase runs on image record `experiments/images/trusted-image-isolated-finite.json`. No dough-specific
+  image change; the scorer runs on the host.
+  - Setup: explore 3 h + task 1.5 h = 4.5 h wall, lock-step, Franka, RGB-D, movable camera, `[tools] channel` in both arms,
+    gemini-4-neon on `GEMINI_API_KEY_BYCOST` (pool `gemini-bycost`), provider and budget holds, 64 GiB audit.
+  - Configs: `experiments/configs/wave40-20261130/w40-dough-{skills,model}-{1,2,3}.toml`; run IDs
+    `<config stem>-20261130-001`.
+  - Arms: A-k is skills (minimal prompt with the dough sentence, no reconstruction world, no metrics). B-k is world model
+    (phases prompt, reconstruction world in both phases, dynamics/chamfer/COM, the dough model constraints). They share task
+    target k; run each pair in one allocation.
+  - Place runs on netscratch (lab is at its cap). Expect about 26 KB of audit state per tick, one blob file per tick until
+    compaction.
+
+  ```sh
+  export SIM2SIM_EXPERIMENTS_ROOT=/n/netscratch/qianqian_lab/Lab/aejxie/sim2sim-experiments
+  export SIM2SIM_TRUSTED_IMAGE_RECORD=$PWD/experiments/images/trusted-image-isolated-finite.json
+  sbatch -p sapphire -c 2 --mem 4G -t 0:30:00 --wrap 'for c in experiments/configs/wave40-20261130/*.toml; do .venv/bin/python -m sim2sim.cli experiment $c --id $(basename $c .toml)-20261130-001 --prepare-only --root $SIM2SIM_EXPERIMENTS_ROOT || exit 1; done'
+  for k in 1 2 3; do sbatch -p sapphire -t 3-00:00:00 --export=ALL scripts/experiment-strict.slurm w40-dough-skills-$k-20261130-001 w40-dough-model-$k-20261130-001; done
+  ```
+- [ ] **Watch** in the first runs:
+  - simulation speed and audit growth;
+  - `begin_task` vs the explore deadline;
+  - whether agents find the work-area frame from the calibration, push in small bites or cut the lump, and use the
+    scraper;
+  - B's submissions and whether it plans before each task-phase motion.
+- [ ] **Outcome** after the runs: `sbatch -p sapphire -c 2 --mem 8G -t 2:00:00 --wrap 'PYTHONPATH=src .venv/bin/python -m
+  sim2sim.dough $SIM2SIM_EXPERIMENTS_ROOT/runs/w40-dough-*-20261130-001'`.
+  - Report IoU raw and normalised, (IoU − start) / (scripted − start), with the per-shape values in the design note.
+
 ## Wave 35 basket throw (user, 2026-11-29): RUN AND SCORED; builder reports
 - Level `panda_small/throw_basket` (check job `64645331` PASS), design, texts, seeds and evals card:
   [level-designs/throw-basket-20261129.md](level-designs/throw-basket-20261129.md), docs/environments.md "Basket throw".

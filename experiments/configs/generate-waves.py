@@ -994,13 +994,23 @@ print(_out.name, sorted(p.name for p in _out.glob("*.toml")))
 # Both: the controller channel only (no sequence), Franka, lock-step, RGB-D, movable camera, joint efforts, gemini-4-neon on
 # the second key (BYCOST), provider holds. A-k and B-k share task configuration k (bricks-scenes.py task_seeds()). Never state
 # the stud pitch or brick dimensions in the texts.
-import importlib.util as _ilu
-import json as _json
-import sys as _sys
-_sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
-_spec = _ilu.spec_from_file_location("bricks_scenes", Path(__file__).resolve().parents[1] / "validation/bricks-scenes.py")
-BRICKS = _ilu.module_from_spec(_spec)
-_spec.loader.exec_module(BRICKS)
+_json = __import__("json")
+
+
+def validation_module(name):
+    """A level generator under experiments/validation, loaded as a module. Loaded inside a function and bound by plain
+    assignments, so the dashboard (sim2sim.dashboard._assignments, which runs only top-level assignments and function
+    definitions) can evaluate the texts that use it."""
+    import importlib.util
+    import sys
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
+    spec = importlib.util.spec_from_file_location(name.replace("-", "_").removesuffix(".py"), Path(__file__).resolve().parents[1] / "validation" / name)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+BRICKS = validation_module("bricks-scenes.py")
 BRICK_SEEDS = BRICKS.task_seeds()
 assert BRICK_SEEDS == [797703, 145903, 612433], BRICK_SEEDS
 
@@ -1052,4 +1062,63 @@ out = Path(__file__).parent / "wave39-20261130"
 out.mkdir(exist_ok=True)
 for run_id, (env, factor, overrides) in RUNS_W39.items():
     (out / f"{run_id}.toml").write_text(config("Wave 39", BYCOST["pool"], BYCOST["cost"], env, factor, overrides))
+print(out.name, sorted(p.name for p in out.glob("*.toml")))
+# Wave 40 (user, 2026-11-30): dough shaping (environments/panda_small/dough; docs/level-designs/dough-shaping-20261130.md),
+# skills (A) vs world model (B), with the wave 39 conditions: A the minimal prompt with the dough sentence, no reconstruction
+# world, no metrics or model constraints; B the phases prompt, the reconstruction world in both phases, the dynamics probes,
+# chamfer and COM, and the dough model constraints (they state the public scene-actuator rule). Both: the controller channel
+# only, Franka, lock-step, RGB-D, movable camera, joint efforts, gemini-4-neon on BYCOST, provider holds, a 64 GiB audit (about
+# 26 KB of state per tick). The three practice targets in both explore statements; run k's task target is dough-scenes.py
+# task_shapes()[k - 1] in both arms. Never state dough properties in the texts; the task statement holds exactly one JSON
+# object (sim2sim.dough.parse_target), so the practice targets are written with brackets.
+DOUGH = validation_module("dough-scenes.py")
+DOUGH_SHAPES = DOUGH.shapes(_json.loads((Path(__file__).resolve().parents[1] / "validation/dough-settled.json").read_text())["volume_m3"])
+DOUGH_FRAME = ("A target gives cell_m, a cell size c in metres, and heights_m, a grid H of wanted dough heights in metres above the "
+               "table top: H[i][j] is the height over the square cell spanning x from x0 + j*c to x0 + (j + 1)*c and y from y0 + i*c "
+               "to y0 + (i + 1)*c, where (x0, y0) is the corner of the marked work area with the smallest x and y in the frame of the "
+               "camera calibration; 0 means no dough there.")
+DOUGH_PRACTICE = " Practice targets: " + " ".join(
+    f"({k}) cell_m = {s['cell_m']}, heights_m = {_json.dumps(s['heights_m'], separators=(', ', ': '))}" for k, s in enumerate(DOUGH_SHAPES["practice"], 1))
+DOUGH_SKILLS_EXPLORE = ("Develop skills for shaping the dough: programs that press, push and split it into a target shape on the marked "
+                        "work area. Practise on the targets below. Later in this session you will be given a new target; the scene will "
+                        "then restart from its initial lump and can no longer be reset, so make your skills reliable. Use the permitted "
+                        "observations and interactions to build and test them; you may reset the scene in this phase. Call begin_task "
+                        "when your skills are ready. " + DOUGH_FRAME + DOUGH_PRACTICE)
+DOUGH_MODEL_EXPLORE = ("Reconstruct the observed scene and its physical behavior as a self-contained MuJoCo scene.xml project, using the "
+                       "permitted observations and interactions: load your candidate into the reconstruction world, run the same "
+                       "experiments in both worlds, compare quantitatively, refine, and submit your reconstruction whenever it improves. "
+                       "Only submitted reconstructions are evaluated, by hidden tests from unobserved viewpoints and under interactions "
+                       "you have not tried. Later in this session you will be given a target shape for the dough and will have to shape "
+                       "it with the robot without resets, planning each motion in your reconstruction, so make sure your reconstruction "
+                       "predicts how the dough responds to pressing, pushing and splitting. "
+                       "Targets of the kind you will get are below. You may reset the world in this phase. Call begin_task when you "
+                       "believe nothing about your reconstruction differs from the reference world. " + DOUGH_FRAME + DOUGH_PRACTICE)
+DOUGH_SKILLS_TASK = ("The scene has restarted from its initial lump. Use your skills to shape the dough into this target on the marked "
+                     "work area: {target} " + DOUGH_FRAME + " Resets are no longer available. Call finish when the dough matches the "
+                     "target as well as you can make it.")
+DOUGH_MODEL_TASK = ("The scene has restarted from its initial lump. Shape the dough into this target on the marked work area: {target} "
+                    + DOUGH_FRAME + " Plan each motion in your reconstruction world first, and execute it in the reference world only "
+                    "once your reconstruction predicts that it brings the dough closer to the target. Resets are no longer available. "
+                    "Call finish when the dough matches the target as well as you can make it.")
+DOUGH_SCENE = {"scene": "a lump of dough on it", "goal": "shaping the dough into target shapes"}
+DOUGH_CONSTRAINTS = ["Model the dough with standard MuJoCo bodies, joints, geoms, actuators and contact parameters; preserve the provided "
+                     "Panda robot fixture unchanged. Robot actions set only the robot fixture's actuator controls; any other actuator "
+                     "in your scene keeps zero control.", CONSTRAINTS[1]]
+DOUGH_W40 = {**NEON, **BYCOST, "wall": 16200, "hold": 129600, "audit": 68719476736, "vision": True, "depth": True, "movecam": True,
+             "tools": ("channel",), "eval_timeout": 900}
+RUNS_W40 = {f"w40-dough-{arm}-{k}": ("panda_small/dough", f"dough shaping, {label}; pair {k}; gemini-4-neon",
+                                    {**DOUGH_W40, **o, "phases": {"explore": 10800, "task": 5400, "resets": False, "reconstruction": reconstruction,
+                                                                  "statement": statement.format(target=_json.dumps(spec, separators=(", ", ": ")))}})
+            for k, spec in enumerate(DOUGH_SHAPES["task"], 1)
+            for arm, label, o, statement, reconstruction in (
+                ("skills", "A code skills, minimal prompt, no reconstruction world",
+                 {"harness": "minimal", "harness_text": DOUGH_SCENE, "noreconstruction": True, "constraints": [], "metrics": [], "extra": "",
+                  "task": DOUGH_SKILLS_EXPLORE}, DOUGH_SKILLS_TASK, False),
+                ("model", "B world model, reconstruction world in both phases",
+                 {"metrics": ["dynamics", "chamfer", "center_of_mass"], "extra": RECON, "constraints": DOUGH_CONSTRAINTS,
+                  "task": DOUGH_MODEL_EXPLORE}, DOUGH_MODEL_TASK, True))}
+out = Path(__file__).parent / "wave40-20261130"
+out.mkdir(exist_ok=True)
+for run_id, (env, factor, overrides) in RUNS_W40.items():
+    (out / f"{run_id}.toml").write_text(config("Wave 40", BYCOST["pool"], BYCOST["cost"], env, factor, overrides))
 print(out.name, sorted(p.name for p in out.glob("*.toml")))
