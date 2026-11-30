@@ -95,7 +95,7 @@ with the results once the runs finish.
   assemble `64932361`, probes `64932362`, physics `64933078` (all PASS), margins `64933469`; pytest `64933494` (91 passed).
   (The request said wave 38; that name is the CLM-context batch.)
 - [ ] **User review first:** `experiments/validation/bricks-prompt/first-request-{A,B}.json` (system prompt, first user
-  message, tools array of A-1 and B-1, from the OCI test OCI_JOB).
+  message, tools array of A-1 and B-1, from the OCI test `64935030`: 17 passed, 1 skipped = the tools-image test; the wave-37 minimal test passed on this image).
 - [ ] **Launch** 6 two-phase runs (explore 3 h + task 1.5 h = 4.5 h wall, lock-step, Franka, RGB-D, movable camera,
   `[tools] channel` in both arms, gemini-4-neon on `GEMINI_API_KEY_BYCOST`, pool `gemini-bycost`, provider and budget holds):
   configs `experiments/configs/wave39-20261130/w39-bricks-{skills,model}-{1,2,3}.toml`, run IDs `<config stem>-20261130-001`.
