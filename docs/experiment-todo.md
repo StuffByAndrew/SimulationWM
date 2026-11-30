@@ -83,8 +83,9 @@ with the results once the runs finish.
 - [ ] **Wave 39 (toy bricks, two-phase skills vs model):** outcome JSON `experiments/validation/w39-bricks/bricks-outcomes-20261130.jsonl`
   (sapphire 64977579). Primary: fraction of target bricks correct. Also: complete, extra bricks, time to first correct brick,
   bricks per task minute. Caveats: placement tolerance is about 0.3–1.2 mm from 320×240 RGB-D; brick-on-brick clutch is about
-  half of brick-on-baseplate (a MuJoCo artefact); no plates. skills-2 ended 636 s early when the agent's own code sent NaN
-  (see the 2026-11-30 log entry).
+  half of brick-on-baseplate (a MuJoCo artefact); no plates. skills-2 -001 ended 636 s early when the agent's own code sent
+  NaN: superseded as an infrastructure failure by `w39-bricks-skills-2-20261130-002` (sapphire 64988136). Use -002 for
+  that cell; the outcomes file is updated when it finishes.
 - [ ] **Wave 37 (minimal harness, w36 skills arm rerun):** outcome JSON `experiments/validation/w37-throw/throw-outcomes-20261129.jsonl`
   (sapphire 64880151): 1/10, 10/10 and 9/10 in basket for seeds 1–3. Compare with w36 skills-k and model-k on the same seed,
   and report each run's local-simulation share of the run clock. It is a harness-framing contrast (prompt plus tool), not a

@@ -6,6 +6,19 @@ details (batch JSON, reports) rather than copying them; never put private scores
 source values or parameter descriptions where an agent could read them. "Budget
 used" = native wall time ÷ wall limit. How to run experiments: [experiments.md](experiments.md).
 
+## 2026-11-30 — NaN client fix merged; w39-bricks-skills-2 rerun as -002 (infrastructure failure)
+- **Fix** (builder 4aeceab, fast-forward merged):
+  - `client.py` serialises with `allow_nan=False` in both writers, and `sequence` reports a ValueError as a rejected step.
+  - A NaN in agent code now raises inside the agent's script instead of reaching the controller and ending the run.
+  - New image record `trusted-image-isolated-finite.json` (agent 1cf26d9e919a, evaluator cfe73bde4a9e; tests 64981639,
+    OCI 64981641 passed). It supersedes the -bricks and -minimal records for all new launches; prompts are byte-identical.
+- **Rerun:** `w39-bricks-skills-2-20261130-002`, sapphire 64988136, same config with only the image record changed, BYCOST,
+  netscratch. The prepared source is identical to -001.
+  - -001 is **superseded** as an infrastructure failure (the harness flaw ended the run, not the agent's choice). Its run
+    directory and audit are kept for the record; it ended at 0/4. Analyses use -002 for that cell.
+  - The other five w39 runs stand: the fix only changes behaviour for requests holding a non-finite number, which none of
+    them sent.
+
 ## 2026-11-30 — Wave 39 bricks finished and scored; wave 38 CLM arm (-002) finished
 - **Wave 38 CLM arm** (`w38-*-clm-20261130-002`): all 3 completed. Tetra: 231 min, 4 submissions; marble: 232 min, 2;
   latch-out: 236 min, 4. The harness engineer owns the summary-vs-CLM analysis.
