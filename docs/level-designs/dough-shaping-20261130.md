@@ -166,6 +166,14 @@ motion in your reconstruction world first". B's model constraint states the cont
     and is used before each motion;
   - how agents notice and clean stuck dough;
   - task-phase mistakes and their recovery.
+- **Post hoc secondaries (added 2026-11-30 after wave 40 ran; label them as post hoc):** the primary is coarse (one 4 cm cell
+  moves it by about 0.1, so runs tie) and lenient (a thin smear occupies a cell; lost dough is not penalised; w40 skills-2 lost
+  53% off the table at IoU 0.556). `point_iou` repeats the IoU over the 5 x 5 sample points of each cell; `volume_iou` is the
+  height-map overlap sum(min(h, target)) / sum(max(h, target)) over those points. Wave 40 rescored with them: rescore job
+  `65068956` (scorer tests 8 passed), `experiments/validation/w40-dough/dough-outcomes-20261130-secondaries.jsonl`.
+- **Wave 40 observation:** IoU is not monotone in the task phase. w40 model-2 slid the whole lump onto the target in 0.25 s of
+  scene time (IoU 0.06 → 1.0 by t = 0.85 s), then kept acting and ended at 0.455; best_iou (1.0) is real, not a sampling
+  artefact (per-tick trace, job `65068595`). The scripted values are therefore feasibility points, not ceilings.
 - **Run checking:** dashboard action timeline and video; task-phase states through the scorer (IoU over time).
 - **Limitations:** the scripted program reads private state; stickiness at 0.6 N is a few particles per lift; strokes cut
   the clay into a few masses; transient overlaps when squeezed (above).

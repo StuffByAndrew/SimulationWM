@@ -44,7 +44,8 @@ def test_extended_grid_covers_the_table_with_the_target_inside():
 
 
 def test_heights_of_one_sphere():
-    h, cover = dough.heights([(X0 + CELL / 2, Y0 + CELL / 2, TOP + R)], R, TOP, (X0, Y0), CELL, (10, 10))
+    h, cover, at_points = dough.heights([(X0 + CELL / 2, Y0 + CELL / 2, TOP + R)], R, TOP, (X0, Y0), CELL, (10, 10))
+    assert at_points.shape == (10 * dough.SAMPLES, 10 * dough.SAMPLES) and np.isclose(at_points[:dough.SAMPLES, :dough.SAMPLES].mean(), h[0, 0])
     assert h[0, 0] > 0 and h[1:].max() == 0 and h[:, 1:].max() == 0
     assert np.isclose(h.max(), h[0, 0]) and h[0, 0] < 2 * R and 0 < cover[0, 0] < 1
 
@@ -52,10 +53,14 @@ def test_heights_of_one_sphere():
 def test_measure_perfect_partial_and_misplaced():
     cells = [(i, j) for i in range(3, 7) for j in range(2, 8)]
     points = layer(cells, layers=2)
-    h, _ = dough.heights(points, R, TOP, (X0, Y0), CELL, (10, 10))
+    h, _, _ = dough.heights(points, R, TOP, (X0, Y0), CELL, (10, 10))
     goal = target(cells, float(h[4, 4]))
     perfect = dough.measure(points, np.zeros(len(points), bool), TABLE, CELL, goal)
     assert perfect["iou"] == 1 and perfect["height_error_m"] < .001 and perfect["work_area"] == 1 and perfect["height_within_diameter"] == 1
+    assert perfect["point_iou"] > .8 and perfect["volume_iou"] > .8, perfect
+    # A one-layer smear over the target cells occupies every cell (iou 1) but has about half the wanted volume.
+    smear = dough.measure(layer(cells, 1), np.zeros(len(layer(cells, 1)), bool), TABLE, CELL, goal)
+    assert smear["iou"] == 1 and smear["volume_iou"] < .7 * perfect["volume_iou"], smear
     half = dough.measure(points, np.arange(len(points)) % 2 == 0, TABLE, CELL, goal)  # half the particles carried
     assert half["gripper"] == .5 and half["work_area"] == .5
     left = [c for c in cells if c[1] < 5]
@@ -64,7 +69,7 @@ def test_measure_perfect_partial_and_misplaced():
     assert part["height_within_diameter"] == (.5 if h[4, 4] > 2 * R else 1.)
     moved = points + (.25, 0, 0)  # the same shape on the table beside the work area
     away = dough.measure(moved, np.zeros(len(points), bool), TABLE, CELL, goal)
-    assert away["iou"] == 0 and away["table"] == 1 and away["work_area"] == 0
+    assert away["iou"] == 0 and away["point_iou"] == 0 and away["volume_iou"] == 0 and away["table"] == 1 and away["work_area"] == 0
     fallen = points.copy()
     fallen[:10] = (.5, 0, .05)
     assert dough.measure(fallen, np.zeros(len(points), bool), TABLE, CELL, goal)["off_table"] == 10 / len(points)

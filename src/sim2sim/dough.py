@@ -9,7 +9,11 @@ Measures of one reference state, on the target grid extended by whole cells over
 - cell height: the mean, over SAMPLES x SAMPLES points of the cell, of the dough height there: the top of the highest particle
   whose centre is within COVER radii horizontally (0 where none is); a cell is occupied when at least FILLED of its points
   are covered;
-- `iou`: occupied cells vs the target's nonzero cells (dough anywhere on the table counts);
+- `iou`: occupied cells vs the target's nonzero cells (dough anywhere on the table counts); the pre-registered primary. On the
+  4 cm grid one cell moves it by about 0.1, and a thin smear occupies a cell as fully as the wanted height does;
+- secondaries added after wave 40 ran (2026-11-30, for those two limits; report them as post hoc): `point_iou`, the same IoU
+  over the SAMPLES x SAMPLES points of every cell (covered vs inside a target cell), and `volume_iou`, the height-map overlap
+  sum(min(h, target)) / sum(max(h, target)) over those points, which a smear or lost dough lowers;
 - `height_error_m`: mean |cell height - target height| over the union of occupied and target cells; `height_within_diameter`:
   the fraction of those cells within one particle diameter of the target height (the resolution the dough allows);
 - mass fractions (equal particles): `work_area` (centre over the marked square), `table` (elsewhere on the table), `off_table`
@@ -67,7 +71,7 @@ def heights(points, radius, top, origin, cell, shape):
         d2 = (ys[i0:i1, None] - y) ** 2 + (xs[None, j0:j1] - x) ** 2
         h[i0:i1, j0:j1] = np.maximum(h[i0:i1, j0:j1], np.where(d2 <= reach ** 2, z + radius - top, 0))
     blocks = h.reshape(rows, SAMPLES, cols, SAMPLES)
-    return blocks.mean((1, 3)), (blocks > 0).mean((1, 3))
+    return blocks.mean((1, 3)), (blocks > 0).mean((1, 3)), h
 
 
 def measure(points, carried, table, cell, target):
@@ -79,13 +83,16 @@ def measure(points, carried, table, cell, target):
     on_table = (tx0 <= x) & (x <= tx1) & (ty0 <= y) & (y <= ty1) & (z >= top)
     in_area = on_table & (np.abs(x - cx) <= half) & (np.abs(y - cy) <= half)
     origin, shape, (bi, bj) = grid(table, cell, target.shape)
-    h, cover = heights(points[on_table & ~carried], r, top, origin, cell, shape)
+    h, cover, at_points = heights(points[on_table & ~carried], r, top, origin, cell, shape)
     goal = np.zeros(shape)
     goal[bi:bi + target.shape[0], bj:bj + target.shape[1]] = target
     occupied, wanted = cover >= FILLED, goal > 0
     union = occupied | wanted
+    goal_points = np.repeat(np.repeat(goal, SAMPLES, 0), SAMPLES, 1)
     n = len(points)
     return {"iou": float((occupied & wanted).sum() / union.sum()),
+            "point_iou": float(((at_points > 0) & (goal_points > 0)).sum() / ((at_points > 0) | (goal_points > 0)).sum()),
+            "volume_iou": float(np.minimum(at_points, goal_points).sum() / np.maximum(at_points, goal_points).sum()),
             "height_error_m": float(np.abs(h - goal)[union].mean()),
             "height_within_diameter": float((np.abs(h - goal)[union] <= 2 * r).mean()),
             "work_area": float((in_area & ~carried).sum() / n), "table": float((on_table & ~in_area & ~carried).sum() / n),
