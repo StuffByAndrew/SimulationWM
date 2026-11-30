@@ -1,0 +1,216 @@
+<title>Gemini 4 vs Astra</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&family=Space+Grotesk:wght@500;600&display=swap">
+<style>
+/* Layout: one reading column of level sections; each level pairs an error-vs-minutes and an error-vs-tokens panel above its matched table. */
+:root {
+  --bg: #fcfcfb; --panel: #f4f4f1; --fg: #0b0b0b; --fg2: #52514e; --fg3: #8a8984; --rule: #e2e1dc; --grid: #ecebe6;
+  --astra: #2a78d6; --neon: #eb6834; --hydrogen: #1baf7a; --good: #1f7a3a; --bad: #b3261e;
+  --display: "Space Grotesk", "IBM Plex Sans", system-ui, sans-serif; --body: "IBM Plex Sans", system-ui, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #1a1a19; --panel: #222220; --fg: #f0efec; --fg2: #c3c2b7; --fg3: #8f8e86; --rule: #34332f; --grid: #2b2a27;
+  --astra: #3987e5; --neon: #d95926; --hydrogen: #199e70; --good: #5fbf7a; --bad: #ef8a80; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #1a1a19; --panel: #222220; --fg: #f0efec; --fg2: #c3c2b7; --fg3: #8f8e86; --rule: #34332f; --grid: #2b2a27;
+  --astra: #3987e5; --neon: #d95926; --hydrogen: #199e70; --good: #5fbf7a; --bad: #ef8a80; color-scheme: dark }
+body { background: var(--bg); color: var(--fg); font: 15px/1.55 var(--body); }
+main { max-width: 1080px; margin: 0 auto; padding-block: 40px 64px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+h1, h2, h3 { font-family: var(--display); text-wrap: balance; margin: 0; }
+h1 { font-size: 2rem; font-weight: 600; letter-spacing: -0.01em; }
+h2 { font-size: 1.35rem; font-weight: 600; margin-top: 56px; padding-top: 20px; border-top: 1px solid var(--rule); }
+h3 { font-size: 1rem; font-weight: 500; color: var(--fg2); }
+p, li { max-width: 72ch; }
+.lede { color: var(--fg2); font-size: 1.02rem; margin-top: 8px; }
+.eyebrow { font: 500 0.72rem var(--mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--fg3); }
+.legend { display: flex; flex-wrap: wrap; gap: 8px 20px; margin: 18px 0 6px; font-size: 0.88rem; color: var(--fg2); }
+.legend span { display: inline-flex; align-items: center; gap: 8px; }
+.sw { width: 22px; height: 0; border-top: 2px solid; display: inline-block; }
+.sw.dash { border-top-style: dashed; }
+.findings { display: grid; gap: 10px; margin-top: 20px; padding: 0; list-style: none; }
+.findings li { padding-left: 14px; border-left: 2px solid var(--rule); }
+.panels { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; margin-top: 14px; }
+.panel { background: var(--panel); border-radius: 6px; padding: 12px 12px 6px; min-width: 0; }
+.panel svg { width: 100%; height: auto; display: block; overflow: visible; }
+.panel .cap { font-size: 0.8rem; color: var(--fg2); margin: 0 0 4px 4px; }
+svg text { fill: var(--fg3); font: 10.5px var(--mono); }
+.tablewrap { overflow-x: auto; margin-top: 14px; }
+table { border-collapse: collapse; font-size: 0.84rem; min-width: 100%; }
+th, td { text-align: right; padding: 6px 10px; border-bottom: 1px solid var(--rule); white-space: nowrap; font-variant-numeric: tabular-nums; }
+th { font-weight: 500; color: var(--fg2); font-size: 0.76rem; }
+th:first-child, td:first-child, th.l, td.l { text-align: left; }
+td .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 8px; vertical-align: 1px; }
+.delta-good { color: var(--good); } .delta-bad { color: var(--bad); }
+.pill { font: 500 0.7rem var(--mono); padding: 1px 6px; border-radius: 3px; border: 1px solid var(--rule); color: var(--fg2); margin-left: 6px; }
+.note { font-size: 0.84rem; color: var(--fg2); }
+dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 18px; font-size: 0.9rem; }
+dt { font-weight: 500; } dd { margin: 0; color: var(--fg2); max-width: 72ch; }
+#tip { position: fixed; pointer-events: none; background: var(--fg); color: var(--bg); font: 12px/1.4 var(--mono); padding: 6px 8px; border-radius: 4px; max-width: 280px; z-index: 20; }
+@media (max-width: 520px) { h1 { font-size: 1.6rem; } dl { grid-template-columns: 1fr; } }
+</style>
+
+<main>
+  <div class="eyebrow">sim2sim · strict sandbox · model comparison</div>
+  <h1>Gemini 4 vs Astra</h1>
+  <p class="lede" id="lede"></p>
+  <div class="legend" id="legend"></div>
+  <ul class="findings" id="findings"></ul>
+  <div id="levels"></div>
+
+  <h2>What the agents did, and what got in their way</h2>
+  <p class="note">Per run: model calls, replies that ended without a usable answer (Gemini <code>MALFORMED_FUNCTION_CALL</code> /
+    <code>MALFORMED_RESPONSE</code>; any model hitting the 16,384-token output limit), calls that hit the 300 s provider timeout and
+    reached the agent, and provider outage time held outside the run (second Gemini set only).</p>
+  <div class="tablewrap"><table id="behaviour"></table></div>
+
+  <h2>Where the run clock went</h2>
+  <p id="timelede"></p>
+  <div class="legend" id="timelegend"></div>
+  <div class="panel"><svg id="timebars" role="img" aria-label="Run clock of each run by what the agent was doing"></svg></div>
+  <p class="note">Measured on the controller's audit clock, which serves one request at a time: every controller call counts for its own
+    category (each step of a batched sequence in the world it ran in), and the time between calls is the agent's container running the
+    tools of the model's latest reply, split evenly between that reply's bash commands. A command counts as running its own simulation
+    when its script (with the scripts it runs and the helpers they import) uses MuJoCo. Provider outages held outside the run clock are
+    not included; background processes left running while the model thinks count as model thinking. Hover a bar for minutes.</p>
+
+  <h2>Setup</h2>
+  <dl id="glossary"></dl>
+</main>
+<div id="tip" hidden></div>
+
+<script>
+const DATA = __DATA__;
+const META = __META__;
+const TIME = __TIME__;  // run-clock categories: [key, plain name, definition] (build-results-report.py)
+const COLOR = {"gpt-6-astra": "var(--astra)", "gemini-4-neon": "var(--neon)", "gemini-4-hydrogen": "var(--hydrogen)"};
+const NAME = {"gpt-6-astra": "gpt-6-astra", "gemini-4-neon": "Gemini 4 Neon", "gemini-4-hydrogen": "Gemini 4 Hydrogen"};
+const batch = r => r.model === "gpt-6-astra" ? "astra" : r.run.includes("-20261119-") ? "exposed" : "held";
+const fmt = (v, d = 1) => v == null ? "—" : Math.abs(v) >= 100 ? v.toFixed(0) : v.toFixed(d);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+
+document.getElementById("lede").innerHTML = META.lede;
+document.getElementById("findings").innerHTML = META.findings.map(f => `<li>${f}</li>`).join("");
+document.getElementById("legend").innerHTML = Object.keys(NAME).map(m => `<span><i class="sw" style="border-color:${COLOR[m]}"></i>${NAME[m]}</span>`).join("")
+  + `<span><i class="sw dash" style="border-color:var(--fg3)"></i>Gemini first set (no outage hold)</span>`;
+document.getElementById("glossary").innerHTML = META.glossary.concat(TIME.map(([, n, d]) => [n, d])).map(([t, d]) => `<dt>${t}</dt><dd>${d}</dd>`).join("");
+
+function ticks(lo, hi, n) {
+  const step0 = (hi - lo) / n, mag = 10 ** Math.floor(Math.log10(step0));
+  const step = [1, 2, 2.5, 5, 10].map(k => k * mag).find(s => s >= step0);
+  const out = []; for (let v = Math.ceil(lo / step) * step; v <= hi + 1e-9; v += step) out.push(+v.toFixed(10)); return out;
+}
+function logTicks(lo, hi) {
+  const out = []; for (let e = Math.floor(Math.log10(lo)); e <= Math.ceil(Math.log10(hi)); e++)
+    for (const k of [1, 2, 5]) { const v = k * 10 ** e; if (v >= lo * 0.999 && v <= hi * 1.001) out.push(v); }
+  return out.length >= 2 ? out : [lo, hi];
+}
+const tip = document.getElementById("tip");
+function showTip(ev, html) { tip.innerHTML = html; tip.hidden = false;
+  const x = Math.min(ev.clientX + 14, innerWidth - tip.offsetWidth - 8); tip.style.left = x + "px"; tip.style.top = (ev.clientY + 14) + "px"; }
+
+function panel(level, xKey) {
+  const L = DATA[level], metric = L.metrics[0].name, unit = L.metrics[0].unit;
+  const W = 520, H = 250, m = {l: 46, r: 14, t: 10, b: 30};
+  const end = r => xKey === "wall_min" ? r.wall_min : r.final_mtok;
+  const xmax = Math.max(...L.runs.map(end)) * 1.03;
+  const vals = L.runs.flatMap(r => r.subs.map(s => s.m[metric])).filter(v => v != null && v > 0);
+  const lo = Math.min(...vals) / 1.4, hi = Math.max(...vals) * 1.4;
+  const X = v => m.l + v / xmax * (W - m.l - m.r), Y = v => m.t + (Math.log10(hi) - Math.log10(v)) / (Math.log10(hi) - Math.log10(lo)) * (H - m.t - m.b);
+  let g = "";
+  for (const v of logTicks(lo, hi)) g += `<line x1="${m.l}" x2="${W - m.r}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--grid)"/><text x="${m.l - 6}" y="${Y(v) + 3.5}" text-anchor="end">${v}</text>`;
+  for (const v of ticks(0, xmax, 5)) g += `<text x="${X(v)}" y="${H - m.b + 16}" text-anchor="middle">${v}</text>`;
+  g += `<line x1="${m.l}" x2="${W - m.r}" y1="${H - m.b}" y2="${H - m.b}" stroke="var(--fg3)"/>`;
+  const matched = xKey === "wall_min" ? L.matched_wall_min : L.matched_mtok;
+  g += `<line x1="${X(matched)}" x2="${X(matched)}" y1="${m.t}" y2="${H - m.b}" stroke="var(--fg3)" stroke-dasharray="2 3"/>`
+     + `<text x="${X(matched) + 4}" y="${m.t + 9}">matched</text>`;
+  let marks = "";
+  for (const r of L.runs) {
+    const pts = r.subs.map(s => [s[xKey], s.m[metric], s]);
+    let d = "", prev = null;
+    pts.forEach(([x, v], i) => {
+      if (v == null || v <= 0) { prev = null; return; }
+      const next = i + 1 < pts.length ? pts[i + 1][0] : end(r);
+      d += `${prev == null ? "M" : "L"}${X(x).toFixed(1)},${Y(v).toFixed(1)}H${X(next).toFixed(1)}`; prev = v;
+    });
+    const dash = batch(r) === "exposed" ? ` stroke-dasharray="5 4"` : "";
+    marks += `<path d="${d}" fill="none" stroke="${COLOR[r.model]}" stroke-width="2"${dash}/>`;
+    for (const [x, v, s] of pts) if (v != null && v > 0) {
+      const info = esc(`${NAME[r.model]} · ${r.run}<br>submission ${s.submission}: ${metric} ${fmt(v, 2)} ${unit}<br>${fmt(s.wall_min, 0)} min · ${fmt(s.mtok, 2)} M tokens`);
+      marks += `<circle cx="${X(x)}" cy="${Y(v)}" r="4" fill="${COLOR[r.model]}" stroke="var(--panel)" stroke-width="2"/>`
+             + `<circle cx="${X(x)}" cy="${Y(v)}" r="11" fill="transparent" data-tip="${info}"/>`;
+    }
+    if (r.truncated) { const last = r.subs.at(-1); if (last && last.m[metric] > 0) marks += `<text x="${X(end(r)) + 3}" y="${Y(last.m[metric]) + 3.5}" style="fill:var(--bad)">✕</text>`; }
+  }
+  const label = xKey === "wall_min" ? "wall minutes (run clock)" : "cumulative tokens (millions, provider-counted)";
+  return `<div class="panel"><p class="cap">${esc(metric)} (${unit}, log scale) vs ${label}</p>
+    <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(metric)} against ${label}">${g}${marks}</svg></div>`;
+}
+
+function table(level) {
+  const L = DATA[level], ms = L.metrics;
+  const astra = L.runs.filter(r => r.model === "gpt-6-astra");
+  const base = k => { const v = astra.map(r => r.at_matched_mtok[k]).filter(x => x != null); return v.length ? v.reduce((a, b) => a + b) / v.length : null; };
+  let h = `<thead><tr><th>run</th><th>ended</th>${ms.map(x => `<th>${esc(x.name)} final</th>`).join("")}<th>${esc(ms[0].name)} at ${fmt(L.matched_mtok, 1)} M tok</th>`
+        + `<th>vs astra mean</th><th>${esc(ms[0].name)} at ${fmt(L.matched_wall_min, 0)} min</th><th>M tokens</th><th>minutes</th><th>subs</th></tr></thead><tbody>`;
+  const b = base(ms[0].name);
+  for (const r of L.runs) {
+    const mt = r.at_matched_mtok[ms[0].name], delta = mt != null && b != null && r.model !== "gpt-6-astra" ? (mt - b) / b * 100 : null;
+    const ended = r.truncated ? `<span class="pill" style="color:var(--bad)">provider failure</span>` : r.reason === "agent_finish" ? "finish" : r.reason.replace("_", " ");
+    h += `<tr><td><span class="dot" style="background:${COLOR[r.model]}"></span>${NAME[r.model]}<span class="pill">${{astra: "astra", exposed: "set 1", held: "set 2"}[batch(r)]}</span></td>`
+       + `<td class="l">${ended}</td>${ms.map(x => `<td>${fmt(r.final ? r.final[x.name] : null, 2)}</td>`).join("")}<td>${fmt(mt, 2)}</td>`
+       + `<td class="${delta == null ? "" : delta < 0 ? "delta-good" : "delta-bad"}">${delta == null ? "" : (delta > 0 ? "+" : "") + delta.toFixed(0) + "%"}</td>`
+       + `<td>${fmt(r.at_matched_wall[ms[0].name], 2)}</td><td>${fmt(r.final_mtok, 1)}</td><td>${fmt(r.wall_min, 0)}</td><td>${r.subs.length}</td></tr>`;
+  }
+  for (const f of L.infrastructure_failures) h += `<tr><td colspan="2" class="l note">${esc(f)}: provider failure before any submission (not scored)</td></tr>`;
+  return h + "</tbody>";
+}
+
+document.getElementById("levels").innerHTML = Object.keys(DATA).map(level => `
+  <section><h2>${esc(DATA[level].title)}</h2><h3>${esc(level)}</h3><p class="note">${META.levels[level] || ""}</p>
+  <div class="panels">${panel(level, "wall_min")}${panel(level, "mtok")}</div>
+  <div class="tablewrap"><table>${table(level)}</table></div></section>`).join("");
+
+let bh = `<thead><tr><th>run</th><th>level</th><th>calls</th><th>no usable reply</th><th>output limit hit</th><th>timeouts seen by agent</th><th>outage held (min)</th><th>cost (USD)</th></tr></thead><tbody>`;
+for (const [level, L] of Object.entries(DATA)) for (const r of L.runs) {
+  const f = r.finish_reasons, bad = (f.MALFORMED_FUNCTION_CALL || 0) + (f.MALFORMED_RESPONSE || 0), cut = (f.MAX_TOKENS || 0) + (f.length || 0);
+  bh += `<tr><td><span class="dot" style="background:${COLOR[r.model]}"></span>${NAME[r.model]}<span class="pill">${{astra: "astra", exposed: "set 1", held: "set 2"}[batch(r)]}</span></td>`
+      + `<td class="l">${esc(level)}</td><td>${r.calls}</td><td>${bad}</td><td>${cut}</td><td>${r.call_timeouts}</td><td>${batch(r) === "held" ? fmt(r.provider_held_min, 0) : ""}</td><td>${fmt(r.cost_usd, 2)}</td></tr>`;
+}
+document.getElementById("behaviour").innerHTML = bh + "</tbody>";
+
+// run clock by category (TIME in build-results-report.py): one total bar per model, then every run grouped by level
+const TCOL = ["#8a8984", "var(--astra)", "#6ea8e8", "var(--neon)", "#f0a37f", "#c9a227", "#c4c3bd"];
+const share = (t, k) => t[k] / Object.values(t).reduce((a, b) => a + b, 0);
+const add = ts => Object.fromEntries(TIME.map(([k]) => [k, ts.reduce((a, t) => a + t[k], 0)]));
+const allRuns = Object.entries(DATA).flatMap(([level, L]) => L.runs.map(r => ({...r, level})));
+const perModel = Object.keys(NAME).map(m => ({label: `${NAME[m]}, all ${allRuns.filter(r => r.model === m).length} runs`, bold: true, model: m,
+  t: add(allRuns.filter(r => r.model === m).map(r => r.time))}));
+const pc = v => (100 * v).toFixed(0) + "%";
+document.getElementById("timelede").innerHTML = `Model thinking took ${perModel.map(x => `${pc(share(x.t, "model"))} of ${NAME[x.model]}'s run clock`).join(", ")}. `
+  + `Running their own simulations took ${perModel.map(x => `${pc(share(x.t, "local_sim"))} (${NAME[x.model]})`).join(", ")}, and other scripts and commands `
+  + `${perModel.map(x => pc(share(x.t, "bash"))).join(", ")}. Acting on the real scene took ${perModel.map(x => pc(share(x.t, "real"))).join(", ")}, in the same order.`;
+document.getElementById("timelegend").innerHTML = TIME.map(([k, n], i) => `<span><i class="sw" style="border-top-width:8px;border-color:${TCOL[i]}"></i>${n}</span>`).join("");
+const rows = [...perModel, ...allRuns.map(r => ({label: `${NAME[r.model]} · ${r.level}${r.truncated ? " ✕" : ""}`, model: r.model, t: r.time}))];
+{
+  const W = 900, Lw = 300, rh = 16, gap = 5, H = rows.length * (rh + gap) + 4;
+  let g = "";
+  rows.forEach((r, i) => {
+    const y = i * (rh + gap) + 2, tot = Object.values(r.t).reduce((a, b) => a + b, 0);
+    g += `<text x="${Lw - 8}" y="${y + 12}" text-anchor="end" style="${r.bold ? "font-weight:600;fill:var(--fg)" : ""}">${esc(r.label)}</text>`;
+    let x = Lw;
+    TIME.forEach(([k, n], j) => {
+      const w = r.t[k] / tot * (W - Lw - 4);
+      if (w <= 0) return;
+      g += `<rect x="${x + 0.5}" y="${y}" width="${Math.max(0, w - 1)}" height="${rh}" fill="${TCOL[j]}" data-tip="${esc(`${r.label}<br>${n}: ${(r.t[k] / 60).toFixed(0)} min (${pc(r.t[k] / tot)})`)}"/>`;
+      if (w > 34) g += `<text x="${x + w / 2}" y="${y + 12}" text-anchor="middle" style="fill:#fff">${pc(r.t[k] / tot)}</text>`;
+      x += w;
+    });
+  });
+  const svg = document.getElementById("timebars");
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`); svg.innerHTML = g;
+}
+document.addEventListener("mouseover", e => { const t = e.target.closest("[data-tip]"); if (t) showTip(e, t.dataset.tip); });
+document.addEventListener("mousemove", e => { if (!tip.hidden && e.target.closest("[data-tip]")) showTip(e, e.target.closest("[data-tip]").dataset.tip); });
+document.addEventListener("mouseout", e => { if (e.target.closest("[data-tip]")) tip.hidden = true; });
+</script>
