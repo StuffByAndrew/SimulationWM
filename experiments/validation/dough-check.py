@@ -418,6 +418,8 @@ class Shaper:
         until its centroid is within 1 cm."""
         for _ in range(rounds):
             p = select(self.table_dough())
+            if len(p) < 3:  # the selection has gone (merged elsewhere or carried)
+                return
             c = p[:, :2].mean(0)
             off = target - c
             if np.linalg.norm(off) < .01:
@@ -432,23 +434,29 @@ class Shaper:
                     self.rig.stroke(c + n * lateral - d * (edge + .025), c + n * lateral - d * edge + off)
                     self.clean()
 
-    def gather(self, rounds=3):
+    def mass(self, ref):
+        """Positions of the contact component holding particle ref (on the table, not carried), now."""
+        r = self.rig
+        p, labels, keep = r.pts(), r.labels(), ~r.carried() & (r.pts()[:, 2] > TOP - R)
+        return p[(labels == labels[ref]) & keep]
+
+    def gather(self, rounds=2):
         """Push every separate mass (a contact component of 5 or more particles on the table, not carried) whose centroid is more
-        than 2 cm from its nearest part centre onto that centre, farthest first."""
+        than 2 cm from its nearest part centre onto that centre, farthest first; the mass is tracked by one of its particles."""
         for _ in range(rounds):
             r = self.rig
             p, labels, keep = r.pts(), r.labels(), ~r.carried() & (r.pts()[:, 2] > TOP - R)
-            masses = [k for k in np.unique(labels[keep]) if (labels[keep] == k).sum() >= 5]
             todo = []
-            for k in masses:
-                c = p[(labels == k) & keep, :2].mean(0)
+            for k in np.unique(labels[keep]):
+                members = np.flatnonzero((labels == k) & keep)
+                c = p[members, :2].mean(0)
                 target = min(self.centres, key=lambda t: np.linalg.norm(t - c))
-                if np.linalg.norm(target - c) > .02:
-                    todo.append((np.linalg.norm(target - c), c, target))
+                if len(members) >= 5 and np.linalg.norm(target - c) > .02:
+                    todo.append((np.linalg.norm(target - c), int(members[0]), target))
             if not todo:
                 break
-            for _, c, target in sorted(todo, key=lambda t: -t[0]):
-                self.push(lambda q, c=c: q[np.linalg.norm(q[:, :2] - c, axis=1) < .05], target, rounds=4)
+            for _, ref, target in sorted(todo, key=lambda t: -t[0]):
+                self.push(lambda _, ref=ref: self.mass(ref), target, rounds=4)
         self.record("gather")
 
     def split(self):
@@ -488,6 +496,7 @@ class Shaper:
             self.push(lambda p: p, np.array([target[0], c[1]]))
             self.push(lambda p: p, target)
             self.record("move")
+        self.gather()
         return self.finish()
 
     def finish(self):
@@ -510,25 +519,24 @@ def shape(name):
 
 
 def recovery():
-    """Shape practice1 (two lumps), then the mistake: a deep press into one lump lifted and carried 25 cm away (the dough
-    sticks), and a stroke dragging the other lump 8 cm off its place. Recover with the same primitives (push each side's dough
-    back to its centre); report the time, operations and IoU it costs."""
+    """Shape practice0 (move the lump), then the mistake: a deep press into the lump lifted and carried 25 cm away (dough stuck
+    to the fingers drops where they go), and a stroke dragging the lump 8 cm off its place. Recover with the same primitives
+    (push the lump back along x then y, then gather separated masses); report the time, operations and IoU it costs."""
     rig = Rig()
     rig.wait(1.)
-    shaper = Shaper(rig, target_of("practice1"))
+    shaper = Shaper(rig, target_of("practice0"))
     before = shaper.run()
     t0, ops0 = float(rig.sim._data.time), rig.ops
-    a, b = shaper.centres
-    rig.press(a, TOP + FINGER + .004, hold=.5)
-    rig.move([[a[0] + .25, a[1], TOP + .15]], ())
+    (c,) = shaper.centres
+    rig.press(c, TOP + FINGER + .004, hold=.5)
+    rig.move([[c[0] + .05, c[1] + .25, TOP + .15]], ())
     rig.wait(1.)
-    rig.stroke(b - (b - a) / np.linalg.norm(b - a) * .03, b + (b - a) / np.linalg.norm(b - a) * .08)
+    rig.stroke(c - [0, .06], c + [0, .08])
     mistake = shaper.record("mistake")
     rig.render("mistake")
-    mid, axis = (a + b) / 2, (b - a) / np.linalg.norm(b - a)
-    for _ in range(8):
-        for centre, sign in ((a, -1), (b, 1)):
-            shaper.push(lambda p, s=sign: p[((p[:, :2] - mid) @ axis) * s > 0], centre, rounds=1)
+    shaper.push(lambda p: p, np.array([c[0], shaper.table_dough()[:, 1].mean()]))
+    shaper.push(lambda p: p, c)
+    shaper.gather()
     after = shaper.finish()
     rig.render("recovered")
     RESULT.update(before=before, mistake=mistake, recovered=after, recovery_scene_seconds=float(rig.sim._data.time) - t0,

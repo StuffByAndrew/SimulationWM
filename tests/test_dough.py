@@ -110,3 +110,80 @@ def test_scene_actuators_hold_their_bias_force_without_control():
     check()
     sim.action({"op": "reset"}, render=False)
     check()
+
+
+ROOT = __import__("pathlib").Path(__file__).resolve().parents[1]
+WAVE = ROOT / "experiments/configs/wave40-20261130"
+
+
+def generator():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("dough_scenes", ROOT / "experiments/validation/dough-scenes.py")
+    gen = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(gen)
+    return gen
+
+
+def test_wave40_pairs_differ_only_in_the_condition_and_hide_dough_properties():
+    """A-k and B-k differ only in the condition's lines; both task statements carry run k's held-out target (the statement's
+    only JSON object), which is no practice target; the practice targets are in both explore statements; no text states a
+    dough property."""
+    import re
+    import tomllib
+    gen = generator()
+    shapes = gen.shapes(json.loads((ROOT / "experiments/validation/dough-settled.json").read_text())["volume_m3"])
+    practice = [np.asarray(s["heights_m"]) for s in shapes["practice"]]
+    for k, spec in enumerate(shapes["task"], 1):
+        a, b = (tomllib.loads((WAVE / f"w40-dough-{arm}-{k}.toml").read_text()) for arm in ("skills", "model"))
+        for config in (a, b):
+            cell, target = dough.parse_target(config["phases"]["task"])
+            assert cell == spec["cell_m"] and np.array_equal(target, spec["heights_m"]) and not any(np.array_equal(target, p) for p in practice)
+            assert all(json.dumps(p.tolist(), separators=(", ", ": ")) in config["task"] for p in practice) and "{" not in config["task"]
+            text = (config["task"] + config["phases"]["task"]).lower()
+            assert not re.search(r"cohesion|adhesi|sticky|friction|particle|sphere|bead|grain|mass|kg|0\.007|1130", text), text
+        assert a["harness"] == {"prompt": "minimal", "scene": "a lump of dough on it", "goal": "shaping the dough into target shapes"}
+        assert a["simulation"].pop("reconstruction") is False and "reconstruction" not in b["simulation"]
+        assert (a["phases"].pop("task_reconstruction"), b["phases"].pop("task_reconstruction")) == (False, True)
+        assert a["experiment"]["model_constraints"] == [] and a["experiment"]["evaluation_metrics"] == [] and "reconstruction" not in a["evaluation"]
+        assert b["experiment"]["evaluation_metrics"] == ["dynamics", "chamfer", "center_of_mass"] and b["evaluation"].pop("reconstruction")
+        assert "keeps zero control" in b["experiment"]["model_constraints"][0]
+        for config in (a, b):
+            for key in ("model_constraints", "evaluation_metrics", "name"):
+                config["experiment"].pop(key)
+            config["experiment"]["physical_parameters"].pop("factor")
+            config["phases"].pop("task")
+            config.pop("task")
+        a.pop("harness")
+        assert a == b and a["tools"] == {"channel": True} and a["phases"]["task_resets"] is False
+        assert a["budget"]["audit_bytes"] == 64 * 2 ** 30
+
+
+DOUGH_AGENT = """
+assert task["phases"]["current"] == "explore" and "begin_task" in task["actions"]
+switched = ask(op="begin_task")
+assert switched["ok"] and switched["phase"]["name"] == "task"
+for q, ticks in STEPS:
+    assert ask(op="arm_target", joint_targets=q, gripper_width_m=0., ticks=ticks)["ok"]
+report({"phase": switched["phase"]["name"]})
+ask(op="finish")
+"""
+
+
+def test_recorded_two_phase_run_outcome(tmp_path):
+    """A two-phase run of the real level through the controller with the wave-40 A-1 task statement: the agent begins the task
+    and ploughs through the lump (the private plough probe); `analyse` parses the target from the audited statement and scores
+    the task-phase states, losing no dough."""
+    import tomllib
+    from test_phases import run_phased
+    config = tomllib.loads((WAVE / "w40-dough-skills-1.toml").read_text())
+    manifest = tomllib.loads((ROOT / "environments/panda_small/dough/manifest.toml").read_text())
+    (plough,) = [p for p in manifest["arm_probes"] if p["name"] == "plough"]
+    steps = [[s["joint_targets"], s["ticks"]] for s in plough["steps"]]
+    level = {"source": {"scene": str(ROOT / "environments/panda_small/dough/scene.xml")},
+             "evaluation": {"source_dir": str(ROOT / "environments/panda_small"), "source_entrypoint": "dough/scene.xml", "manifest": "dough/manifest.toml"}}
+    phases = {"explore_seconds": 300, "task_seconds": 300, "task": config["phases"]["task"], "task_resets": False}
+    assert run_phased(tmp_path, DOUGH_AGENT.replace("STEPS", json.dumps(steps)), phases, {"robot": "panda"}, level=level) == {"phase": "task"}
+    result = dough.analyse(tmp_path / "run")
+    assert result["trigger"] == "begin_task" and result["states"] >= sum(t for _, t in steps)
+    assert result["samples"] >= 9 and result["off_table"] == 0 and 0 <= result["iou"] <= 1 and result["best_iou"] >= result["iou"]
+    assert np.isclose(result["work_area"] + result["table"] + result["gripper"], 1)
