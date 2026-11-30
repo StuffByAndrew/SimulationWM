@@ -1,4 +1,4 @@
-"""Write the dough-shaping level environments/panda_small/dough/ (2026-11-30, wave 39): the Franka (unchanged shared fixture) on
+"""Write the dough-shaping level environments/panda_small/dough/ (2026-11-30, wave 40): the Franka (unchanged shared fixture) on
 the panda_small table with one lump of sticky dough beside a marked square work area, and a fixed scraper blade for wiping the
 fingers. The dough is a particle aggregate in plain MJCF: spheres on three slide joints each (no rotation), with high friction
 and noslip iterations (plastic: a pressed or pushed shape stays, no creep), cohesion and finger stickiness from
@@ -29,7 +29,7 @@ P = dict(
     damping=.0047,       # N s/m slide-joint damping per particle
     cohesion=.4,         # N constant adhesion force of each particle, shared among its contacts (clay-like: at 0.071 N
                          # manipulated dough crumbled into separate particles that never rejoin)
-    stick=2.,            # N constant adhesion force of each finger, shared among its contacts
+    stick=.6,            # N constant adhesion force of each finger, shared among its contacts (at 2 N lifts tore the lump)
     reach=.0017,         # m adhesion range: geom margin = gap, so contacts this close attract without colliding
     lump=(-.065, -.165), # m lump centre: the work area's centre (a 2 cm finger cannot plough a whole lump far intact)
     lump_size=(.06, .055),   # m half-width and height of the unsettled dome

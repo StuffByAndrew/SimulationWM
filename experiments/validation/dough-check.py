@@ -455,11 +455,11 @@ class Shaper:
         a, b = self.centres
         mid, axis = (a + b) / 2, (b - a) / np.linalg.norm(b - a)
         normal = np.array([-axis[1], axis[0]])
-        for off in (-.012, 0., .012):
+        for off in (-.02, -.01, 0., .01, .02):
             self.rig.stroke(mid + axis * off - normal * .1, mid + axis * off + normal * .1)
-        for _ in range(2):
+        for _ in range(8):  # alternate the halves one bite at a time, so a half still joined to the other cannot drag it along
             for centre, sign in ((a, -1), (b, 1)):
-                self.push(lambda p, s=sign: p[((p[:, :2] - mid) @ axis) * s > 0], centre)
+                self.push(lambda p, s=sign: p[((p[:, :2] - mid) @ axis) * s > 0], centre, rounds=1)
         self.record("split")
 
     def flatten(self, step=.008):
@@ -479,13 +479,15 @@ class Shaper:
         return presses
 
     def run(self):
+        """Split for two parts; for one, push the lump along x, then along y (a diagonal push cuts it in two)."""
         if len(self.centres) == 2:
             self.split()
         else:
-            self.push(lambda p: p, self.centres[0])
+            target = self.centres[0]
+            c = self.table_dough()[:, :2].mean(0)
+            self.push(lambda p: p, np.array([target[0], c[1]]))
+            self.push(lambda p: p, target)
             self.record("move")
-        self.gather()
-        self.flatten()
         return self.finish()
 
     def finish(self):
@@ -510,7 +512,7 @@ def shape(name):
 def recovery():
     """Shape practice1 (two lumps), then the mistake: a deep press into one lump lifted and carried 25 cm away (the dough
     sticks), and a stroke dragging the other lump 8 cm off its place. Recover with the same primitives (push each side's dough
-    back to its centre, then press); report the time, operations and IoU it costs."""
+    back to its centre); report the time, operations and IoU it costs."""
     rig = Rig()
     rig.wait(1.)
     shaper = Shaper(rig, target_of("practice1"))
@@ -524,10 +526,9 @@ def recovery():
     mistake = shaper.record("mistake")
     rig.render("mistake")
     mid, axis = (a + b) / 2, (b - a) / np.linalg.norm(b - a)
-    for _ in range(2):
+    for _ in range(8):
         for centre, sign in ((a, -1), (b, 1)):
-            shaper.push(lambda p, s=sign: p[((p[:, :2] - mid) @ axis) * s > 0], centre)
-    shaper.flatten()
+            shaper.push(lambda p, s=sign: p[((p[:, :2] - mid) @ axis) * s > 0], centre, rounds=1)
     after = shaper.finish()
     rig.render("recovered")
     RESULT.update(before=before, mistake=mistake, recovered=after, recovery_scene_seconds=float(rig.sim._data.time) - t0,

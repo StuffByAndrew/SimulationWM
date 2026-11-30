@@ -14,76 +14,76 @@ top = 0.4
 table_x = [-0.38, 0.38]
 table_y = [-0.42, 0.26]
 area_centre = [-0.065, -0.165]
-area_half_width = 0.1
-volume_m3 = 0.00039505
+area_half_width = 0.14
+volume_m3 = 0.000566882
 
 # Private arm probes (dynamics metric): press the lump, plough through it, press deep and lift (fingers closed, top-down).
 
 [[arm_probes]]
 name = "press"
 [[arm_probes.steps]]
-joint_targets = [-0.175880, 0.174716, -0.131530, -2.365871, 0.040249, 2.538738, 0.446801]
+joint_targets = [0.031190, 0.126830, 0.100017, -2.434334, -0.022995, 2.560420, 0.935026]
 gripper_width_m = 0
 ticks = 800
 [[arm_probes.steps]]
-joint_targets = [-0.185542, 0.323105, -0.115087, -2.363432, 0.082489, 2.683194, 0.416670]
+joint_targets = [0.037607, 0.284927, 0.087572, -2.431875, -0.059463, 2.715103, 0.961210]
 gripper_width_m = 0
 ticks = 300
 [[arm_probes.steps]]
-joint_targets = [-0.199147, 0.430908, -0.095772, -2.344464, 0.110680, 2.771575, 0.395945]
+joint_targets = [0.048725, 0.396740, 0.071399, -2.412557, -0.084120, 2.807300, 0.979475]
 gripper_width_m = 0
 ticks = 600
 [[arm_probes.steps]]
-joint_targets = [-0.199147, 0.430908, -0.095772, -2.344464, 0.110680, 2.771575, 0.395945]
+joint_targets = [0.048725, 0.396740, 0.071399, -2.412557, -0.084120, 2.807300, 0.979475]
 gripper_width_m = 0
 ticks = 250
 [[arm_probes.steps]]
-joint_targets = [-0.175880, 0.174716, -0.131530, -2.365871, 0.040249, 2.538738, 0.446801]
+joint_targets = [0.031190, 0.126830, 0.100017, -2.434334, -0.022995, 2.560420, 0.935026]
 gripper_width_m = 0
 ticks = 800
 
 [[arm_probes]]
 name = "plough"
 [[arm_probes.steps]]
-joint_targets = [-0.254217, 0.271956, -0.228709, -2.226752, 0.100526, 2.489520, 0.230603]
+joint_targets = [-0.070904, 0.118879, -0.001166, -2.444820, 0.000264, 2.563703, 0.713113]
 gripper_width_m = 0
 ticks = 800
 [[arm_probes.steps]]
-joint_targets = [-0.353028, 0.595276, -0.112285, -2.178518, 0.172049, 2.765816, 0.179020]
+joint_targets = [-0.103945, 0.493035, 0.024140, -2.395255, -0.045536, 2.887917, 0.746799]
 gripper_width_m = 0
 ticks = 600
 [[arm_probes.steps]]
-joint_targets = [-0.086718, 0.500598, -0.051618, -2.379342, 0.095269, 2.878239, 0.561383]
+joint_targets = [0.183399, 0.525484, 0.084694, -2.326417, -0.146847, 2.847355, 1.182728]
 gripper_width_m = 0
 ticks = 2500
 [[arm_probes.steps]]
-joint_targets = [-0.076250, 0.130201, -0.076374, -2.429154, 0.018004, 2.558907, 0.618385]
+joint_targets = [0.126261, 0.168266, 0.161051, -2.376346, -0.047604, 2.541947, 1.109781]
 gripper_width_m = 0
 ticks = 800
 
 [[arm_probes]]
 name = "pick"
 [[arm_probes.steps]]
-joint_targets = [-0.175880, 0.174716, -0.131530, -2.365871, 0.040249, 2.538738, 0.446801]
+joint_targets = [0.031190, 0.126830, 0.100017, -2.434334, -0.022995, 2.560420, 0.935026]
 gripper_width_m = 0
 ticks = 800
 [[arm_probes.steps]]
-joint_targets = [-0.185542, 0.323105, -0.115087, -2.363432, 0.082489, 2.683194, 0.416670]
+joint_targets = [0.037607, 0.284927, 0.087572, -2.431875, -0.059463, 2.715103, 0.961210]
 gripper_width_m = 0
 ticks = 300
 [[arm_probes.steps]]
-joint_targets = [-0.205110, 0.477826, -0.087331, -2.332430, 0.122259, 2.806395, 0.387183]
+joint_targets = [0.053732, 0.445118, 0.064214, -2.400435, -0.094260, 2.843523, 0.987224]
 gripper_width_m = 0
 ticks = 800
 [[arm_probes.steps]]
-joint_targets = [-0.205110, 0.477826, -0.087331, -2.332430, 0.122259, 2.806395, 0.387183]
+joint_targets = [0.053732, 0.445118, 0.064214, -2.400435, -0.094260, 2.843523, 0.987224]
 gripper_width_m = 0
 ticks = 250
 [[arm_probes.steps]]
-joint_targets = [-0.175880, 0.174716, -0.131530, -2.365871, 0.040249, 2.538738, 0.446801]
+joint_targets = [0.031190, 0.126830, 0.100017, -2.434334, -0.022995, 2.560420, 0.935026]
 gripper_width_m = 0
 ticks = 1500
 [[arm_probes.steps]]
-joint_targets = [-0.175880, 0.174716, -0.131530, -2.365871, 0.040249, 2.538738, 0.446801]
+joint_targets = [0.031190, 0.126830, 0.100017, -2.434334, -0.022995, 2.560420, 0.935026]
 gripper_width_m = 0
 ticks = 500

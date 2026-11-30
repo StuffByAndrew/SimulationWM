@@ -2,7 +2,7 @@
 
 User request (2026-11-30), built by the level builder. Level, physics validation and evals: `docs/environments.md`, "Dough
 shaping". Generator `experiments/validation/dough-scenes.py`, check `experiments/validation/dough-check.py`, outcome
-`src/sim2sim/dough.py`. Two-phase infrastructure: `docs/protocol.md`, "Two-phase runs". Planned as wave 39 (configs pending
+`src/sim2sim/dough.py`. Two-phase infrastructure: `docs/protocol.md`, "Two-phase runs". Planned as wave 40 (configs pending
 the minimal-prompt generalisation from the LEGO build).
 
 ## Question and hypothesis
