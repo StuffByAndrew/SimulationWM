@@ -6,6 +6,30 @@ details (batch JSON, reports) rather than copying them; never put private scores
 source values or parameter descriptions where an agent could read them. "Budget
 used" = native wall time ÷ wall limit. How to run experiments: [experiments.md](experiments.md).
 
+## 2026-11-30 — Wave 38 CLM arm relaunched as -002; wave 37 minimal throw finished and scored; wave 38 summary arm done
+- **Wave 38 CLM arm:** the three `w38-*-clm-20261130-001` runs were cancelled at about 4 min (harness engineer's request).
+  - Reason: the smoke run showed the CLM agent repeatedly wiping its whole context. The nudges were aligned with the paper's
+    don't-wipe guidance (a535891, fast-forward merged).
+  - The image was rebuilt at the same record path (`trusted-image-isolated-clm.json`): agent 1b9bb52e0f33, same evaluator.
+  - The -001 attempts were deleted (uncited, 0 submissions).
+  - Relaunched as `-20261130-002` about 4 h after the summary pair: kempner_cpu 64884022 (tetra), 64884043 (marble); test
+    64884045 (latch-out). All were calling after 2 min.
+- **Wave 38 summary arm** (-001) finished:
+  - tetra: 149 min, 5 submissions;
+  - marble: 230 min, 3 submissions;
+  - latch-out: 194 min, 5 submissions.
+- **Wave 37 minimal throw:** all 3 ended by `finish` after `begin_task` (run clocks 102–153 min).
+  - `sim2sim.throw` (sapphire 64880151): `experiments/validation/w37-throw/throw-outcomes-20261129.jsonl`.
+
+    | Seed | In basket | First throw | throws_to_first_hit | s/throw | w36 skills | w36 model |
+    |---|---|---|---|---|---|---|
+    | 1 | 1/10 | missed | 6 | 3.19 | 10/10 | 8/10 |
+    | 2 | 10/10 | hit | 1 | 2.60 | 10/10 | 10/10 |
+    | 3 | 9/10 | hit | 1 | 3.02 | 7/10 | 8/10 |
+
+  - This is a harness-framing contrast (prompt plus tool), not a single factor; n=1 per seed. Results were sent to the
+    results explorer.
+
 ## 2026-11-30 — Wave 38: summary compaction vs CLM self-edited context (user request), 6 runs launched
 - **Question:** does Context-Language-Model-style self-editing of the agent's own context (Shao et al. 2026; `--context
   clm`) beat the harness's summary compaction? Both arms have the same 100K-token context budget.
