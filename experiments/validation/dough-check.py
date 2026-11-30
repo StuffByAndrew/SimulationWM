@@ -375,11 +375,10 @@ def target_of(name):
 
 class Shaper:
     """Scripted shaping on the private state, with the primitives that work on this cohesive dough (a push at an edge slides
-    the whole mass; pressing spreads it): cut the lump along the perpendicular bisector of the two part centres (three
-    adjacent strokes), push each side's dough toward its part centre (strokes into the mass's back edge on its centre line
-    and either side, repeated until its centroid is within 1 cm, at most 4 rounds), then press every target cell more than
-    8 mm above its target height down to it in 8 mm steps. Fingers are wiped at the scraper when 5 or more particles are
-    carried."""
+    the whole mass; a deep stroke cuts it). Move: push the lump in 2.5 cm bites along x, then along y. Split: five adjacent
+    cuts along the perpendicular bisector of the two part centres, then alternate bites on the two halves, gather and centre
+    each part. Both end by gathering separated masses (tracked by contact component) onto their nearest part centre. Fingers
+    are wiped at the scraper when 5 or more particles are carried."""
 
     def __init__(self, rig, target):
         spec, shape = target
@@ -474,22 +473,6 @@ class Shaper:
             self.push(lambda p, c=centre: p[np.linalg.norm(p[:, :2] - c, axis=1) < .07], centre, rounds=3)
         self.record("centre")
 
-    def flatten(self, step=.008):
-        presses = 0
-        for _ in range(4):
-            h, occ = self.rig.hmap()
-            excess = np.where(self.goal, h - self.G, 0)
-            cells = np.argwhere(excess > .008)
-            if not len(cells):
-                break
-            for cell in cells:
-                level = max(self.G[tuple(cell)], h[tuple(cell)] - step)
-                self.rig.press([CX[tuple(cell)], CY[tuple(cell)]], TOP + FINGER + level - .002)
-                presses += 1
-                self.clean()
-        self.record("flatten")
-        return presses
-
     def run(self):
         """Split for two parts; for one, push the lump along x, then along y (a diagonal push cuts it in two)."""
         if len(self.centres) == 2:
@@ -549,21 +532,4 @@ def recovery():
     save()
 
 
-def debug():
-    rig = Rig()
-    rig.wait(1.)
-    site = mujoco.mj_name2id(rig.sim._model, mujoco.mjtObj.mjOBJ_SITE, "panda_ee")
-    trace = []
-    rig.sim._callback = lambda sim: trace.append(sim._data.site_xpos[site].copy()) if sim.total_ticks % 50 == 0 else None
-    p0 = rig.pts()
-    c = p0[:, :2].mean(0)
-    rig.stroke(c + [.08, 0], c + [.0, 0])
-    p1 = rig.pts()
-    print("centroid", p0.mean(0).round(4).tolist(), "->", p1.mean(0).round(4).tolist())
-    print("stroke from", (c + [.08, 0]).round(4).tolist(), "to", c.round(4).tolist())
-    for t in trace[::4]:
-        print("tip", np.round(t, 4).tolist())
-    rig.render("debug")
-
-
-{"physics": physics, "shape": lambda: shape(ARG), "recovery": recovery, "debug": debug}[MODE]()
+{"physics": physics, "shape": lambda: shape(ARG), "recovery": recovery}[MODE]()

@@ -57,7 +57,7 @@ How the parameters were reached (Slurm lab and check jobs; the design history ma
   the lump; **stick 0.6 N** keeps it whole (`64939524`).
 - flexcomp soft bodies were not tried (elastic).
 
-## Physics battery (final parameters; `dough-check.py OUTDIR physics`, sapphire job `64940082`)
+## Physics battery (final parameters; `dough-check.py OUTDIR physics`, sapphire job `64940082`, reproduced bit for bit in `64987627`)
 
 | Requirement | Result |
 | --- | --- |
@@ -105,11 +105,33 @@ Scripted Panda program (public `arm_target` actions; it plans on the private par
 - split: five adjacent cuts, then alternate bites on the two halves;
 - both: gather stray masses (tracked by contact component) and centre each part.
 
-FEASIBILITY_TABLE
+Sapphire job `64987627`. Each check ran alone on one CPU with 9 checks sharing the node, at 1.75–1.94 ms per tick.
+
+| Shape | Start IoU | Scripted IoU (final; best) | Operations, scene time | Gap |
+| --- | --- | --- | --- | --- |
+| practice 1: move +x | 0.20 | 0.89; 0.89 | 3, 22 s | 0.69 |
+| practice 2: split along x | 0.00 | 0.64; 0.71 | 67, 698 s | 0.64 |
+| practice 3: move (+x +y) | 0.06 | 0.67; 0.67 | 39, 302 s | 0.61 |
+| task 1: move −x | 0.20 | 0.89; 0.89 | 3, 21 s | 0.69 |
+| task 2: move (−x +y) | 0.06 | 0.67; 0.73 | 40, 394 s | 0.61 |
+| task 3: move −y | 0.20 | 0.80; 0.90 | 3, 21 s | 0.60 |
+
+Final states:
+- up to 2.6% of the dough is off the table and up to 3.5% on the gripper;
+- mean height error 10–16 mm, under one particle diameter (14.2 mm).
+
+The diagonal and split programs need many operations: the lump cracks into two or more masses, and the gathering pushes them
+back together. A straight move takes three strokes.
 
 Normalised score per shape (evals card): (IoU − start) / (scripted − start).
 
-RECOVERY_TEXT
+**Recovery cost** (`recovery`, same job): practice 1 is shaped first (IoU 0.89, 22 s). Then the mistake:
+- a press to 4 mm above the table at the lump, lifted and carried 25 cm away;
+- a stroke dragging the lump 14 cm.
+
+The mistake drops the IoU to 0.20 and cracks the lump into [43, 35, 28, 9]. The same primitives recover it in 9 operations
+and 95 s of scene time, to 0.54. The residual loss is 0.35 IoU (dough left elsewhere and a lumpier mass). So recovery is
+possible, but it costs about four times the original shaping time and does not get back to where it was.
 
 ## Texts (as generated; no dough properties)
 
@@ -123,7 +145,7 @@ reconstruct the scene in MuJoCo so that it predicts pressing, pushing, splitting
 y0 + i·c) to (x0 + (j+1)·c, y0 + (i+1)·c), where (x0, y0) is the marked area's corner with the smallest x and y in the
 camera calibration's frame. The task statement carries the one JSON target that the scorer parses; B's adds "plan each
 motion in your reconstruction world first". B's model constraint states the control rule. First requests of pair 1:
-`experiments/validation/dough-prompt/first-request-{A,B}.json` (OCI job `64984658`).
+`experiments/validation/dough-prompt/first-request-{A,B}.json` (OCI job `64988382`, image record `trusted-image-isolated-finite.json`).
 
 ## Evals card
 

@@ -994,13 +994,23 @@ print(_out.name, sorted(p.name for p in _out.glob("*.toml")))
 # Both: the controller channel only (no sequence), Franka, lock-step, RGB-D, movable camera, joint efforts, gemini-4-neon on
 # the second key (BYCOST), provider holds. A-k and B-k share task configuration k (bricks-scenes.py task_seeds()). Never state
 # the stud pitch or brick dimensions in the texts.
-import importlib.util as _ilu
-import json as _json
-import sys as _sys
-_sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
-_spec = _ilu.spec_from_file_location("bricks_scenes", Path(__file__).resolve().parents[1] / "validation/bricks-scenes.py")
-BRICKS = _ilu.module_from_spec(_spec)
-_spec.loader.exec_module(BRICKS)
+_json = __import__("json")
+
+
+def validation_module(name):
+    """A level generator under experiments/validation, loaded as a module. Loaded inside a function and bound by plain
+    assignments, so the dashboard (sim2sim.dashboard._assignments, which runs only top-level assignments and function
+    definitions) can evaluate the texts that use it."""
+    import importlib.util
+    import sys
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
+    spec = importlib.util.spec_from_file_location(name.replace("-", "_").removesuffix(".py"), Path(__file__).resolve().parents[1] / "validation" / name)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+BRICKS = validation_module("bricks-scenes.py")
 BRICK_SEEDS = BRICKS.task_seeds()
 assert BRICK_SEEDS == [797703, 145903, 612433], BRICK_SEEDS
 
@@ -1061,9 +1071,7 @@ print(out.name, sorted(p.name for p in out.glob("*.toml")))
 # 26 KB of state per tick). The three practice targets in both explore statements; run k's task target is dough-scenes.py
 # task_shapes()[k - 1] in both arms. Never state dough properties in the texts; the task statement holds exactly one JSON
 # object (sim2sim.dough.parse_target), so the practice targets are written with brackets.
-_spec = _ilu.spec_from_file_location("dough_scenes", Path(__file__).resolve().parents[1] / "validation/dough-scenes.py")
-DOUGH = _ilu.module_from_spec(_spec)
-_spec.loader.exec_module(DOUGH)
+DOUGH = validation_module("dough-scenes.py")
 DOUGH_SHAPES = DOUGH.shapes(_json.loads((Path(__file__).resolve().parents[1] / "validation/dough-settled.json").read_text())["volume_m3"])
 DOUGH_FRAME = ("A target gives cell_m, a cell size c in metres, and heights_m, a grid H of wanted dough heights in metres above the "
                "table top: H[i][j] is the height over the square cell spanning x from x0 + j*c to x0 + (j + 1)*c and y from y0 + i*c "
