@@ -106,11 +106,14 @@ GUARD_PHASES = """finish was not executed yet (%s of wall time remain). finish i
 PHASE_START = "The explore phase has ended and the task phase has begun: the controller restarted the reference world for the task. Task phase:\n"
 
 
-# Minimal prompt (task["harness"] == {"prompt": "minimal"}, runtime [harness] prompt = "minimal"; two-phase Panda skills runs):
-# only the actions, observations, the arm controller, code skills over the controller channel and the coming throwing task.
-# Every model-facing text of this mode is here; the first user message is the explore statement, then MINIMAL_KEYS of the
-# task (actions and action_schema only for the offered controller tools) as compact JSON, then the first observation.
-SYSTEM_MINIMAL = """You control a simulated Franka Panda robot arm at a table with balls on it. Later in this session you will be tasked with throwing the balls to targets.
+# Minimal prompt (task["harness"]["prompt"] == "minimal", runtime [harness] prompt = "minimal"; two-phase Panda skills runs):
+# only the actions, observations, the arm controller, code skills over the controller channel and the coming task. The first
+# sentence names the scene and the coming task: MINIMAL_SCENE (the throwing level, wave 37) unless the task's harness carries
+# its own "scene" and "goal" texts (runtime [harness] scene and goal). Every other model-facing text of this mode is here; the
+# first user message is the explore statement, then MINIMAL_KEYS of the task (actions and action_schema only for the offered
+# controller tools) as compact JSON, then the first observation. SYSTEM_MINIMAL is the default rendering.
+MINIMAL_SCENE = {"scene": "balls on it", "goal": "throwing the balls to targets"}
+SYSTEM_MINIMAL_TEMPLATE = """You control a simulated Franka Panda robot arm at a table with %(scene)s. Later in this session you will be tasked with %(goal)s.
 
 Actions
 - observe returns an observation of the scene: an RGB image, a depth image in millimetres, the camera calibration, and the robot's joint positions, velocities and efforts and its gripper width. Images returned by any tool are also saved under /workspace/observations/.
@@ -130,7 +133,8 @@ Session
 - Every tool result reports the remaining time. finish irreversibly ends the session.
 - When your context fills, older turns are replaced by a summary.
 - With your tool calls, write one or two sentences saying what you are doing and why."""
-COMPACT_MINIMAL = """Your context is nearly full, so older turns will now be removed. Write a complete, self-contained summary of the work so far for your future self: the current phase and, in the task phase, the task statement and its rules; what you tried and what happened; your code and where its files are; and your plan. Reply with text only; do not call tools in this reply."""
+SYSTEM_MINIMAL = SYSTEM_MINIMAL_TEMPLATE % MINIMAL_SCENE
+COMPACT_MINIMAL ="""Your context is nearly full, so older turns will now be removed. Write a complete, self-contained summary of the work so far for your future self: the current phase and, in the task phase, the task statement and its rules; what you tried and what happened; your code and where its files are; and your plan. Reply with text only; do not call tools in this reply."""
 VIEW_IMAGE_MINIMAL = "Show a PNG or JPEG file from the sandbox."
 MINIMAL_TOOLS = ("bash", "view_image", "observe", "arm_target", "camera", "reset", "begin_task", "finish")  # the tools SYSTEM_MINIMAL names
 MINIMAL_KEYS = ("actions", "action_schema", "observation_contract", "seconds_per_tick", "phases", "code_channel", "remaining_wall_seconds")
@@ -274,7 +278,7 @@ def prompts(task):
     """(system, compaction, finish guard) texts for a task."""
     if minimal(task):
         assert "phases" in task and one_world(task), "the minimal prompt is for two-phase runs without a reconstruction world"
-        return SYSTEM_MINIMAL, COMPACT_MINIMAL, GUARD_PHASES
+        return SYSTEM_MINIMAL_TEMPLATE % {**MINIMAL_SCENE, **task["harness"]}, COMPACT_MINIMAL, GUARD_PHASES
     if "phases" in task:
         worlds = (PREDICTOR_WORLDS["realtime"] + ("" if one_world(task) else REALTIME_RECONSTRUCTION) if "realtime" in task
                   else PHASES_WORLDS["one" if one_world(task) else "lockstep"])
@@ -294,8 +298,10 @@ def prompts(task):
 
 
 def minimal(task):
-    """The task asks for the minimal prompt (runtime [harness] prompt = "minimal")."""
-    return task.get("harness") == {"prompt": "minimal"}
+    """The task asks for the minimal prompt (runtime [harness] prompt = "minimal", optionally with scene and goal texts)."""
+    harness = task.get("harness")
+    assert harness is None or harness["prompt"] == "minimal" and set(harness) in ({"prompt"}, {"prompt", *MINIMAL_SCENE}), harness
+    return harness is not None
 
 
 def controller_tools(actions):

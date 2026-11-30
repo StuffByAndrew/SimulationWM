@@ -613,6 +613,28 @@ def test_harness_minimal_prompt_first_message_tools_channel_and_phase_switch(tmp
             agent.Agent(Minimal([], lambda: 1000., socket_path), workspace=tmp_path, now=lambda: 1000., **options)
 
 
+def test_minimal_prompt_default_is_pinned_and_scene_goal_replace_only_the_first_sentence(tmp_path):
+    """Without scene and goal the minimal rendering (wave 37) is byte-identical to before they existed (hashes taken then);
+    with them only the first sentence changes; anything else in task["harness"] is refused."""
+    import hashlib
+    loop = agent.Agent(Minimal([], lambda: 1000., "/tmp/x.sock"), workspace=tmp_path, now=lambda: 1000.)
+    rendered = json.dumps([loop.system, loop.compact_text, loop.guard, loop.tools, loop.task_message], sort_keys=True).replace(str(tmp_path), "WS")
+    assert hashlib.sha256(loop.system.encode()).hexdigest() == "310fd596feddd66d25c8e311727a7470aec8ef92434d36d0a82450eaeb901c99"
+    assert hashlib.sha256(rendered.encode()).hexdigest() == "4c6752d4b872bcebc92060a4c00e31cfa9f0b1ef794f42c6366ddcbacb1d605e"
+    scene = {"scene": "toy building bricks and a baseplate", "goal": "assembling new structures from the bricks"}
+    controller = Minimal([], lambda: 1000., "/tmp/x.sock")
+    controller.task["harness"] = {"prompt": "minimal", **scene}
+    bricks = agent.Agent(controller, workspace=tmp_path, now=lambda: 1000.)
+    assert bricks.system == loop.system.replace("balls on it", scene["scene"]).replace("throwing the balls to targets", scene["goal"]) != loop.system
+    assert bricks.system.startswith("You control a simulated Franka Panda robot arm at a table with toy building bricks and a baseplate. Later in "
+                                    "this session you will be tasked with assembling new structures from the bricks.\n\nActions\n")
+    assert (bricks.tools, bricks.compact_text, bricks.guard) == (loop.tools, loop.compact_text, loop.guard)
+    for harness in ({"prompt": "minimal", "scene": "x"}, {"prompt": "minimal", **scene, "extra": "y"}):
+        controller.task["harness"] = harness
+        with pytest.raises(AssertionError):
+            agent.Agent(controller, workspace=tmp_path, now=lambda: 1000.)
+
+
 def text_part(value):
     return {"type": "text", "text": value}
 
