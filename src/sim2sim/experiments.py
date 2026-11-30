@@ -77,17 +77,25 @@ def load_experiment(path):
     if minimal_prompt(config) != (not metrics) or minimal_prompt(config) and metadata.get('model_constraints'):
         raise ValueError('choose at least one evaluation metric family; [harness] prompt = "minimal" takes none and no model constraints')
     mode = metadata.get('execution_mode', 'strict_oci')
-    if mode not in ('strict_oci', 'development_shared_filesystem'):
+    if mode not in ('strict_oci', 'development_shared_filesystem', 'codex_oci'):
         raise ValueError('unsupported experiment.execution_mode')
-    model = metadata.get('model', config.get('inference', {}).get('model'))
+    if (mode == 'codex_oci') != ('codex' in config):
+        raise ValueError('codex_oci requires an explicit [codex] configuration')
+    if mode == 'codex_oci':
+        from .codex_harness import validate
+        validate(config)
+    route = config.get('codex', config.get('inference', {}))
+    model = metadata.get('model', route.get('model'))
+    if mode == 'codex_oci' and model != route['model']:
+        raise ValueError('experiment.model differs from the Codex model')
     if mode == 'development_shared_filesystem':
         _text(model, 'experiment.model', 100)
     spec = Experiment(_text(metadata.get('name'), 'experiment.name', 200),
                       _text(metadata.get('environment'), 'experiment.environment', 200), parameters,
                       _texts(metadata.get('model_constraints', []), 'experiment.model_constraints'), metrics, mode, model,
                       perturbation, continuation)
-    if enabled_tools(config) and mode != 'strict_oci':
-        raise ValueError('[tools] requires strict_oci')
+    if enabled_tools(config) and mode == 'development_shared_filesystem':
+        raise ValueError('[tools] requires strict_oci or codex_oci')
     budget = config.get('budget', {})
     wall_only = budget.get('wall_only', False)
     if not isinstance(wall_only, bool):
@@ -252,7 +260,7 @@ def prepare_experiment(config_path, root='experiments', experiment_id=None):
     metadata = {'schema_version': 1, 'id': identifier, 'name': spec.name, 'environment': spec.environment,
                 'created_at': utc_now(), 'physical_parameters': parameters,
                 'model_constraints': list(spec.model_constraints), 'evaluation_metrics': list(spec.evaluation_metrics),
-                'model': spec.model, 'reasoning_effort': config.get('reasoning_effort'), 'execution_mode': spec.execution_mode,
+                'model': spec.model, 'reasoning_effort': config.get('codex', config).get('reasoning_effort'), 'execution_mode': spec.execution_mode,
                 'source_tree_sha256': _tree_hash(directory / 'source'), **origin,
                 **({'perturbation': record} if record else {}), **({'continuation': continuation} if continuation else {})}
     _write(directory / 'experiment.json', metadata)
@@ -278,8 +286,10 @@ def start_experiment(experiment_id, root='experiments', *, refresh_dashboard=Tru
     if not isinstance(parameters, dict) or any(not isinstance(k, str) or not isinstance(v, str) for k, v in parameters.items()):
         raise ValueError('private physical parameter descriptions must remain text keyed/text valued')
     mode = metadata.get('execution_mode', 'strict_oci')
-    if mode not in ('strict_oci', 'development_shared_filesystem'):
+    if mode not in ('strict_oci', 'development_shared_filesystem', 'codex_oci'):
         raise ValueError('unsupported execution mode in prepared metadata')
+    if (mode == 'codex_oci') != ('codex' in config):
+        raise ValueError('prepared run mode disagrees with its Codex configuration')
     if development != (mode == 'development_shared_filesystem'):
         raise ValueError('development_shared_filesystem requires explicit --development and a development configuration')
     source = Path(config['source']['scene']).resolve()
@@ -321,14 +331,14 @@ def start_experiment(experiment_id, root='experiments', *, refresh_dashboard=Tru
         else:
             result = runtime.run(config, prepared_output=True)
         status.update(status='completed', result=result, agent_launched=None if development else True,
-                      model_called=None if development or inference.get('endpoint') else False,
+                      model_called=None if development or mode == 'codex_oci' or inference.get('endpoint') else False,
                       evidence_note='Completed runtime; consult verified inference boundary records for model calls.')
     except Exception as exc:
         message = str(exc)
         blocked = isinstance(exc, runtime.SandboxFailure) or any(token in message.lower() for token in ('resource verification', 'rootless', 'credential'))
         status.update(status='blocked' if blocked else 'failed', reason=type(exc).__name__, error=message,
                       agent_launched=None if (directory / 'audit').exists() else False,
-                      model_called=None if (directory / 'audit').exists() and (development or inference.get('endpoint')) else False,
+                      model_called=None if (directory / 'audit').exists() and (development or mode == 'codex_oci' or inference.get('endpoint')) else False,
                       evidence_note='Runtime audit exists; execution details require verified records.' if (directory / 'audit').exists() else 'No runtime audit: failure occurred before agent/model execution.')
     finally:
         status.update(finished_at=utc_now(), wall_elapsed=time.monotonic() - clock)

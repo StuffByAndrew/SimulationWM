@@ -169,6 +169,8 @@ def _execution_mode(metadata,manifest=None):
     value=metadata.get('execution_mode') or metadata.get('mode') or manifest.get('execution_mode')
     if value=='development_shared_filesystem':
         return dict(kind=value,label='Development · shared FS',detail='Prompt-scoped development execution; shared filesystem/tools are not a hard security boundary.')
+    if value=='codex_oci':
+        return dict(kind=value,label='Codex CLI · OCI',detail='Native Codex harness. The run audit records the remote workspace and OCI isolation checks.')
     if value in ('strict_oci','oci'):
         return dict(kind='strict_oci',label='Strict OCI mode',detail='Declared OCI execution mode; actual enforcement and launch evidence must be checked in the run preflight/audit.')
     return dict(kind='unrecorded',label='Mode unrecorded',detail='No explicit execution-mode provenance was recorded; isolation is not inferred.')

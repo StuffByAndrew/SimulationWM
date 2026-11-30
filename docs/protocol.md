@@ -609,6 +609,22 @@ checks representative forbidden directories and credential environment names
 before use; these checks supplement the rootless/no-network/no-host-directory-
 mount boundary and cannot replace its mandatory effective resource probe.
 
+## Native Codex harness
+
+With `codex_oci`, the first-party app server owns one ephemeral thread and turn for the run. Its
+only execution environment is the first-party exec-server inside the verified network-disabled agent
+OCI step. The host checks the executor's run-specific working directory and the absence of a local
+execution environment before starting the model. A read-only mount exposes two job-private Unix
+sockets for executor traffic and public simulator tool calls. Only the standalone exec-server
+and public adapter files enter the sandbox. The user's Codex account stays on the host.
+
+The native `sim2sim` tools use the same public action schemas, observation images, project ZIPs and
+controller request/response audit as the Python agent. Native Codex shell and file tools work in
+`/workspace`. A configured `[tools] channel` is served during a native shell command. Controller
+phase transitions still retire actions and deliver the task statement in the phase reply. Approvals,
+external integrations, web search and additional agents are disabled for this condition.
+The controller terminates the CLI process group and the resource-limited workspace at the run deadline.
+
 ## Explicit prompt-scoped development bridge
 
 The separately selected `sim2sim.devrunner.run_development(...)` backend is for

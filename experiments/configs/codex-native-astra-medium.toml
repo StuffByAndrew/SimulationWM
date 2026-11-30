@@ -1,0 +1,53 @@
+task = "Reconstruct the observed scene as a MuJoCo XML project. Use interactions to infer its geometry and physical behavior. Submit your best reconstruction and finish."
+record_video = true
+
+[experiment]
+name = "Native Codex Astra Medium · blocks"
+execution_mode = "codex_oci"
+environment = "blocks"
+physical_parameters = { source = "Unmodified blocks environment" }
+model_constraints = []
+evaluation_metrics = ["appearance", "dynamics", "reconstruction"]
+
+[codex]
+model = "gpt-6-astra"
+reasoning_effort = "medium"
+
+[source]
+scene = "environments/blocks/scene.xml"
+
+[sandbox]
+image = "localhost/sim2sim-agent:latest"
+evaluator_image = "localhost/sim2sim:latest"
+process_limit_backend = "slurm_step"
+memory = "4g"
+cpus = 2
+pids = 256
+workspace = "256m"
+
+[sandbox.worker]
+memory = "2g"
+cpus = 1
+pids = 64
+
+[budget]
+wall_only = true
+wall_seconds = 1800
+submission_bytes = 4194304
+max_message_bytes = 12582912
+audit_bytes = 536870912
+
+[simulation]
+rgb = true
+depth = false
+calibration = true
+width = 320
+height = 240
+camera = "fixed"
+
+[evaluation]
+manifest = "manifest.toml"
+entrypoint = "scene.xml"
+width = 160
+height = 120
+timeout_seconds = 180

@@ -322,6 +322,13 @@ The user forbids paying for Inkling: never route an Inkling request to a paid AP
   - A cold 143K-token prefill takes 13 min. A cached re-call takes 12 s.
   - Compare Inkling with other models at matched tokens as well as wall time.
 
+## Native Codex experiment condition
+
+An explicitly prepared `codex_oci` run uses a dedicated researcher Codex login on the host. One native
+Codex CLI session controls the verified, network-disabled Slurm OCI workspace through its remote
+execution server. See `docs/experiments.md` for the Astra Medium preset. This condition has its own
+provenance and is outside the strict API result set. The API presets keep their original credential rules.
+
 ## Repository experiment skills
 
 Record every launched or planned batch in [docs/experiment-log.md](docs/experiment-log.md)
