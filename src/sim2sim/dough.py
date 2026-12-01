@@ -157,7 +157,7 @@ class Scorer:
 
 def outcome(states, scorer, cell, target):
     """Task-phase outcome from reference states [(time_s, qpos), ...] in time order (every SAMPLE_S of scene time is measured,
-    and the last state)."""
+    and the last state; iou_over_time lists each measurement as [scene seconds from the first state, IoU])."""
     states = list(states)
     assert states and all(a[0] <= b[0] for a, b in zip(states, states[1:])), "states must be non-empty and in time order"
     sampled, due = [], states[0][0]
@@ -170,7 +170,8 @@ def outcome(states, scorer, cell, target):
     visits = sum(m["scraper_contact"] and not (k and sampled[k - 1][1]["scraper_contact"]) for k, (_, m) in enumerate(sampled))
     final = {key: value for key, value in sampled[-1][1].items() if key != "scraper_contact"}
     return {**final, "best_iou": best, "time_to_best_iou_s": first - states[0][0], "max_gripper": max(m["gripper"] for _, m in sampled),
-            "scraper_visits": int(visits), "samples": len(sampled), "scene_seconds": states[-1][0] - states[0][0]}
+            "scraper_visits": int(visits), "samples": len(sampled), "scene_seconds": states[-1][0] - states[0][0],
+            "iou_over_time": [[t - states[0][0], m["iou"]] for t, m in sampled]}
 
 
 def _qpos(state):

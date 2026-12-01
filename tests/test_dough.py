@@ -90,6 +90,7 @@ def test_outcome_best_iou_time_and_scraper_visits():
     # sampled every second from 10 s (10.5 is skipped), plus the last state
     assert result["samples"] == 6 and result["iou"] == .5 and result["best_iou"] == .8 and result["time_to_best_iou_s"] == 4.
     assert result["scraper_visits"] == 2 and result["max_gripper"] == .1 and np.isclose(result["scene_seconds"], 4.2)
+    assert np.allclose(result["iou_over_time"], [[0, .1], [1, .4], [2, .6], [3, .7], [4, .8], [4.2, .5]])
 
 
 def test_scene_actuators_hold_their_bias_force_without_control():

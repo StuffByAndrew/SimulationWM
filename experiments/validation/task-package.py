@@ -1,8 +1,9 @@
 """Researcher-only task packages, skills (minimal prompt) vs world model, three seeds each:
 - throw: wave 37 skills vs wave 36 world model, 114 mm basket;
-- bricks: wave 39 toy bricks.
+- bricks: wave 39 toy bricks;
+- dough: wave 40 sticky dough.
 
-usage (compute node): .venv/bin/python experiments/validation/task-package.py LEVEL OUT_DIR, where LEVEL is throw or bricks.
+usage (compute node): .venv/bin/python experiments/validation/task-package.py LEVEL OUT_DIR, where LEVEL is throw, bricks or dough.
 It writes OUT_DIR/{index.html, chat.html, chat-view.js, names.js, style.css, figs/*.png, videos/<run>.mp4, runs/<run>/{chat.js, img/}}
 and OUT_DIR.zip.
 
@@ -15,7 +16,7 @@ Recorded artifacts only:
 - the run-clock traces and full conversations extracted for the reports (report-scan-audit.py, report-chat-extract.py);
 - the task outcomes:
   - python -m sim2sim.throw;
-  - python -m sim2sim.bricks, whose correct_over_time gives the progress line.
+  - python -m sim2sim.bricks and python -m sim2sim.dough, whose correct_over_time and iou_over_time give the progress lines.
 
 Videos are rendered from the recorded states with one wide camera per level, through render_worker, which only sets positions:
 nothing is stepped. The agent's own models are parsed only inside those limited workers. The videos play the task phase in scene
@@ -112,6 +113,28 @@ def bricks_fields(r):
     r["status"] = status
 
 
+DOUGH_REF = {1: ("move −x", 0.20, 0.89), 2: ("move −x +y", 0.06, 0.67), 3: ("move −y", 0.20, 0.80)}  # docs/level-designs/dough-shaping-20261130.md
+
+
+def dough_fields(r):
+    """IoU with the target shape: final, normalised (0 = the lump's start, 1 = a scripted shaper's result) and over time."""
+    o, ref = r["o"], r["ref"]
+    _, start, scripted = DOUGH_REF[r["k"]]
+    assert abs(o["scene_seconds"] - (ref[-1]["time"] - ref[0]["time"])) < 1e-6, (r["run"], o["scene_seconds"])
+    times = [s["time"] - ref[0]["time"] for s in ref]
+    clock = lambda x: ref[bisect_left(times, x - 1e-9)]["wall"]  # first recorded state at or after scene time x
+    series = o["iou_over_time"]
+    norm = (o["iou"] - start) / (scripted - start)
+    r.update(bars=[norm, o["best_iou"], r["task_min"]], marks=[],
+             line=([0] + [(clock(t) - r["started"]) / 60 for t, _ in series] + [r["task_min"]], [series[0][1]] + [v for _, v in series] + [o["iou"]]),
+             cells=[f"{o['iou']:.2f} ({norm:.2f})", f"{o['best_iou']:.2f}", f"{o['off_table']:.0%}"])
+    at = [t for t, _ in series]
+
+    def status(s):
+        return f"IoU with the target shape now: {series[max(0, bisect_right(at, s['time'] - ref[0]['time'] + 1e-9) - 1)][1]:.2f}", None
+    r["status"] = status
+
+
 def outcomes(L):
     out = {Path(x["run"]).name: x for f in L["outcomes"] for x in map(json.loads, f.read_text().splitlines())}
     for f in L.get("published", []):  # the rescanned series must reproduce the published outcomes
@@ -129,7 +152,7 @@ LEVELS = {
         outcomes=[VAL / "w36-throw/throw-outcomes-20261129.jsonl", VAL / "w37-throw/throw-outcomes-20261129.jsonl"],
         view=dict(lookat=[0.034, 0.173, 0.221], distance=2.6, azimuth=-148.0, elevation=-27.0, fovy=55),  # the scene's "fixed" camera
         bars=["Balls in the basket (of 10)", "Throws until the first basket", "Task-phase run clock (min)"],
-        line_y="balls in the basket", columns=["in basket", "throws to first basket"],
+        line_y="balls in the basket", yticks=range(11), columns=["in basket", "throws to first basket"],
         intro="""<p>A Franka explores a hidden scene for up to 3 h with resets allowed. Then a 114 mm basket appears at a seeded spot out of
 reach, and the agent has 90 min to throw 10 balls into it, with no resets. Both arms use the same three basket seeds.</p>
 <ul><li><b>World model</b> (wave 36): the standard prompt, plus a reconstruction world that runs its own model. Its task statement tells it
@@ -149,7 +172,7 @@ instead of the sequence tool, and it practises on the real scene.</li></ul>
         published=[VAL / "w39-bricks/bricks-outcomes-20261130.jsonl", REPORTS / "report-work-20261130-latest/bricks-outcomes-w39-skills-2-002.jsonl"],
         view=dict(lookat=[0.0, -0.25, 0.45], distance=0.95, azimuth=-125.0, elevation=-38.0, fovy=45),  # oblique: arm over the baseplate
         bars=["Target bricks correct (%)", "Minutes to the first correct brick", "Task-phase run clock (min)"],
-        line_y="target bricks correct", columns=["correct", "first correct (min)", "extra bricks"],
+        line_y="target bricks correct", yticks=range(6), columns=["correct", "first correct (min)", "extra bricks"],
         intro="""<p>A Franka explores a hidden scene for up to 3 h with resets allowed. The scene has a baseplate and 12 contact-only
 press-fit toy bricks. Then the task phase reveals a target configuration to build on the baseplate, and the agent has 90 min to build it,
 with no resets. The three targets (tasks 1 to 3) have 5, 4 and 5 bricks, and both arms get the same three. A target brick counts when a
@@ -162,6 +185,25 @@ that it works.</li>
 when the agent's own code sent a NaN, an infrastructure fault since fixed.</p>""",
         line_note="""The number of target bricks correct after every action on the real scene, as scored by <code>sim2sim.bricks</code>
 (<code>correct_over_time</code>), ending at the final state. Correct bricks can stop being correct when the arm knocks them."""),
+    "dough": dict(
+        title="Sticky dough: skills (minimal prompt) vs world model", seed="target", fields=dough_fields,
+        runs={"model": ("World model (wave 40)", [f"w40-dough-model-{k}-20261130-001" for k in (1, 2, 3)]),
+              "skills": ("Skills, minimal prompt (wave 40)", [f"w40-dough-skills-{k}-20261130-001" for k in (1, 2, 3)])},
+        outcomes=[REPORTS / "report-work-20261130-dough/dough-series-w40.jsonl"], published=[VAL / "w40-dough/dough-outcomes-20261130.jsonl"],
+        view=dict(lookat=[0.0, -0.25, 0.45], distance=1.05, azimuth=-125.0, elevation=-42.0, fovy=45),  # oblique: arm over the dough
+        bars=["Normalised IoU (0 = start, 1 = scripted shaper)", "Best IoU during the task", "Task-phase run clock (min)"],
+        line_y="IoU with the target shape", yticks=[0, 0.2, 0.4, 0.6, 0.8, 1.0], columns=["final IoU (normalised)", "best IoU", "dough off the table"],
+        intro="""<p>A Franka explores a hidden scene for up to 3 h with resets allowed. The scene has a lump of 116 adhesive dough
+particles and a scraper blade. Then the task phase reveals a target shape on a grid of cells: move the lump −x, −x+y or −y (targets 1 to
+3, the same for both arms). The agent has 90 min, with no resets. Neither arm is told the dough sticks.</p>
+<ul><li><b>World model</b>: the standard prompt, plus a reconstruction world that runs its own model in both phases.</li>
+<li><b>Skills, minimal prompt</b>: no reconstruction world. It practises on the real scene.</li></ul>
+<p class="note">The normalised IoU rescales the final IoU between the lump's starting overlap with the target (0) and a scripted shaper's
+result (1); start and scripted results are 0.20/0.89, 0.06/0.67 and 0.20/0.80 for targets 1–3. IoU is quantised: one grid cell is
+about 0.1. One run per target.</p>""",
+        line_note="""IoU with the target shape, measured every second of scene time by <code>sim2sim.dough</code>
+(<code>iou_over_time</code>). Each measurement is placed at the run-clock moment of that scene time. Each line starts at the lump's
+starting overlap."""),
 }
 
 
@@ -364,7 +406,7 @@ def fig_progress(L, R, out):
     ax.text(TASK_LIMIT_MIN, 0.3, " 90-min task limit", color="grey", fontsize=9)
     ax.set_xlabel("minutes since the task phase began (run clock: thinking and acting)")
     ax.set_ylabel(L["line_y"])
-    ax.set_yticks(range(int(max(max(r["line"][1]) for r in R)) + 1))
+    ax.set_yticks(L["yticks"])
     ax.spines[["top", "right"]].set_visible(False)
     ax.legend(fontsize=8.5, frameon=False, loc="upper left", bbox_to_anchor=(1.01, 1))
     fig.tight_layout()
