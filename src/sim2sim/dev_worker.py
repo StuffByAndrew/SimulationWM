@@ -28,7 +28,7 @@ def apply_limits(limits):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("role", choices=("candidate", "evaluation", "inspect", "render"))
+    parser.add_argument("role", choices=("candidate", "evaluation", "inspect", "render", "probe"))
     parser.add_argument("--workspace", required=True, type=Path)
     parser.add_argument("--limits", required=True)
     args = parser.parse_args()
@@ -42,6 +42,9 @@ def main():
     elif args.role == "render":
         from .render_worker import main as render_main
         render_main(workspace=args.workspace)
+    elif args.role == "probe":
+        from .render_worker import probe_main
+        probe_main(workspace=args.workspace)
     elif args.role == "candidate":
         from .candidate_worker import main as candidate_main
         candidate_main(project_dir=args.workspace/"project")

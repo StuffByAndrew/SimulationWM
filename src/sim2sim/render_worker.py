@@ -50,3 +50,43 @@ def main(*, workspace):
         sys.stdout.buffer.flush()
     renderer.close()
     sim.close()
+
+
+def probe_main(*, workspace):
+    """dev_worker role "probe": replay one private robot probe of a recorded evaluation on fresh source and candidate simulations,
+    built and run by the evaluator's own code (evaluation._source_simulation, _candidate_simulation, _probe_targets, _panda_probe).
+    Setup line: {evaluation (the run's trusted evaluation config, source_dir an extracted verified snapshot), submission_b64,
+    probe (index into arm_probes), every (ticks between frames), width, height}. For each world it records qpos every `every` ticks,
+    then streams {world, tick, com, rgb_b64} lines rendered from that world's trusted camera. A last line {done, timestep,
+    com: {world: the probe's COM samples}} lets the host check the replay against the evaluator's recorded trajectory."""
+    from . import evaluation as E
+    from .submission import extract_submission
+    setup = json.loads(sys.stdin.buffer.readline(MAX_SETUP))
+    config = E._with_manifest(setup["evaluation"])
+    extract_submission(base64.b64decode(setup["submission_b64"]), workspace / "project", config.get("entrypoint", "scene.xml"))
+    simconfig, source = E._source_simulation(config)
+    _, candidate = E._candidate_simulation(config, simconfig, source, workspace / "project")
+    probe, every, (w, h) = config["arm_probes"][setup["probe"]], int(setup["every"]), (int(setup["width"]), int(setup["height"]))
+    source_ids, candidate_ids = E._probe_targets(source, candidate, config, probe)
+    coms = {}
+    for world, sim, ids in (("source", source, source_ids), ("candidate", candidate, candidate_ids)):
+        states = []
+        observe = lambda current: states.append(current._data.qpos.copy()) if (current.ticks - 1) % every == 0 else None  # noqa: E731
+        _, _, com = E._panda_probe(sim, probe, ids, True, observe)
+        coms[world] = com["com_m"]
+        m, d = sim._model, sim._data
+        m.vis.global_.offwidth, m.vis.global_.offheight = max(w, m.vis.global_.offwidth), max(h, m.vis.global_.offheight)
+        renderer, free = mujoco.Renderer(m, h, w), E._free_object_bodies(sim)
+        mass = m.body_mass[free]
+        for k, qpos in enumerate(states):
+            d.qpos[:] = qpos
+            mujoco.mj_forward(m, d)
+            renderer.update_scene(d, camera=sim._camera_id)
+            line = {"world": world, "tick": k * every, "com": (mass @ d.xipos[free] / mass.sum()).tolist(),
+                    "rgb_b64": base64.b64encode(renderer.render().tobytes()).decode()}
+            sys.stdout.buffer.write(json.dumps(line).encode() + b"\n")
+        renderer.close()
+    sys.stdout.buffer.write(json.dumps({"done": True, "timestep": float(source._model.opt.timestep), "com": coms}).encode() + b"\n")
+    sys.stdout.buffer.flush()
+    source.close()
+    candidate.close()

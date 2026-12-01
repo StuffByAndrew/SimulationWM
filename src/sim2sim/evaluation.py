@@ -423,11 +423,11 @@ def _free_object_bodies(sim):
     return [b for b in range(1,sim._model.nbody) if b not in robot and int(sim._model.body_weldid[b])!=0]
 
 
-def _panda_probe(sim, probe, target_bodies, with_rgb):
+def _panda_probe(sim, probe, target_bodies, with_rgb, observer=None):
     """Robot probe (each step holds the robot action fields: Panda arm_target or Shadow hand_target). Observations after each step,
     robot-target contact ticks, and the composite COM of the free object bodies at ticks
     0, COM_SAMPLE_TICKS, ... (MuJoCo's xipos from the step's own forward pass is the state at the start of that step);
-    the COM samples are None without positive free mass."""
+    the COM samples are None without positive free mass. observer(sim), when given, also runs every tick (researcher replay)."""
     import numpy as np
     sim.action({'op':'reset'},render=False)
     observations=[];contacts=[0];com=[]
@@ -437,6 +437,8 @@ def _panda_probe(sim, probe, target_bodies, with_rgb):
         contacts[0]+=_panda_contact_ticks(current,target_bodies)
         if (current.ticks-1)%COM_SAMPLE_TICKS==0:
             com.append((mass@current._data.xipos[free]/mass.sum()).tolist() if mass.sum()>0 else None)
+        if observer is not None:
+            observer(current)
     old_callback=sim._callback
     sim._callback=record
     try:
@@ -465,12 +467,10 @@ def _com_comparison(source, candidate):
             'trajectory_final_error_m':float(error[-1]),'trajectory_max_error_m':float(error.max())}
 
 
-def _panda_dynamics(source,candidate,config,artifacts):
+def _probe_targets(source,candidate,config,probe):
+    """A robot probe's contact targets: the source's declared object bodies (or the probe's own target_body among them) and every
+    non-robot candidate body."""
     import mujoco
-    import numpy as np
-    probes=config.get('arm_probes')
-    if not isinstance(probes,list) or not probes:
-        raise ValueError('Robot dynamics requires private arm_probes')
     names=config.get('object_bodies')
     if not isinstance(names,list) or not names:
         raise ValueError('Robot dynamics requires target object bodies')
@@ -479,20 +479,26 @@ def _panda_dynamics(source,candidate,config,artifacts):
         body=mujoco.mj_name2id(source._model,mujoco.mjtObj.mjOBJ_BODY,name)
         if body<0: raise ValueError('unknown robot target body')
         source_ids.append(body)
+    named_target=probe.get('target_body')
+    if named_target is not None:
+        body=mujoco.mj_name2id(source._model,mujoco.mjtObj.mjOBJ_BODY,named_target)
+        if body not in source_ids:
+            raise ValueError('Robot probe target must be a declared object body')
+        source_ids=[body]
     from .primitive_metrics import _robot_bodies
     candidate_robot=_robot_bodies(candidate)
-    candidate_ids=[i for i in range(1,candidate._model.nbody) if i not in candidate_robot]
+    return source_ids,[i for i in range(1,candidate._model.nbody) if i not in candidate_robot]
+
+
+def _panda_dynamics(source,candidate,config,artifacts):
+    import numpy as np
+    probes=config.get('arm_probes')
+    if not isinstance(probes,list) or not probes:
+        raise ValueError('Robot dynamics requires private arm_probes')
     results=[]
     with_rgb=bool(config.get('source_config',{}).get('rgb',True))
     for index,probe in enumerate(probes):
-        named_target=probe.get('target_body')
-        if named_target is None:
-            probe_source_ids=source_ids
-        else:
-            body=mujoco.mj_name2id(source._model,mujoco.mjtObj.mjOBJ_BODY,named_target)
-            if body not in source_ids:
-                raise ValueError('Robot probe target must be a declared object body')
-            probe_source_ids=[body]
+        probe_source_ids,candidate_ids=_probe_targets(source,candidate,config,probe)
         a,source_contacts,source_com=_panda_probe(source,probe,probe_source_ids,with_rgb)
         b,candidate_contacts,candidate_com=_panda_probe(candidate,probe,candidate_ids,with_rgb)
         if len(a)!=len(b): raise ValueError('Robot probe trajectory length mismatch')
@@ -602,6 +608,46 @@ def selected_metrics(config):
     return set(value)
 
 
+def _with_manifest(config):
+    """config plus the private manifest's evaluation tables it does not set itself."""
+    config = dict(config)
+    manifest = Path(config['source_dir']) / config.get('manifest', 'manifest.toml')
+    if manifest.is_file():
+        import tomllib
+        metadata = tomllib.loads(manifest.read_text())
+        for key in ('probes', 'correspondence', 'camera', 'graspable_bodies', 'reconstruction', 'hinge_correspondence', 'hinge_matching',
+                    'object_bodies', 'object_geoms', 'arm_probes', 'expert_trajectories', 'transfer_tasks', 'force_profile', 'cloth', 'fixture',
+                    'lowrank', 'tabletop', 'gear_train', 'bottle', 'cable'):
+            if key not in config and key in metadata:
+                config[key] = metadata[key]
+    return config
+
+
+def _source_simulation(config):
+    """The evaluator's fresh source simulation and its config."""
+    from .simulation import Simulation
+    simconfig = dict(config.get('source_config', {}))
+    for key in ('camera', 'width', 'height', 'timestep', 'grasp_solref', 'grasp_solimp', 'grasp_slip_m', 'grasp', 'grasp_slip_rad', 'default_ticks', 'graspable_bodies'):
+        if key in config:
+            simconfig[key] = config[key]
+    return simconfig, Simulation(Path(config['source_dir']) / config.get('source_entrypoint', config.get('entrypoint', 'scene.xml')), simconfig)
+
+
+def _candidate_simulation(config, simconfig, source, project):
+    """The evaluator's fresh candidate simulation of an extracted project: the source's timestep and trusted camera."""
+    import mujoco
+    import numpy as np
+    from .simulation import Simulation
+    camera_quat = np.zeros(4)
+    mujoco.mju_mat2Quat(camera_quat, source._data.cam_xmat[source._camera_id])
+    candidate_config = dict(simconfig, timestep=float(source._model.opt.timestep), trusted_camera={'pos': source._data.cam_xpos[source._camera_id].tolist(),
+        'quat': camera_quat.tolist(), 'fovy': float(source._model.cam_fovy[source._camera_id])})
+    candidate_config.pop('graspable_bodies', None)
+    candidate = Simulation(Path(project) / config.get('entrypoint', 'scene.xml'), candidate_config)
+    _trusted_camera(source, candidate)
+    return candidate_config, candidate
+
+
 def evaluate_submission(zip_bytes: bytes, config: dict) -> dict:
     """Archive an immutable version and return private metrics or explicit failure."""
     version = hashlib.sha256(zip_bytes).hexdigest()
@@ -612,16 +658,7 @@ def evaluate_submission(zip_bytes: bytes, config: dict) -> dict:
         selection = selected_metrics(config)
         explicit_selection = 'metrics' in config
         import numpy as np
-        from .simulation import Simulation
-        manifest = Path(config['source_dir']) / config.get('manifest', 'manifest.toml')
-        if manifest.is_file():
-            import tomllib
-            metadata = tomllib.loads(manifest.read_text())
-            for key in ('probes', 'correspondence', 'camera', 'graspable_bodies', 'reconstruction', 'hinge_correspondence', 'hinge_matching',
-                        'object_bodies', 'object_geoms', 'arm_probes', 'expert_trajectories', 'transfer_tasks', 'force_profile', 'cloth', 'fixture',
-                        'lowrank', 'tabletop', 'gear_train', 'bottle', 'cable'):
-                if key not in config and key in metadata:
-                    config[key] = metadata[key]
+        config = _with_manifest(config)
         output = Path(config['output_dir'])
         versions = output / 'versions'
         versions.mkdir(parents=True, exist_ok=True)
@@ -633,11 +670,7 @@ def evaluate_submission(zip_bytes: bytes, config: dict) -> dict:
             if not target.exists():
                 staging.rename(target)
         report['project_path'] = f'versions/{version}/project'
-        simconfig = dict(config.get('source_config', {}))
-        for key in ('camera', 'width', 'height', 'timestep', 'grasp_solref', 'grasp_solimp', 'grasp_slip_m', 'grasp', 'grasp_slip_rad', 'default_ticks', 'graspable_bodies'):
-            if key in config:
-                simconfig[key] = config[key]
-        source = Simulation(Path(config['source_dir']) / config.get('source_entrypoint', config.get('entrypoint', 'scene.xml')), simconfig)
+        simconfig, source = _source_simulation(config)
         if 'fixture' in selection:
             # A predictor submission (src/sim2sim/predictor.py ran it in isolation; config['predictions'] holds its answers):
             # scored against fresh source releases only, with no candidate scene.
@@ -661,14 +694,7 @@ def evaluate_submission(zip_bytes: bytes, config: dict) -> dict:
             json.dumps(scores, allow_nan=False)
             report.update(status='ok', scores=scores)
             return report
-        import mujoco
-        camera_quat = np.zeros(4)
-        mujoco.mju_mat2Quat(camera_quat, source._data.cam_xmat[source._camera_id])
-        candidate_config = dict(simconfig, timestep=float(source._model.opt.timestep), trusted_camera={'pos': source._data.cam_xpos[source._camera_id].tolist(),
-            'quat': camera_quat.tolist(), 'fovy': float(source._model.cam_fovy[source._camera_id])})
-        candidate_config.pop('graspable_bodies', None)
-        candidate = Simulation(target / 'project' / config.get('entrypoint', 'scene.xml'), candidate_config)
-        _trusted_camera(source, candidate)
+        candidate_config, candidate = _candidate_simulation(config, simconfig, source, target / 'project')
         correspondence = config.get('correspondence')
         artifacts = output / 'artifacts' / version
         source_path = Path(config['source_dir']) / config.get('source_entrypoint', config.get('entrypoint', 'scene.xml'))
