@@ -98,6 +98,7 @@ def test_score_counts_none_some_all_and_rejects_unseated_shifted_and_extra():
               (None, place(model, config, names), still)]
     result = bricks.outcome(model, config, TABLE, states, 5., 120.)
     assert result["complete"] and result["first_correct_s"] == 20. and result["correct_per_minute"] == len(config) / 2
+    assert result["correct_over_time"] == [[5., 0], [20., 1], [35., len(config)]]
 
 
 def test_configuration_parses_the_one_embedded_json():
