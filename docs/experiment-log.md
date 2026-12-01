@@ -6,6 +6,16 @@ details (batch JSON, reports) rather than copying them; never put private scores
 source values or parameter descriptions where an agent could read them. "Budget
 used" = native wall time ÷ wall limit. How to run experiments: [experiments.md](experiments.md).
 
+## 2026-12-01 — Wave 41 JEPA protocol: all 12 runs completed
+- All 12 `w41-<level>-<arm>-20261130-001` ended with status completed (run clocks 167–234 min of 240, 2–7 submissions).
+  Scoring and analysis are the harness engineer's.
+  - tetra-spring-block (kempner_cpu): control 3 submissions; jepa-code 3; jepa-mjcf 4.
+  - marble-heavy-hint: control 2; jepa-code 2; jepa-mjcf 4.
+  - latch-out: control 4; jepa-code 2; jepa-mjcf 7.
+  - tunnel-nonlinear: control 3; jepa-code 4; jepa-mjcf 3.
+- **Timing note:** on sapphire the three control jobs started 2026-11-30 about 21:55–22:05 UTC, and the three JEPA-pair jobs
+  about 03:05 UTC on 12-01 (about 5 h later). tetra-spring-block's arms started together.
+
 ## 2026-11-30 — Wave 41: world-model ("JEPA") protocol, 12 runs launched; wave 40 dough secondaries
 - **Question (user, harness engineer's design):** does a world-model protocol help? `--jepa code` (a learned code model) and
   `--jepa mjcf` (an MJCF model) are compared with the default harness.
