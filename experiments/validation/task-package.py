@@ -307,14 +307,15 @@ def video(L, label, r, out, work):
     for g in np.arange(times[0], times[-1] + 1e-9, 1 / FPS):
         s = ref[bisect_right(times, g + 1e-9) - 1]
         text, flash = r["status"](s)
-        canvas = Image.new("RGB", (2 * W if side else W, H + 80), (18, 18, 18))
+        canvas = Image.new("RGB", (2 * W if side else W, H + 112), (18, 18, 18))
         d = ImageDraw.Draw(canvas)
         d.text((10, 8), f"{label} · {L['seed']} {r['k']} · task phase", font=BOLD, fill="white")
-        d.text((10, 40), f"run clock {s['wall'] / 60:.1f} min (task +{(s['wall'] - r['started']) / 60:.1f}) · scene t {s['time'] - times[0]:.2f} s · {text}",
+        d.text((10, 40), f"run clock {s['wall'] / 60:.1f} min (task +{(s['wall'] - r['started']) / 60:.1f}) · scene t {s['time'] - times[0]:.2f} s",
                font=FONT, fill="white")
+        d.text((10, 70), text, font=FONT, fill="white")
         if flash:
             d.text((canvas.width - 260, 8), flash[0], font=BOLD, fill=flash[1])
-        canvas.paste(panel(source.frame(s), "Real scene (hidden reference world)"), (0, 80))
+        canvas.paste(panel(source.frame(s), "Real scene (hidden reference world)"), (0, 112))
         if side:
             j = P.get(s["action"])
             if j is not None:
@@ -322,9 +323,9 @@ def video(L, label, r, out, work):
                 off = g - first[s["action"]]
                 x = rs[max(0, bisect_right([q["time"] - rs[0]["time"] for q in rs], off + 1e-9) - 1)]
                 last = (model(r["begins"][("reconstruction", j)]["version"]).frame(x), x["wall"])
-                canvas.paste(panel(last[0], f"Its reconstruction: rehearsal at run min {last[1] / 60:.1f}"), (W, 80))
+                canvas.paste(panel(last[0], f"Its reconstruction: rehearsal at run min {last[1] / 60:.1f}"), (W, 112))
             elif last is not None:
-                canvas.paste(panel(last[0], "no rehearsal of this command (last rehearsal frame)", dim=True), (W, 80))
+                canvas.paste(panel(last[0], "no rehearsal of this command (last rehearsal frame)", dim=True), (W, 112))
             else:
                 d.text((W + 20, 300), "no rehearsal yet", font=FONT, fill="white")
         writer.append_data(np.asarray(canvas))
