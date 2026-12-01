@@ -6,6 +6,26 @@ details (batch JSON, reports) rather than copying them; never put private scores
 source values or parameter descriptions where an agent could read them. "Budget
 used" = native wall time ÷ wall limit. How to run experiments: [experiments.md](experiments.md).
 
+## 2026-12-01 — Wave 42: hardest 3 cloth levels without force-torque sensing (Neon, with Neon controls), 5 runs
+- **User:** "also rerun the hardest 3 cloth settings without the force torque sensing". The user chose Neon with Neon
+  with-wrench controls.
+- **Hardest three** by mean last-submission drop Chamfer over the wave 22 runs (results-report-20261124):
+  - cloth-holes 10.6 mm;
+  - center-hole-stiff-rim 3.5 mm;
+  - quadrants-colored 2.19 mm (quadrants-diagonal-colors 2.17 mm is a near tie).
+  The other levels are at 1.8–2.1 mm, near the rest floor of about 2 mm.
+- **Configs** `experiments/configs/wave42-20261201/` (generate-waves.py, db0b167): the gemini-20261120 Neon recipe of each
+  wave 22 original, moved to BYCOST.
+  - `-nowrench` differs from its with-wrench twin only in `wrench = false` and the name lines. The public task never
+    mentions force.
+  - cloth-holes has no new control: its two Neon with-wrench runs exist (`w22-cloth-holes-neon-20261119-001` and
+    `-20261120-001`), and they differ from its nowrench config only in wrench, name and the key/cost lines.
+  - All: 6 h wall, image `trusted-image-isolated-finite.json`.
+- **Runs** `w42-cloth-<level>-<arm>-20261201-001` on sapphire (netscratch), started about 23:55 UTC, all calling after 2 min:
+  - stiff-rim nowrench + wrench: 65370689;
+  - quadrants-colored nowrench + wrench: 65370710;
+  - cloth-holes nowrench: 65370711.
+
 ## 2026-12-01 — Replicates (user request): world model vs minimal-prompt code skills on throw, bricks and dough, 18 runs
 - **User, 2026-12-01:** "repeat the world model vs minimal prompt code skill harnesses for the throwing, lego and dough
   shaping experiments 3 more time each for each setting --> 18 more runs". This lifts the no-replicates rule for these
