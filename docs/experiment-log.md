@@ -6,6 +6,25 @@ details (batch JSON, reports) rather than copying them; never put private scores
 source values or parameter descriptions where an agent could read them. "Budget
 used" = native wall time ÷ wall limit. How to run experiments: [experiments.md](experiments.md).
 
+## 2026-12-01 — Wave 41 scored: world-model ("JEPA") protocol vs control (harness engineer, n=1 per cell)
+- **Scoring:** branch `w41-score` (db0789a, merged as 1ff58a2): `experiments/validation/report-spec-20261201-w41.py`,
+  `ablation-configs/jepa.json`, a `jepa()` analysis in `harness-aids-summary.py`, and the w41 regex in
+  `report-spec-20261114.family()` (tunnel-nonlinear maps to w16).
+  - Outputs: `experiments/reports/results-w41-20261201/` (`jepa.png`, `jepa-summary.json`).
+- **Last submission, control / jepa-code / jepa-mjcf:**
+  - tetra-spring-block COM error, table bodies excluded: 0.50 / 3.24 / 1.40 mm;
+  - marble `traj_mm`: 24.4 / 23.2 / 11.5;
+  - latch-out `fp_rel`: 0.585 / 0.224 / 0.403 (mjcf best 0.136);
+  - tunnel-nonlinear `fp_rel`: 0.004 / 0.098 / 0.239.
+- **Result:** the JEPA arms beat the control on latch-out (both arms) and marble (mjcf). They lost on tetra and
+  tunnel-nonlinear, where the control was near-exact.
+- **Protocol use:**
+  - 0 refused actions; 12–467 cycles per run.
+  - The mjcf arm often had no prediction early (state.py missing) or lost the grasp in replay.
+  - Prediction error showed no consistent decrease over a run.
+- **Caveat:** on sapphire the JEPA pairs started about 5 h after their controls (marble, latch-out, tunnel); tetra's arms
+  started together.
+
 ## 2026-12-01 — Wave 41 JEPA protocol: all 12 runs completed
 - All 12 `w41-<level>-<arm>-20261130-001` ended with status completed (run clocks 167–234 min of 240, 2–7 submissions).
   Scoring and analysis are the harness engineer's.
