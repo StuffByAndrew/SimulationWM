@@ -1135,3 +1135,23 @@ out.mkdir(exist_ok=True)
 for run_id, (env, factor, overrides) in RUNS_W40.items():
     (out / f"{run_id}.toml").write_text(config("Wave 40", BYCOST["pool"], BYCOST["cost"], env, factor, overrides))
 print(out.name, sorted(p.name for p in out.glob("*.toml")))
+
+# Wave 42 (user, 2026-12-01): "rerun the hardest 3 cloth settings without the force torque sensing", on Neon with Neon
+# with-wrench controls (user's choice). Hardest by mean last-submission drop Chamfer over the wave 22 runs (results-report-20261124):
+# cloth-holes 10.6 mm, center-hole-stiff-rim 3.5 mm, quadrants-colored 2.19 mm (quadrants-diagonal-colors 2.17 mm is a near tie).
+# Each config is the gemini-20261120 Neon recipe of its wave 22 original (the recipe of w22-cloth-holes-neon), moved to the
+# BYCOST key; -nowrench differs only in `wrench = false`. cloth-holes needs no new control: its two Neon with-wrench runs exist.
+out = Path(__file__).parent / "wave42-20261201"
+out.mkdir(exist_ok=True)
+wave, _, _, runs = WAVES["wave22-20261116"]
+for run_id in ("w22-cloth-holes", "w22-cloth-center-hole-stiff-rim", "w22-cloth-quadrants-colored"):
+    env, factor, overrides = runs[run_id]
+    neon = {k: v for k, v in overrides.items() if k != "checkpoint"} | {"model": "gemini-4-neon", "cost": 1e6, "pool_usd": 1e6,
+                                                                          "hold": 129600, "provider_hold": 14400}
+    name = run_id.replace("w22-", "w42-")
+    arms = {"nowrench": (factor + "; force-torque sensing disabled (wrench = false)", neon | {"wrench": False})}
+    if run_id != "w22-cloth-holes":
+        arms["wrench"] = (factor, neon)
+    for arm, (f, o) in arms.items():
+        (out / f"{name}-{arm}.toml").write_text(bycost(config("Wave 42", "gemini-20261120", 1e6, env, f, o)))
+print(out.name, sorted(p.name for p in out.glob("*.toml")))
