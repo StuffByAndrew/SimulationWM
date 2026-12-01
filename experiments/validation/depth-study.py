@@ -109,7 +109,7 @@ def fig_scatter(S, out):
         ax.scatter(f["error"], f["cost"], marker="*", s=380, color=c, edgecolor="black", zorder=4, label=f"{NAMES[s['condition']]}: final model {f['depth']}")
     ax.set_xscale("log")
     ax.set_yscale("log")
-    ax.set_xlim(0.01, 1)
+    ax.set_xlim(0.01, 3)
     ax.set_xlabel("probe error (rad, mean RMS of crank and hand over 5 probes; bars: bootstrap 95% over probes)")
     ax.set_ylabel("simulation cost ÷ shallow reference (bars: 5 timing runs)")
     ax.set_title("Every model each agent loaded (hollow) or submitted (filled); star = final submission", fontsize=11)
