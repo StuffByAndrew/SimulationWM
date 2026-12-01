@@ -17,6 +17,7 @@ import html
 import json
 import shutil
 import sys
+import textwrap
 from pathlib import Path
 
 import matplotlib
@@ -29,24 +30,24 @@ REPORTS, CONFIGS = MAIN / "experiments/reports", MAIN / "experiments/validation/
 RECORDINGS = [Path("/n/holylabs/LABS/qianqian_lab/Lab/aejxie/sim2sim-experiments/recordings"),
               Path("/n/netscratch/qianqian_lab/Lab/aejxie/sim2sim-experiments/recordings")]
 WAVES = [
-    dict(wave="25", title="Wave 25: touch harness (local controller + pausable bash) vs control", config="harness-ablation.json", reference="control",
+    dict(wave="25", title="Wave 25: touch harness (local controller + pausable bash) vs control", config="harness-ablation.json", reference="control", attempts=["harness"],
          data=REPORTS / "results-harness-20261127/data.js", figure=REPORTS / "harness-ablation-20261127/harness-ablation.png",
          notes=[REPORTS / "harness-ablation-20261127/README.md", REPORTS / "harness-ablation-20261127/harness-log-study.txt"], report=None,
          about="Shadow hand levels. The harness arm adds a local copy of the reconstruction world (the agent's own model run with the exact "
                "public observations, plus taxel geometry) and pausable bash."),
-    dict(wave="33", title="Wave 33: one harness aid at a time vs control", config="harness-aids.json", reference="control",
+    dict(wave="33", title="Wave 33: one harness aid at a time vs control", config="harness-aids.json", reference="control", attempts=["replay", "ledger", "skeptic", "coverage", "shortctx"],
          summary=REPORTS / "results-w33-20261129/harness-aids-summary.json", figure=REPORTS / "results-w33-20261129/harness-aids.png",
          notes=[MAIN / "docs/research/harness-aids-results-20261129.md"], report=REPORTS / "results-w33-20261129", primary={"tetra": "abs:com_excl_mm"},
          about="Eight levels; each aid is one sandbox_agent switch on the old harness. Replay: the 6 latest real-scene episodes are replayed "
                "against each loaded model with per-channel residuals. Ledger: a hypothesis/anomaly ledger recited every turn, finish refused "
                "while an anomaly is open. Skeptic: a fresh-context reviewer after each submit. Coverage: a coverage summary of its real-scene "
                "interactions recited every turn. Short context: compaction at 50K instead of 100K tokens."),
-    dict(wave="38", title="Wave 38: summary compaction vs CLM self-edited context", config="clm-context.json", reference="summary",
+    dict(wave="38", title="Wave 38: summary compaction vs CLM self-edited context", config="clm-context.json", reference="summary", attempts=["clm"],
          summary=REPORTS / "results-w38-20261130/clm-context-summary.json", figure=REPORTS / "results-w38-20261130/clm-context.png",
          notes=[], report=REPORTS / "results-w38-20261130",
          about="Three levels from easy to hard; both arms have the same 100K-token context budget. Summary: the harness compacts old turns into "
                "a summary. CLM: the agent edits its own context (Context-Language-Model style). The wave 33 control is a second summary sample."),
-    dict(wave="41", title="Wave 41: world-model (\"JEPA\") protocol vs control", config="jepa.json", reference="control",
+    dict(wave="41", title="Wave 41: world-model (\"JEPA\") protocol vs control", config="jepa.json", reference="control", attempts=["jepa-code", "jepa-mjcf"],
          summary=REPORTS / "results-w41-20261201/jepa-summary.json", figure=REPORTS / "results-w41-20261201/jepa.png",
          notes=[], report=REPORTS / "results-w41-20261201",
          about="Four levels; the agent keeps a world model it predicts with before acting and checks after: a learned code model (jepa-code) "
@@ -76,6 +77,93 @@ def values(w):
             rows[title.replace("\n", " ")] = (key, {arm: (err(key, next(s["m"][key] for s in reversed(R[runs[0]]["subs"]) if s["m"].get(key) is not None)), None)
                                                     for arm, runs in sides.items()})
     return c, rows
+
+
+def all_metrics(w):
+    """{level: [(key, label, {arm: last error})]} over every metric of the level's family in the wave's figure config, except the
+    excluded table-body mass (a record of what was excluded, not an error)."""
+    c = json.loads((CONFIGS / w["config"]).read_text())
+    S = json.loads(w["summary"].read_text()) if "summary" in w else None
+    R = None if S else json.loads(w["data"].read_text()[len("window.R="):-1])["runs"]
+    out = {}
+    for title, fam, sides in c["rows"]:
+        title = title.replace("\n", " ")
+        rows = []
+        for key, label, *_ in c["families"][fam]:
+            if key == "abs:extra_mass":
+                continue
+            if S:
+                arms = {arm: err(key, a["metrics"][key]["last"]) for arm, a in S[title]["arms"].items() if key in a["metrics"]}
+            else:
+                arms = {arm: err(key, next((s["m"][key] for s in reversed(R[runs[0]]["subs"]) if s["m"].get(key) is not None), None))
+                        for arm, runs in sides.items()}
+            rows.append((key, label, arms))
+        out[title] = rows
+    return c, out
+
+
+def metric_label(key, label):
+    """The bar's label: what the plotted error is."""
+    if key == "bottle_agree":
+        return "probe outcome disagreement (1 − agreement)"
+    if key.startswith("r:"):
+        return label.replace(" ÷ true", "") + " error, |÷ true − 1|"
+    return label
+
+
+def attempt_figures(out):
+    """One figure per harness attempt: clusters = scenes, bars = that scene's metrics, height = the attempt's last error ÷ the baseline's."""
+    files = []
+    for w in WAVES:
+        c, levels = all_metrics(w)
+        names = {x["id"]: x["name"] for x in c["conditions"]}
+        for arm in w["attempts"]:
+            fig, ax = plt.subplots(figsize=(max(10, 0.62 * sum(len(v) for v in levels.values()) + 3), 8.5))
+            x, ticks, labels, centres, tally, skipped = 0.0, [], [], [], [0, 0, 0], []
+            for title, rows in levels.items():
+                bars = [(key, label, m[arm], m[w["reference"]]) for key, label, m in rows if m.get(arm) is not None and m.get(w["reference"]) is not None]
+                if not bars:
+                    skipped.append(title)
+                    continue
+                start = x
+                for key, label, a, b in bars:
+                    r = 1.0 if a == b else float(np.clip((a + 1e-12) / (b + 1e-12), 1e-3, 1e3))
+                    color = "#1baf7a" if r < 0.95 else "#c4332f" if r > 1.05 else "#8b9298"
+                    tally[0 if r < 0.95 else 2 if r > 1.05 else 1] += 1
+                    ax.bar(x, r - 1, bottom=1, width=0.8, color=color)
+                    if abs(r - 1) < 1e-9:  # an exact tie has no bar: mark it
+                        ax.plot(x, 1, "s", color=color, ms=7)
+                    clipped = r <= 1e-3 or r >= 1e3  # its label goes inside the bar, next to 1
+                    y = (1.25 if r >= 1 else 0.8) if clipped else (r * 1.15 if r >= 1 else r / 1.15)
+                    ax.text(x, y, f"{a:.3g} vs {b:.3g}", rotation=90, ha="center", va="bottom" if r >= 1 else "top", fontsize=7.5,
+                            color="white" if clipped else "black")
+                    ticks.append(x)
+                    labels.append(metric_label(key, label))
+                    x += 1
+                centres.append(((start + x - 1) / 2, title))
+                ax.axvspan(start - 0.5, x - 0.5, color="#f2f2f2" if len(centres) % 2 else "white", zorder=0)
+                x += 0.8
+            ax.axhline(1, color="black", lw=1)
+            ax.set_yscale("log")
+            ax.set_ylim(1e-4, 1e5)
+            ax.set_xlim(-0.8, x - 0.6)
+            ax.set_xticks(ticks, labels, rotation=55, ha="right", fontsize=8)
+            for cx, title in centres:
+                ax.text(cx, 1.01, textwrap.fill(title, 18), ha="center", va="bottom", fontsize=8.5, fontweight="bold",
+                        transform=matplotlib.transforms.blended_transform_factory(ax.transData, ax.transAxes))
+            ax.set_ylabel("final error with the attempt ÷ baseline (log)\nbelow 1 = better than the baseline")
+            ax.set_title(f"Wave {w['wave']}: {names[arm]} vs baseline ({names[w['reference']]})  ·  bars better / same / worse: "
+                         f"{tally[0]} / {tally[1]} / {tally[2]}" + (f"\nnot scored: {'; '.join(skipped)}" if skipped else ""), fontsize=11, pad=58)
+            ax.spines[["top", "right"]].set_visible(False)
+            fig.text(0.01, 0.005, textwrap.fill("Each cluster is a scene; each bar one of its evaluation metrics, labelled below. On the bar: "
+                     "last-submission error with the attempt vs the baseline. Green: better by more than 5%; red: worse; grey: within 5% (a grey "
+                     "square: exactly equal). Bars clipped at 1000×. One run per cell.", 170), fontsize=8, color="#444")
+            fig.tight_layout(rect=(0, 0.02, 1, 1))
+            f = f"figures/attempt-wave{w['wave']}-{arm}.png"
+            fig.savefig(out / f, dpi=130)
+            plt.close(fig)
+            files.append((w, arm, names[arm], f))
+    return files
 
 
 def overview(out):
@@ -129,6 +217,7 @@ def main():
     for sub in ("figures", "notes", "reports"):
         (out / sub).mkdir(parents=True)
     tallies = overview(out)
+    attempts = attempt_figures(out)
     e, sections = html.escape, []
     for w in WAVES:
         fig = f"figures/wave{w['wave']}-{w['figure'].name}"
@@ -164,6 +253,12 @@ patterns across levels.</p>
 <p class="note">Each row is a level; each marker is an arm's final error ÷ the reference arm's, on a log scale (left of 1 = better than the
 reference). Filled: last submission; hollow: at the run-clock minute every arm of the level reached. The metric name is at the right.
 Ratios ÷ true count as |x − 1|. On the spring level in wave 33 the metric is the table-excluded COM error, as in waves 38 and 41.</p>
+<h2>Each attempt vs the baseline</h2>
+<p class="note">One figure per harness attempt. Each cluster is a scene it ran on, and each bar one of that scene's evaluation metrics (named
+under the bar). The bar is the attempt's last-submission error ÷ the baseline's on a log scale: below 1 (green) is better, above 1 (red) is
+worse, and within 5% is grey. The two values are printed on the bar. The baseline is the run without that harness change: the control of
+the same wave, or summary compaction in wave 38.</p>
+{''.join(f"<h3>Wave {w['wave']}: {html.escape(name)}</h3><img class='fig' src='{f}' alt='{html.escape(name)}'>" for w, arm, name, f in attempts)}
 {''.join(sections)}
 </main></body></html>
 """)
