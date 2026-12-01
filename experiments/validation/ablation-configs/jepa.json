@@ -1,0 +1,180 @@
+{
+ "title": "Wave 41 world-model protocol: the same level and config under three arms that differ only in the sandbox agent's command (Gemini 4 Neon, BYCOST, 4 h, strict runs, one run per cell): control (default harness), jepa-code (the agent's encoder plus a code world model, a world-model cycle around every reference action) and jepa-mjcf (the same encoder, the agent's MuJoCo project as the world model). Control on the finite image, JEPA arms on the jepa image (same evaluator). Left: the control run's first camera frame and settings. Each dot is a scored submission; the line holds its value until the next one.\nDotted line: truth (ratios) or no-mechanism error (1). Spring rows: submitted bodies heavier than 10x the hidden movable mass (a table) are excluded from part masses and shown as their own mass.",
+ "data": [
+  "/n/home00/aejxie/sim2sim/experiments/reports/results-w41-20261201/data.js"
+ ],
+ "frames": 1,
+ "conditions": [
+  {
+   "id": "control",
+   "name": "control",
+   "color": "#7a8aa0"
+  },
+  {
+   "id": "jepa-code",
+   "name": "JEPA, code world model",
+   "color": "#257de0"
+  },
+  {
+   "id": "jepa-mjcf",
+   "name": "JEPA, MJCF world model",
+   "color": "#f47230"
+  }
+ ],
+ "families": {
+  "tetra": [
+   [
+    "abs:com_excl_mm",
+    "COM error, table bodies excluded (mm)",
+    5.0,
+    "log"
+   ],
+   [
+    "r:mass:cluster",
+    "cluster mass ÷ true (table bodies excluded)",
+    0.1,
+    "ratio"
+   ],
+   [
+    "r:mass:block",
+    "block mass ÷ true (table bodies excluded)",
+    0.1,
+    "ratio"
+   ],
+   [
+    "r:stiffness",
+    "spring stiffness ÷ true",
+    0.1,
+    "ratio"
+   ],
+   [
+    "com_mm",
+    "COM error, evaluator (mm; includes table bodies)",
+    5.0,
+    "log"
+   ],
+   [
+    "abs:extra_mass",
+    "excluded table-body mass (kg)",
+    null,
+    "zero"
+   ]
+  ],
+  "marble": [
+   [
+    "traj_mm",
+    "composite COM path error, 4 throws (mm)",
+    5.0,
+    "log"
+   ],
+   [
+    "com_mm",
+    "COM error (mm)",
+    5.0,
+    "log"
+   ],
+   [
+    "r:mass",
+    "total mass ÷ true",
+    0.1,
+    "ratio"
+   ]
+  ],
+  "latch": [
+   [
+    "fp_rel",
+    "force-profile error ÷ true force",
+    0.2,
+    "log1"
+   ],
+   [
+    "chamfer_mm",
+    "stick shape, Chamfer (mm)",
+    2.0,
+    "log"
+   ]
+  ],
+  "tunnel": [
+   [
+    "fp_rel",
+    "force-profile error ÷ true force",
+    0.2,
+    "log1"
+   ],
+   [
+    "mech_rel",
+    "mechanism force error, working range (÷ true force; wave 16)",
+    0.2,
+    "log1"
+   ],
+   [
+    "chamfer_mm",
+    "stick shape, Chamfer (mm)",
+    2.0,
+    "log"
+   ]
+  ]
+ },
+ "rows": [
+  [
+   "Cluster on a spring,\nblock mass stated",
+   "tetra",
+   {
+    "control": [
+     "w41-tetra-spring-block-control-20261130-001"
+    ],
+    "jepa-code": [
+     "w41-tetra-spring-block-jepa-code-20261130-001"
+    ],
+    "jepa-mjcf": [
+     "w41-tetra-spring-block-jepa-mjcf-20261130-001"
+    ]
+   }
+  ],
+  [
+   "Sealed box, heavy ball",
+   "marble",
+   {
+    "control": [
+     "w41-marble-heavy-hint-control-20261130-001"
+    ],
+    "jepa-code": [
+     "w41-marble-heavy-hint-jepa-code-20261130-001"
+    ],
+    "jepa-mjcf": [
+     "w41-marble-heavy-hint-jepa-mjcf-20261130-001"
+    ]
+   }
+  ],
+  [
+   "Tunnel from outside:\npush-push latch",
+   "latch",
+   {
+    "control": [
+     "w41-latch-out-control-20261130-001"
+    ],
+    "jepa-code": [
+     "w41-latch-out-jepa-code-20261130-001"
+    ],
+    "jepa-mjcf": [
+     "w41-latch-out-jepa-mjcf-20261130-001"
+    ]
+   }
+  ],
+  [
+   "Tunnel from outside:\nnonlinear spring",
+   "tunnel",
+   {
+    "control": [
+     "w41-tunnel-nonlinear-control-20261130-001"
+    ],
+    "jepa-code": [
+     "w41-tunnel-nonlinear-jepa-code-20261130-001"
+    ],
+    "jepa-mjcf": [
+     "w41-tunnel-nonlinear-jepa-mjcf-20261130-001"
+    ]
+   }
+  ]
+ ]
+}
