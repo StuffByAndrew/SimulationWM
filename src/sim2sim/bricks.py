@@ -148,18 +148,18 @@ def _array(state, key):
 
 def outcome(model, config, table, states, task_start_wall, task_wall_seconds):
     """Task-phase outcome from [(wall_elapsed or None, qpos, qvel), ...] (reference action end states in time order, the last
-    the final state): the final score, completeness, extras, time to the first correct brick and correct bricks per minute."""
+    the final state): the final score, completeness, extras, the correct count after every delivered action ([seconds from the
+    task phase start, correct], correct_over_time), the time to the first correct brick and correct bricks per minute."""
     import mujoco
     data, addr = mujoco.MjData(model), addresses(model, table)
-    first = None
-    for wall, qpos, qvel in states[:-1]:
-        if first is None and wall is not None and score(model, data, qpos, qvel, config, table, addr)["correct"]:
-            first = wall - task_start_wall
+    series = [[wall - task_start_wall, score(model, data, qpos, qvel, config, table, addr)["correct"]] for wall, qpos, qvel in states[:-1]
+              if wall is not None]
+    first = next((t for t, correct in series if correct), None)
     final = score(model, data, states[-1][1], states[-1][2], config, table, addr)
     return {"targets": len(config), "correct": final["correct"], "fraction_correct": final["correct"] / len(config),
             "complete": final["correct"] == len(config), "matched": final["matched"], "extra_on_baseplate": final["extra_on_baseplate"],
             "nearest_misses": final["nearest_misses"],
-            "first_correct_s": first, "task_wall_seconds": task_wall_seconds,
+            "first_correct_s": first, "correct_over_time": series, "task_wall_seconds": task_wall_seconds,
             "correct_per_minute": None if not task_wall_seconds else final["correct"] / (task_wall_seconds / 60)}
 
 
