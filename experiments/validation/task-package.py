@@ -30,6 +30,7 @@ import sys
 import tempfile
 import uuid
 from bisect import bisect_left, bisect_right
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import imageio.v2 as imageio
@@ -472,8 +473,8 @@ def main():
         (src,) = [d / r["run"] for d in CHATS if (d / r["run"] / "chat.js").is_file()]
         shutil.copytree(src, out / "runs" / r["run"])
     work = Path(tempfile.mkdtemp(prefix="render-"))
-    for r in R:
-        video(L, r["label"], r, out / "videos", work)
+    with ThreadPoolExecutor(len(R)) as pool:  # each video's rendering runs in its own worker processes, so threads overlap
+        list(pool.map(lambda r: video(L, r["label"], r, out / "videos", work), R))
     shutil.rmtree(work)
     page(L, R, out)
     print(shutil.make_archive(str(out), "zip", out.parent, out.name))
