@@ -232,8 +232,9 @@ def family(run):
     if m:
         return f"w21-{m.group(1)}"
     # later single-factor waves on existing levels: 31b (no resets), 33 (one harness aid each), 34 (real-time reference world),
-    # 38 (summary compaction vs CLM self-edited context)
-    m = re.match(r"(?:w31b-(.+)-noreset|w33-(.+)-(?:control|replay|ledger|skeptic|coverage|shortctx)|w34-(.+)-realtime|w38-(.+)-(?:summary|clm))-\d{8}-\d{3}$", run)
+    # 38 (summary compaction vs CLM self-edited context), 41 (world-model protocol: control, --jepa code, --jepa mjcf)
+    m = re.match(r"(?:w31b-(.+)-noreset|w33-(.+)-(?:control|replay|ledger|skeptic|coverage|shortctx)|w34-(.+)-realtime|w38-(.+)-(?:summary|clm)"
+                 r"|w41-(.+)-(?:control|jepa-code|jepa-mjcf))-\d{8}-\d{3}$", run)
     if m:
         level = next(g for g in m.groups() if g)
         return f"{LEVEL_ORIGIN[level]}-{level}"
@@ -242,7 +243,8 @@ def family(run):
 
 LEVEL_ORIGIN = {"latch-out": "w20", "hand-smooth-mesh": "w21", "cloth-holes": "w22", "cube-spring-block-mjcf": "w26", "marble-heavy-hint": "w19",
                 "tetra-spring-k": "w11", "bottle-contents-1grasp": "w32", "bottle-empty-1grasp": "w32", "hand-spiky": "w21", "hand-prism": "w21",
-                "tetra-spring": "w20", "cube-spring": "w20", "tetra-spring-block": "w20"}  # level -> the wave that defined it
+                "tetra-spring": "w20", "cube-spring": "w20", "tetra-spring-block": "w20",
+                "tunnel-nonlinear": "w16"}  # level -> the wave that defined it
 
 
 def estimates(run, source, m, default):
