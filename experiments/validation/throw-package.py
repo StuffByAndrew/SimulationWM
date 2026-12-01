@@ -196,14 +196,14 @@ def fig_outcomes(R, out):
         ax.set_xticks([0, 1], ["Skills\n(minimal prompt)", "World model"])
         ax.set_title(title, fontsize=11)
         ax.spines[["top", "right"]].set_visible(False)
-    fig.suptitle("Bars: mean of 3 seeds; error bars: ±1 standard deviation; dots: individual seeds", fontsize=9.5, y=0.02)
-    fig.tight_layout(rect=(0, 0.04, 1, 1))
+    fig.text(0.5, 0.015, "Bars: mean of 3 seeds; error bars: ±1 standard deviation; dots: individual seeds", ha="center", fontsize=9.5)
+    fig.tight_layout(rect=(0, 0.06, 1, 1))
     fig.savefig(out / "outcomes.png", dpi=150)
     plt.close(fig)
 
 
 def fig_cumulative(R, out):
-    fig, ax = plt.subplots(figsize=(10, 4.8))
+    fig, ax = plt.subplots(figsize=(13, 4.8))
     for r in R:
         b = [(x["clock"] - r["bt"]) / 60 for x in r["throws"] if x["outcome"] == "basket"]
         ax.step([0] + b + [r["task_min"]], list(range(len(b) + 1)) + [len(b)], where="post", color=ARMS[r["arm"]][1], ls=LS[r["k"]], lw=2.2,
@@ -219,7 +219,7 @@ def fig_cumulative(R, out):
     ax.set_ylabel("balls in the basket")
     ax.set_yticks(range(11))
     ax.spines[["top", "right"]].set_visible(False)
-    ax.legend(fontsize=8.5, frameon=False, loc="upper left")
+    ax.legend(fontsize=8.5, frameon=False, loc="upper left", bbox_to_anchor=(1.01, 1))
     fig.tight_layout()
     fig.savefig(out / "cumulative.png", dpi=150)
     plt.close(fig)
@@ -238,15 +238,15 @@ def fig_timeline(R, out):
         for k, v in spans.items():
             ax.broken_barh(v, (row - 0.36, 0.72), facecolors=TIME_COLORS[k], linewidth=0)
         ax.plot([r["bt"] / 60] * 2, [row - 0.48, row + 0.48], color="black", lw=4, solid_capstyle="butt")
-        ax.text(r["bt"] / 60 - 1, row - 0.42, "explore", ha="right", va="top", fontsize=8)
-        ax.text(r["bt"] / 60 + 1, row - 0.42, "task", ha="left", va="top", fontsize=8)
+        ax.text(r["bt"] / 60 - 1.5, row - 0.39, "explore", ha="right", va="bottom", fontsize=8)
+        ax.text(r["bt"] / 60 + 1.5, row - 0.39, "task", ha="left", va="bottom", fontsize=8)
     ax.set_yticks(range(len(R)), [f"{ARMS[r['arm']][0]} · seed {r['k']}" for r in R])
     ax.set_ylim(len(R) - 0.4, -0.75)
     ax.set_xlim(0, max(r["end"] for r in R) / 60 + 2)
     ax.set_xlabel("run clock (min)")
     ax.spines[["top", "right"]].set_visible(False)
     names = dict((k, n) for k, n, _ in BLD.TIME)
-    ax.legend(handles=[matplotlib.patches.Patch(color=c, label=names[k]) for k, c in TIME_COLORS.items()], ncol=7, fontsize=8.5,
+    ax.legend(handles=[matplotlib.patches.Patch(color=c, label=names[k]) for k, c in TIME_COLORS.items()], ncol=4, fontsize=8.5,
               frameon=False, loc="lower left", bbox_to_anchor=(0, 1.0))
     fig.tight_layout()
     fig.savefig(out / "timeline.png", dpi=150)
@@ -294,7 +294,8 @@ controller actions in the real scene or in its reconstruction world. Very short 
 time: the long pauses while the agent thinks are cut, and the header shows the run clock. For the world model, each real command is shown
 beside the reconstruction-world rehearsal of the identical command, aligned in scene time from the command's start; the right-hand caption
 gives the run minute of that rehearsal. The rehearsal ran in the agent's own model, from that world's state at the time, so the two
-starting states can differ.</p>
+starting states can differ. Each pane shows the camera view the agent had chosen in that world, so the two views can differ too. During
+a camera or observe action the right pane keeps the last rehearsal frame, dimmed.</p>
 {vids}
 <h2>5 · Full conversations</h2>
 <p>{" · ".join(f"<a href='chat.html?run={r['run']}'>{e(ARMS[r['arm']][0])} seed {r['k']}</a>" for r in R)}</p>
