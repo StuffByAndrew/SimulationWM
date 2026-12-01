@@ -6,6 +6,26 @@ details (batch JSON, reports) rather than copying them; never put private scores
 source values or parameter descriptions where an agent could read them. "Budget
 used" = native wall time ÷ wall limit. How to run experiments: [experiments.md](experiments.md).
 
+## 2026-12-01 — Replicates (user request): world model vs minimal-prompt code skills on throw, bricks and dough, 18 runs
+- **User, 2026-12-01:** "repeat the world model vs minimal prompt code skill harnesses for the throwing, lego and dough
+  shaping experiments 3 more time each for each setting --> 18 more runs". This lifts the no-replicates rule for these
+  runs only.
+- **Configs:** every original config is rerun once, unchanged, with the same seeds and targets k = 1..3.
+  - Throw (small basket): `wave37-20261129/w37-throw-skills-minimal-k` and `wave36-20261129/w36-throw-model-k`. The throw
+    model arm uses `sequence` as in wave 36; every other arm uses the channel tool.
+  - Bricks: `wave39-20261130/w39-bricks-{skills,model}-k`.
+  - Dough: `wave40-20261130/w40-dough-{skills,model}-k`.
+  - All BYCOST, explore 10800 s + task 5400 s.
+- **Image:** `trusted-image-isolated-finite.json` for all 18 (the NaN-safe client; prompts byte-identical). The originals
+  ran on cable-phases (w36), minimal (w37), bricks (w39) and finite (w40).
+- **Runs** `<config stem>-20261201-001` on netscratch, one skills-k + model-k pair per allocation. All started about 22:52 UTC
+  and were calling after 2 min.
+  - test: dough 65350994/65351013/65351015 (k=1..3) and bricks k=1 65351021.
+  - kempner_cpu (16 CPU): bricks k=2 65351033 and k=3 65351055.
+  - sapphire (16 CPU): throw k=1..3 65351059/65351079/65351093.
+- **Outcome after the runs:** `sim2sim.throw`, `sim2sim.bricks` and `sim2sim.dough` (with secondaries), then the analysis
+  handoff.
+
 ## 2026-12-01 — Wave 41 scored: world-model ("JEPA") protocol vs control (harness engineer, n=1 per cell)
 - **Scoring:** branch `w41-score` (db0789a, merged as 1ff58a2): `experiments/validation/report-spec-20261201-w41.py`,
   `ablation-configs/jepa.json`, a `jepa()` analysis in `harness-aids-summary.py`, and the w41 regex in
