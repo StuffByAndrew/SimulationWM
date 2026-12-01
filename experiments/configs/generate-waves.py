@@ -777,6 +777,19 @@ for run_id, (env, factor, overrides) in RUNS_W28.items():
     (out / f"{run_id}.toml").write_text(config("Wave 28", "gemini-20261124", 1e6, env, factor, overrides))
 print(out.name, sorted(p.name for p in out.glob("*.toml")))
 
+# Wave 28b (user, 2026-11-30): a fourth gear-train condition whose appended sentence asks for the most efficient forward model.
+# Single factor against G-recon: the same GEAR_W28 settings, image record (trusted-image-isolated-wrench.json) and pool. No stated
+# use or score, and none of the design's forbidden words (simple, lumped, detailed, every gear).
+GEAR_EFFICIENT = (" Find the most efficient forward model of this mechanism: the model that simulates fastest while predicting how the "
+                  "crank and hand move as accurately as possible.")
+RUNS_W28B = {"w28b-gear-efficient": ("gear_train", "gear train, asked for the most efficient forward model; weld grasp with wrench, RGBD, "
+                                                   "movable camera, sequence tool; gemini-4-neon", {**GEAR_W28, "task": TASK_GEAR + GEAR_EFFICIENT})}
+out = Path(__file__).parent / "wave28b-20261130"
+out.mkdir(exist_ok=True)
+for run_id, (env, factor, overrides) in RUNS_W28B.items():
+    (out / f"{run_id}.toml").write_text(config("Wave 28b", "gemini-20261124", 1e6, env, factor, overrides))
+print(out.name, sorted(p.name for p in out.glob("*.toml")))
+
 # Wave 31 (user, 2026-11-25, top priority): resets vs no resets. Levels whose completed Neon runs reset often (gemini-20261120:
 # latch-out 27, hand smooth-mesh 21, cloth-holes 17, tetra-spring-k 11, marble-heavy-hint 9; w26 cube-spring-block mjcf 24).
 # Each no-reset config is its Neon baseline's config with [simulation] resets = false (option noreset) (the reset action is not offered) and,
