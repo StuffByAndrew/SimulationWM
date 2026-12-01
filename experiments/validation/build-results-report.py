@@ -169,9 +169,19 @@ HARNESS_OPS = ("progress", "finish", "begin_task", "sam3d")
 
 
 def run_time(trace, kinds):
-    """Seconds of the run clock (the audit's wall_elapsed: holds excluded) per TIME category, and the seconds of bash time split
-    between calls of different categories. The controller serves one request at a time, and each action interval (action_begin
-    to action_end) counts by its op: inference -> model, submit -> scoring, load_reconstruction or any reconstruction-world
+    """Seconds of the run clock (the audit's wall_elapsed: holds excluded) per TIME category (run_segments summed), and the seconds
+    of bash time split between calls of different categories."""
+    out, split = {k: 0.0 for k, _, _ in TIME}, 0.0
+    for start, end, owner in run_segments(trace, kinds):
+        for k, w in owner.items():
+            out[k] += w * (end - start)
+        split += (end - start) * (len(owner) > 1)
+    return out, split
+
+
+def run_segments(trace, kinds):
+    """The run clock as consecutive (start, end, {TIME category: share}) intervals. The controller serves one request at a time,
+    and each action interval (action_begin to action_end) counts by its op: inference -> model, submit -> scoring, load_reconstruction or any reconstruction-world
     action -> recon, any other world action -> real, notes and other ops -> harness. The time between actions is the agent's
     container running tools. It belongs to the latest model reply that called tools (a reply without tool calls, e.g. a context
     compaction or a review inside a tool, changes nothing), split evenly between that reply's bash calls (local_sim when the
@@ -182,21 +192,14 @@ def run_time(trace, kinds):
     replies = {e["id"]: e for e in trace if e["kind"] == "response"}
     (total,) = [e["t"] for e in trace if e["kind"] == "termination"]
     kinds, kind = iter(kinds), None
-    out, split, owner, last = {k: 0.0 for k, _, _ in TIME}, 0.0, {"harness": 1.0}, 0.0
-
-    def gap(until):
-        nonlocal split
-        for k, w in owner.items():
-            out[k] += w * (until - last)
-        split += (until - last) * (len(owner) > 1)
-
+    owner, last = {"harness": 1.0}, 0.0
     for a in (e for e in trace if e["kind"] == "action"):
         e, op = ends[a["id"]], a["op"]
         assert e["op"] == op and last - 1e-3 <= a["t"] <= e["t"], (a, e, last)  # one request at a time
         assert op in ("inference", "submit", "load_reconstruction") + WORLD_OPS + HARNESS_OPS, op
-        gap(a["t"])
-        out["model" if op == "inference" else "scoring" if op == "submit" else "harness" if op in HARNESS_OPS else
-            "recon" if a["world"] == "reconstruction" or op == "load_reconstruction" else "real"] += e["t"] - a["t"]
+        yield last, a["t"], owner
+        yield a["t"], e["t"], {"model" if op == "inference" else "scoring" if op == "submit" else "harness" if op in HARNESS_OPS else
+                               "recon" if a["world"] == "reconstruction" or op == "load_reconstruction" else "real": 1.0}
         last = e["t"]
         if op != "inference":
             continue
@@ -213,8 +216,7 @@ def run_time(trace, kinds):
         if calls:
             owner = {c: cats.count(c) / len(cats) for c in set(cats)} if cats else {"harness": 1.0}
     assert next(kinds, None) is None and total >= last, (total, last)
-    gap(total)
-    return out, split
+    yield last, total, owner
 
 
 def taxonomy(notes, scripts):

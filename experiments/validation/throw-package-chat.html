@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Throw Conversation</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body><main>
+<!-- throw-package.py: chat.html?run=RUN_ID renders runs/RUN_ID/chat.js (report-chat-extract.py) with chat-view.js. -->
+<nav><a href="index.html">← basket throw comparison</a></nav>
+<h1 id="title"></h1>
+<p class="muted" id="subtitle"></p>
+<p class="note">Everything the model received and returned, in order. Each model call shows only the messages that entered its context at
+that call (the system prompt and task at the first call; afterwards the results of its previous tool calls, with the camera images it was
+given), followed by its reply. The agent's harness later drops old images and replaces old turns with a model-written summary; those
+summaries appear here as replies to the summary request. Minutes are on the run clock from the start of the run.</p>
+<div class="vctl" id="chatctl"></div>
+<div id="chat"><p class="muted">Loading the conversation…</p></div>
+</main>
+<script src="names.js"></script>
+<script src="chat-view.js"></script>
+</body></html>
