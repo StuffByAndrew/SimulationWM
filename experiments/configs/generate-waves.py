@@ -1149,7 +1149,7 @@ for run_id in ("w22-cloth-holes", "w22-cloth-center-hole-stiff-rim", "w22-cloth-
     neon = {k: v for k, v in overrides.items() if k != "checkpoint"} | {"model": "gemini-4-neon", "cost": 1e6, "pool_usd": 1e6,
                                                                           "hold": 129600, "provider_hold": 14400}
     name = run_id.replace("w22-", "w42-")
-    arms = {"nowrench": (factor + "; force-torque sensing disabled (wrench = false)", neon | {"wrench": False})}
+    arms = {"nowrench": (factor + "; force sensing disabled (connect grasp, wrench = false)", neon | {"wrench": False})}
     if run_id != "w22-cloth-holes":
         arms["wrench"] = (factor, neon)
     for arm, (f, o) in arms.items():

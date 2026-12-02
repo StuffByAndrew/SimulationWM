@@ -81,7 +81,7 @@ with the results once the runs finish.
     - dough mean IoU: 0.74 vs 0.82;
     - dough volume_iou: 0.49 vs 0.49.
   - Dough skills-1 replicate has 51% of its dough off the table, so its primary IoU is lenient.
-- [ ] **Wave 42 (cloth without force-torque sensing, Neon, n = 1 per arm):** outcome file
+- [ ] **Wave 42 (cloth without force sensing (connect grasp), Neon, n = 1 per arm):** outcome file
   `experiments/validation/w42-cloth/cloth-outcomes-20261202.jsonl` gives last and best-drop metrics.
   - Controls: w42 `-wrench` twins for stiff-rim and quadrants, and `w22-cloth-holes-neon-2026111{9,20}-001` for holes.
   - The w22 stiff-rim and quadrants originals are gpt-6-astra, so they are not the matched control.
@@ -314,7 +314,7 @@ with the results once the runs finish.
 - [ ] Franka load sensing without effort: the position controller's joint sag acts as a scale (w11 agents used it). To
   ablate force information fully, also hide or quantize joint positions under load, or raise the controller gains.
   Needs a user decision before any change.
-- [x] ~~Wrench (force-torque at the grasp) off vs on~~ Done: lever, spring, blocks, assembly, tetra (waves 2–3, 6–8).
+- [x] ~~Wrench (force sensing at the connect grasp) off vs on~~ Done: lever, spring, blocks, assembly, tetra (waves 2–3, 6–8).
   - damped_lever (hinge damping and friction loss)
   - random_assembly and blocks (COM)
 - [ ] Prompt: "match appearance from all angles": random_assembly done (w2); primitive_boat still open

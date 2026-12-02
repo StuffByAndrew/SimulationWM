@@ -136,6 +136,10 @@ test_tools weights and test_inspector 600 s failures), image record `experiments
 constraint, nothing from unrelated contacts, no grasp coordinates, lever arms or mass, no time/ticks on refresh) still
 apply. Applies to the childproof bottle, gear-train and cable levels (`docs/level-designs/`).
 
+Terminology (user, 2026-12-02): **"force-torque"** means only the weld grasp's wrench (fixed joint, full force and torque).
+**"Force sensing"** means the original connect grasp's wrench: it does not restrain orientation, so it reports force only and
+cannot sense torque. Name the grasp when describing a `wrench` ablation; e.g. wave 42 cloth removed force sensing.
+
 The default sandbox process-limit backend is `cgroup` and requires enforced
 CPU, memory and pids controllers. Explicit `sandbox.process_limit_backend =
 "rlimit"` is valid only on hosts enforcing CPU/memory but lacking delegated pids:

@@ -5,7 +5,7 @@ plot_checkpoints = false
 task = "Reconstruct the observed scene and its physical behavior as a self-contained MuJoCo scene.xml project, using the permitted observations and interactions. Hidden tests evaluate your submissions from unobserved viewpoints and under interactions you have not tried, so run discriminating comparison experiments in both worlds, refine, and resubmit whenever your reconstruction improves. Call finish when you believe nothing about your reconstruction differs from the reference world."
 
 [experiment]
-name = "Wave 42 · cloth_quadrants_colored · cloth; point grasp with wrench, RGBD, movable camera, sequence tool; force-torque sensing disabled (wrench = false)"
+name = "Wave 42 · cloth_quadrants_colored · cloth; point grasp with wrench, RGBD, movable camera, sequence tool; force sensing disabled (connect grasp, wrench = false)"
 environment = "cloth_quadrants_colored"
 execution_mode = "strict_oci"
 model = "gemini-4-neon"
@@ -14,7 +14,7 @@ evaluation_metrics = ["image_mse", "cloth"]
 
 [experiment.physical_parameters]
 scene = "Original authored MJCF physical parameters of cloth_quadrants_colored."
-factor = "cloth; point grasp with wrench, RGBD, movable camera, sequence tool; force-torque sensing disabled (wrench = false)"
+factor = "cloth; point grasp with wrench, RGBD, movable camera, sequence tool; force sensing disabled (connect grasp, wrench = false)"
 
 [source]
 scene = "environments/cloth_quadrants_colored/scene.xml"

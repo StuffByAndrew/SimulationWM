@@ -6,7 +6,7 @@ details (batch JSON, reports) rather than copying them; never put private scores
 source values or parameter descriptions where an agent could read them. "Budget
 used" = native wall time ÷ wall limit. How to run experiments: [experiments.md](experiments.md).
 
-## 2026-12-02 — Scored: 18 replicates (throw, bricks, dough; model vs skills) and wave 42 cloth without force-torque sensing
+## 2026-12-02 — Scored: 18 replicates (throw, bricks, dough; model vs skills) and wave 42 cloth without force sensing
 - **Status:** all 23 runs COMPLETED with no errors. Scorer job: sapphire `65459807` (8 min). Cloth scores were read from
   `version-*/evaluation.json`.
 - **Outcome files (local, gitignored):**
@@ -41,9 +41,12 @@ used" = native wall time ÷ wall limit. How to run experiments: [experiments.md]
     in w22 got 3.5 mm).
   - n = 1 per arm.
 
-## 2026-12-01 — Wave 42: hardest 3 cloth levels without force-torque sensing (Neon, with Neon controls), 5 runs
+## 2026-12-01 — Wave 42: hardest 3 cloth levels without force sensing (Neon, with Neon controls), 5 runs
 - **User:** "also rerun the hardest 3 cloth settings without the force torque sensing". The user chose Neon with Neon
-  with-wrench controls.
+  with-force-sensing controls.
+- **Terminology (user, 2026-12-02):** these cloth levels use the original connect grasp. It does not restrain
+  orientation, so its `wrench` reports force only ("force sensing"). "Force-torque" means the later weld grasp. Wave 42
+  therefore removed force sensing; neither arm had force-torque.
 - **Hardest three** by mean last-submission drop Chamfer over the wave 22 runs (results-report-20261124):
   - cloth-holes 10.6 mm;
   - center-hole-stiff-rim 3.5 mm;
