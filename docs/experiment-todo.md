@@ -87,6 +87,10 @@ with the results once the runs finish.
   - The w22 stiff-rim and quadrants originals are gpt-6-astra, so they are not the matched control.
   - Without the wrench, stiffness error is 0.8–3.2 vs 0.0003–0.12 with it.
   - Drop error is worse only on quadrants (22.6 vs 2.6 mm).
+  - Extended 2026-12-02 (log entry): 7 more runs give matched pairs on base, quadrants and quadrants-diagonal-colors,
+    plus a matched with-force-sensing twin for holes (`w42-cloth-holes-wrench-20261202-001`). Score all pairs together.
+  - Third arm, Panda arm (user: "force sensing vs no force sensing vs panda arm"): requested from the builder on 2026-12-02.
+    It covers the same 5 levels without the single-hole ones, and the runner launches it when the builder hands over configs.
 - [ ] **Wave 34 (real-time vs lock-step):** score each level on its wave 33 primary metric against that level's w33 control
   (pre-registration in the wave 34 log entry).
   - Marble compares against `w33-marble-heavy-hint-control-20261128-002`. That run is on BYCOST while w34 marble used the
