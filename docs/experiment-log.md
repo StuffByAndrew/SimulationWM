@@ -6,6 +6,41 @@ details (batch JSON, reports) rather than copying them; never put private scores
 source values or parameter descriptions where an agent could read them. "Budget
 used" = native wall time ÷ wall limit. How to run experiments: [experiments.md](experiments.md).
 
+## 2026-12-02 — Scored: 18 replicates (throw, bricks, dough; model vs skills) and wave 42 cloth without force-torque sensing
+- **Status:** all 23 runs COMPLETED with no errors. Scorer job: sapphire `65459807` (8 min). Cloth scores were read from
+  `version-*/evaluation.json`.
+- **Outcome files (local, gitignored):**
+  - replicates: `experiments/validation/rep-20261201/{throw,bricks,dough}-outcomes-20261202.jsonl`;
+  - cloth: `experiments/validation/w42-cloth/cloth-outcomes-20261202.jsonl`, written by `extract.py` in the same folder.
+- **Throw** (balls in basket out of 10, replicate runs 1–3):
+  - w36 model: 10, 10, 10; the originals got 8, 10, 8, so the pooled total is 56/60.
+  - w37 minimal-prompt skills: 5, 5, 10; the originals got 1, 10, 9, so the pooled total is 40/60.
+  - Every replicate run landed its first throw.
+- **Bricks** (correct target bricks):
+  - model: 5/5, 4/4, 4/5 = 13/14, identical to the originals, so the pooled total is 26/28.
+  - skills: 4/5, 3/4, 1/5 = 8/14; the originals got 3/14, so the pooled total is 11/28.
+- **Dough** (final IoU; normalised = (IoU − start)/(scripted − start)):
+  - model: 0.82, 0.46, 1.00 (normalised 0.90, 0.66, 1.33);
+  - skills: 0.78, 1.00, 1.00 (normalised 0.84, 1.54, 1.33).
+  - Pooled raw IoU over 6 runs: model 0.74, skills 0.82.
+  - volume_iou: model 0.52, 0.35, 0.52 and skills 0.42, 0.61, 0.60. The pooled means are a tie (0.49 vs 0.49).
+  - Caveat: skills-1 again has 51% of its dough off the table, so its primary IoU is lenient.
+  - model-2 again peaked at 0.58 and fell to 0.46.
+- **Wave 42 cloth** (last submission; drop Chamfer in mm, with the best in brackets; stiffness relative error):
+  - **holes:**
+    - no wrench: 7.7 mm, stiffness error 2.85;
+    - with wrench (w22 Neon runs 1119 and 1120): 6.8 mm and 12.9 mm (11.4), stiffness error 0.03 and 0.07.
+  - **center-hole-stiff-rim:**
+    - no wrench: 22.0 mm (20.8), stiffness error 3.15;
+    - wrench: 23.2 mm (18.4), stiffness error 0.12.
+  - **quadrants-colored:**
+    - no wrench: 22.6 mm (20.9), stiffness error 0.83, 2 submissions;
+    - wrench: 2.6 mm, stiffness error 0.0003.
+  - Without force sensing, stiffness is 7–3000 times worse on every level.
+  - Drop shape is worse only on quadrants-colored. On stiff-rim, Neon misses the shape with or without the wrench (astra
+    in w22 got 3.5 mm).
+  - n = 1 per arm.
+
 ## 2026-12-01 — Wave 42: hardest 3 cloth levels without force-torque sensing (Neon, with Neon controls), 5 runs
 - **User:** "also rerun the hardest 3 cloth settings without the force torque sensing". The user chose Neon with Neon
   with-wrench controls.

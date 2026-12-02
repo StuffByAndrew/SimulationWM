@@ -69,6 +69,24 @@ failures and are discarded (user rule); the experiment log records each one and 
 ## Analysis handoff for waves 34–36 (builder notes, 2026-11-29; the builder is no longer waiting on these runs)
 Analysis and visualization belong to the analysis agent, not the builder or the runner. The runner forwards these notes
 with the results once the runs finish.
+- [ ] **Replicates 2026-12-01 (user: 3 more runs per arm of model vs minimal-prompt skills on throw, bricks and dough):**
+  these are `<stem>-k-20261201-001`. Outcome files are `experiments/validation/rep-20261201/{throw,bricks,dough}-outcomes-20261202.jsonl`
+  (sapphire 65459807).
+  - Pool each arm with its original (w36 model, w37 skills-minimal, w39 and w40 files).
+  - Seed k is the same placement as the original seed k, so report within-seed spread.
+  - Caveat: the throw "skills" arm is w37 minimal, not w36 skills.
+  - Raw pooled totals:
+    - throw: 56/60 vs 40/60;
+    - bricks: 26/28 vs 11/28;
+    - dough mean IoU: 0.74 vs 0.82;
+    - dough volume_iou: 0.49 vs 0.49.
+  - Dough skills-1 replicate has 51% of its dough off the table, so its primary IoU is lenient.
+- [ ] **Wave 42 (cloth without force-torque sensing, Neon, n = 1 per arm):** outcome file
+  `experiments/validation/w42-cloth/cloth-outcomes-20261202.jsonl` gives last and best-drop metrics.
+  - Controls: w42 `-wrench` twins for stiff-rim and quadrants, and `w22-cloth-holes-neon-2026111{9,20}-001` for holes.
+  - The w22 stiff-rim and quadrants originals are gpt-6-astra, so they are not the matched control.
+  - Without the wrench, stiffness error is 0.8–3.2 vs 0.0003–0.12 with it.
+  - Drop error is worse only on quadrants (22.6 vs 2.6 mm).
 - [ ] **Wave 34 (real-time vs lock-step):** score each level on its wave 33 primary metric against that level's w33 control
   (pre-registration in the wave 34 log entry).
   - Marble compares against `w33-marble-heavy-hint-control-20261128-002`. That run is on BYCOST while w34 marble used the
