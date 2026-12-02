@@ -91,6 +91,10 @@ with the results once the runs finish.
     plus a matched with-force-sensing twin for holes (`w42-cloth-holes-wrench-20261202-001`). Score all pairs together.
   - Third arm, Panda arm (user: "force sensing vs no force sensing vs panda arm"): requested from the builder on 2026-12-02.
     It covers the same 5 levels without the single-hole ones, and the runner launches it when the builder hands over configs.
+    BLOCKED at the builder's feasibility gate (2026-12-02; branch worktree-agent-a24d5f11d20303ca4): the gripper squeezes
+    0.05–0.09 N per finger against 0.26–0.47 N of cloth, and all 20 scripted pinches dropped it. The far edge is 5–7 cm out of
+    reach, and the arm hides up to 63% of the cloth from the fixed camera. Waiting on the user's choice: stronger gripper,
+    idealised pinch, push-only, or drop the arm.
 - [ ] **Wave 34 (real-time vs lock-step):** score each level on its wave 33 primary metric against that level's w33 control
   (pre-registration in the wave 34 log entry).
   - Marble compares against `w33-marble-heavy-hint-control-20261128-002`. That run is on BYCOST while w34 marble used the
