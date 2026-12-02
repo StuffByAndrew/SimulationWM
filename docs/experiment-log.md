@@ -12,7 +12,7 @@ used" = native wall time ÷ wall limit. How to run experiments: [experiments.md]
 - **Configs:** `experiments/configs/wave42-20261201/` (generate-waves.py "Wave 42" block). Each level has a `-wrench` and
   a `-nowrench` config differing only in `wrench` and the name lines. All are the same Neon recipe on BYCOST, with the
   connect grasp, 1 point grasp, the finite image and a 6 h wall, like the first five wave 42 runs.
-- **Runs** `w42-cloth-<level>-<arm>-20261202-001` on sapphire (netscratch), submitted about 08:10 UTC:
+- **Runs** `w42-cloth-<level>-<arm>-20261202-001` on sapphire (netscratch), submitted about 19:03 UTC:
   - base nowrench + wrench: 65618697;
   - quadrants nowrench + wrench: 65618700;
   - quadrants-diagonal-colors nowrench + wrench: 65618701;
