@@ -1140,18 +1140,20 @@ print(out.name, sorted(p.name for p in out.glob("*.toml")))
 # with-wrench controls (user's choice). Hardest by mean last-submission drop Chamfer over the wave 22 runs (results-report-20261124):
 # cloth-holes 10.6 mm, center-hole-stiff-rim 3.5 mm, quadrants-colored 2.19 mm (quadrants-diagonal-colors 2.17 mm is a near tie).
 # Each config is the gemini-20261120 Neon recipe of its wave 22 original (the recipe of w22-cloth-holes-neon), moved to the
-# BYCOST key; -nowrench differs only in `wrench = false`. cloth-holes needs no new control: its two Neon with-wrench runs exist.
+# BYCOST key; -nowrench differs only in `wrench = false`. All cloth levels use the connect grasp, so `wrench` is force sensing.
+# 2026-12-02 (user): "make sure the controls are equally clean, run comparisons for all the cloth levels we have except for
+# single hole": every level except the single-centre-hole soft rim gets both arms (cloth-holes gains its own wrench twin).
 out = Path(__file__).parent / "wave42-20261201"
 out.mkdir(exist_ok=True)
 wave, _, _, runs = WAVES["wave22-20261116"]
-for run_id in ("w22-cloth-holes", "w22-cloth-center-hole-stiff-rim", "w22-cloth-quadrants-colored"):
+for run_id in ("w22-cloth-holes", "w22-cloth-center-hole-stiff-rim", "w22-cloth-quadrants-colored", "w22-cloth-base",
+               "w22-cloth-quadrants", "w22-cloth-quadrants-diagonal-colors"):
     env, factor, overrides = runs[run_id]
     neon = {k: v for k, v in overrides.items() if k != "checkpoint"} | {"model": "gemini-4-neon", "cost": 1e6, "pool_usd": 1e6,
                                                                           "hold": 129600, "provider_hold": 14400}
     name = run_id.replace("w22-", "w42-")
-    arms = {"nowrench": (factor + "; force sensing disabled (connect grasp, wrench = false)", neon | {"wrench": False})}
-    if run_id != "w22-cloth-holes":
-        arms["wrench"] = (factor, neon)
+    arms = {"nowrench": (factor + "; force sensing disabled (connect grasp, wrench = false)", neon | {"wrench": False}),
+            "wrench": (factor, neon)}
     for arm, (f, o) in arms.items():
         (out / f"{name}-{arm}.toml").write_text(bycost(config("Wave 42", "gemini-20261120", 1e6, env, f, o)))
 print(out.name, sorted(p.name for p in out.glob("*.toml")))

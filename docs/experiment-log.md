@@ -6,6 +6,23 @@ details (batch JSON, reports) rather than copying them; never put private scores
 source values or parameter descriptions where an agent could read them. "Budget
 used" = native wall time ÷ wall limit. How to run experiments: [experiments.md](experiments.md).
 
+## 2026-12-02 — Wave 42 extended: force sensing vs no force sensing on every cloth level except the single-hole levels (7 runs)
+- **User:** "make sure the controls are equally clean, run comparisons for all the cloth levels we have except for single
+  hole". Later: "stick with force sensing vs no force sensing vs panda arm" (weld force-torque dropped).
+- **Configs:** `experiments/configs/wave42-20261201/` (generate-waves.py "Wave 42" block). Each level has a `-wrench` and
+  a `-nowrench` config differing only in `wrench` and the name lines. All are the same Neon recipe on BYCOST, with the
+  connect grasp, 1 point grasp, the finite image and a 6 h wall, like the first five wave 42 runs.
+- **Runs** `w42-cloth-<level>-<arm>-20261202-001` on sapphire (netscratch), submitted about 08:10 UTC:
+  - base nowrench + wrench: 65618697;
+  - quadrants nowrench + wrench: 65618700;
+  - quadrants-diagonal-colors nowrench + wrench: 65618701;
+  - cloth-holes wrench: 65618702. This is the matched control for `w42-cloth-holes-nowrench-20261201-001`, replacing the
+    w22 Neon runs, which used the main key.
+- **Coverage:** wave 42 now pairs force sensing with no force sensing on base, quadrants, quadrants-colored,
+  quadrants-diagonal-colors, holes and center-hole-stiff-rim. The stiff-rim pair ran on 12-01 before the single-hole
+  exclusion and is kept. The soft-rim level is not run.
+- **Panda arm** (third arm): requested from the builder on 2026-12-02; it needs Panda cloth levels.
+
 ## 2026-12-02 — Scored: 18 replicates (throw, bricks, dough; model vs skills) and wave 42 cloth without force sensing
 - **Status:** all 23 runs COMPLETED with no errors. Scorer job: sapphire `65459807` (8 min). Cloth scores were read from
   `version-*/evaluation.json`.
