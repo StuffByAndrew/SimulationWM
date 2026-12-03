@@ -6,6 +6,26 @@ details (batch JSON, reports) rather than copying them; never put private scores
 source values or parameter descriptions where an agent could read them. "Budget
 used" = native wall time ÷ wall limit. How to run experiments: [experiments.md](experiments.md).
 
+## 2026-12-03 — Wave 42 extension finished; evaluations hit an infrastructure failure on one node (re-evaluation requested)
+- **Status:** all 7 runs COMPLETED (jobs 65618697/700/701/702, 5.1–6.0 h).
+- **Infrastructure failure:** many submissions failed evaluation with "No ffmpeg exe could be found", and
+  quadrants-diagonal-colors-nowrench has cloth metric "Caught an unknown exception!".
+  - Every failure is in the three jobs that shared node holy8a28503. The base pair on holy8a28502 and the 12-01 runs scored
+    cleanly.
+  - Suspected cause: the node-shared sandbox RLIMIT_NPROC makes subprocess spawns fail. The builder is asked to confirm,
+    re-evaluate the archived versions post hoc and fix the cause.
+  - Agent trajectories are unaffected, because scores are private.
+- **Scored per run:**
+  - holes-wrench: 2 of 12;
+  - quadrants-wrench: 0 of 13. Three of its failures are genuine agent errors (no 2D flex; edge stiffness on a dim-2 flex);
+  - quadrants-nowrench: 4 of 7;
+  - diagonal-wrench: 3 of 5;
+  - diagonal-nowrench: 0 of 5;
+  - base: 9 of 9.
+- **Table:** `experiments/validation/w42-cloth/table.py` gives level × sensing: last scored submission's drop Chamfer mm and
+  stiffness error, with the scored count per run. It is provisional until the re-evaluation.
+- **Panda arm:** blocked at the builder's feasibility gate (weak gripper, reach, camera occlusion); waiting on the user.
+
 ## 2026-12-02 — Wave 42 extended: force sensing vs no force sensing on every cloth level except the single-hole levels (7 runs)
 - **User:** "make sure the controls are equally clean, run comparisons for all the cloth levels we have except for single
   hole". Later: "stick with force sensing vs no force sensing vs panda arm" (weld force-torque dropped).

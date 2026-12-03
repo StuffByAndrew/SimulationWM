@@ -89,6 +89,8 @@ with the results once the runs finish.
   - Drop error is worse only on quadrants (22.6 vs 2.6 mm).
   - Extended 2026-12-02 (log entry): 7 more runs give matched pairs on base, quadrants and quadrants-diagonal-colors,
     plus a matched with-force-sensing twin for holes (`w42-cloth-holes-wrench-20261202-001`). Score all pairs together.
+    Done 2026-12-03, but evaluations on node holy8a28503 failed for infrastructure reasons (see the log). Wait for the
+    builder's post-hoc re-evaluation before scoring. The table is `experiments/validation/w42-cloth/table.py`.
   - Third arm, Panda arm (user: "force sensing vs no force sensing vs panda arm"): requested from the builder on 2026-12-02.
     It covers the same 5 levels without the single-hole ones, and the runner launches it when the builder hands over configs.
     BLOCKED at the builder's feasibility gate (2026-12-02; branch worktree-agent-a24d5f11d20303ca4): the gripper squeezes
