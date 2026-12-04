@@ -104,6 +104,7 @@ with the results once the runs finish.
     0.05–0.09 N per finger against 0.26–0.47 N of cloth, and all 20 scripted pinches dropped it. The far edge is 5–7 cm out of
     reach, and the arm hides up to 63% of the cloth from the fixed camera. Waiting on the user's choice: stronger gripper,
     idealised pinch, push-only, or drop the arm.
+    DROPPED by the user (2026-12-04, via the builder). Wave 42 stays force sensing vs no force sensing.
 - [ ] **Wave 34 (real-time vs lock-step):** score each level on its wave 33 primary metric against that level's w33 control
   (pre-registration in the wave 34 log entry).
   - Marble compares against `w33-marble-heavy-hint-control-20261128-002`. That run is on BYCOST while w34 marble used the
