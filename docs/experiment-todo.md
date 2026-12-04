@@ -42,6 +42,8 @@ Keep this list current: strike items when a log entry covers them.
   3.8/4.0 TiB (small runs only); home has about 24 GB.
 - 2026-12-04 06:47 (maintenance, URGENT): netscratch at 49.3/50 TiB (+1.5 TiB in 6 h). Launch nothing on netscratch until it
   drops. Lab is at its 3.9 TiB cap, so there is no roomy root for long runs.
+- 2026-12-04 12:47 (maintenance): all clear. Netscratch is down to 43.5/50 TiB (files 75.5M/100M), so launches there are fine again.
+  Lab is still at its cap. Maintenance will warn again past about 48 TiB.
 
 ## Wave 33 harness aids (2026-11-28): two batches, single factor
 - [ ] Batch A (24 runs) then batch B (24 runs): `experiments/configs/wave33-20261128/batch-{a,b}/`, image record
