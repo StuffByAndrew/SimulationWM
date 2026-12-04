@@ -40,6 +40,8 @@ Keep this list current: strike items when a log entry covers them.
 - 2026-12-03 (maintenance): netscratch qianqian_lab is at 48.1/50 TiB and rising about 0.7 TiB per 6 h from other
   lab members. Check `my_storage.sh` DISK% before any launch. A full quota kills runs writing there. Lab is at
   3.8/4.0 TiB (small runs only); home has about 24 GB.
+- 2026-12-04 06:47 (maintenance, URGENT): netscratch at 49.3/50 TiB (+1.5 TiB in 6 h). Launch nothing on netscratch until it
+  drops. Lab is at its 3.9 TiB cap, so there is no roomy root for long runs.
 
 ## Wave 33 harness aids (2026-11-28): two batches, single factor
 - [ ] Batch A (24 runs) then batch B (24 runs): `experiments/configs/wave33-20261128/batch-{a,b}/`, image record
